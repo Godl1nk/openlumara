@@ -40,6 +40,9 @@ let STREAM_STORE = {
     get pendingAsk() { return this.pendingPrompts.find(prompt => prompt.type === 'ask'); },
     get pendingConfirm() { return this.pendingPrompts.find(prompt => prompt.type === 'confirm'); },
 
+    // -- AI GENERATED CODE (GPT-6) :: 2026-11-30 19:01 +08:00 harness:Codex
+    get pendingForm() { return this.pendingPrompts.find(prompt => prompt.type === 'form' || prompt.type === 'wizard'); },
+
     async clear(preserveQueued = false) {
         if (typeof AudioManager !== 'undefined') AudioManager.stopProcessingSound();
         this.state = 'idle';

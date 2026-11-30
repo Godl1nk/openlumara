@@ -136,7 +136,8 @@ def register(app, channel):
                         case "ask_answer":
                             ask = ws_mgr.pending_asks.get(data.get("id"))
                             if ask and not ask["future"].done():
-                                ask["future"].set_result(data.get("answer") or "")
+                                # -- AI GENERATED CODE (GPT-6) :: 2026-11-30 19:01 +08:00 harness:Codex
+                                ask["future"].set_result(data.get("answer", ""))
                         case "message_regenerate":
                             index = data.get("index")
 
