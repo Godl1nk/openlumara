@@ -89,33 +89,6 @@ class ImageTools:
         matches = [provider for provider in providers if provider.get("enabled", True) and provider.get("name") == endpoint]
         return matches[0] if len(matches) == 1 else None
 
-    _APPROVAL_WORDS = {
-        "proceed", "yes", "y", "yep", "yeah", "ok", "okay", "sure",
-        "approve", "approved", "confirm", "confirmed", "allow", "allowed",
-        "accept", "accepted",
-    }
-    _DENIAL_WORDS = {
-        "cancel", "no", "nope", "stop", "abort", "deny", "reject",
-        "rejected", "decline", "don't", "dont", "not", "never", "wait",
-    }
-    _APPROVAL_PHRASES = ("go ahead", "go for it", "do it", "please do", "looks good", "that's fine")
-
-    def _answer_is_approval(self, answer: str) -> bool:
-        """True when a free-text answer clearly approves the action.
-
-        Accepts natural replies like "yes, approve the resize" (answering in chat
-        sends the raw message, not an option label) while failing closed: any
-        negative wording wins, and anything ambiguous counts as a denial.
-        """
-        text = "".join(ch if (ch.isalnum() or ch in "' ") else " " for ch in str(answer or "").lower())
-        text = " ".join(text.split())
-        words = set(text.split())
-        if words & self._DENIAL_WORDS:
-            return False
-        if words & self._APPROVAL_WORDS:
-            return True
-        return any(phrase in text for phrase in self._APPROVAL_PHRASES)
-
     async def authorize_image_action(self, action: str, detail: str = ""):
         """Return a refusal reason or None before an AI image operation."""
         if self.config.get("enabled") is False:
@@ -123,24 +96,22 @@ class ImageTools:
         if not self.config.get("ask_before_generate"):
             return None
 
-        ask_mod = self.manager.modules.get("ask_user")
-        if not ask_mod or not hasattr(ask_mod, "ask"):
-            return ("Approval is required because 'ask before generate/edit' is enabled, "
-                    "but the ask_user module is not enabled. Enable ask_user or turn the toggle off.")
+        # -- AI GENERATED CODE (GPT-6.2-Astra) :: 2026-11-30 13:31 +08:00 harness:Codex
+        if not callable(getattr(self.channel, "on_confirm", None)):
+            return "Image approval requires a channel with confirmation support, such as WebUI or CLI."
 
         prompt = f"{action}\n{detail}" if detail else action
-        ack = await ask_mod.ask(
-            prompt,
-            options=["Proceed", "Cancel"],
-            timeout=int(self.config.get("approval_timeout") or 60),
-            default_choice="Cancel",
-        )
-        content = (ack or {}).get("content") or {}
-        if (ack or {}).get("status") != "success" or not isinstance(content, dict):
-            return "Image action was not approved."
-
-        if not self._answer_is_approval(content.get("answer")):
-            return "Image action cancelled by user."
+        timeout = float(self.config.get("approval_timeout") or 60)
+        tool_timeout = float(core.config.get("core", "tool_timeout", default=30))
+        if tool_timeout > 0:
+            timeout = min(timeout, tool_timeout - min(2, tool_timeout / 2))
+        try:
+            async with asyncio.timeout(timeout):
+                approved = await core.async_run_method(self.channel, "on_confirm", prompt)
+        except TimeoutError:
+            return "Image approval timed out."
+        if approved is not True:
+            return "Image action cancelled."
         return None
 
 

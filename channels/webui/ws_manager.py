@@ -226,18 +226,6 @@ class WebSocketManager:
             await self.set_stream_state("idle")
 
     async def start_stream(self, channel, chat_id: str, message: str, files: list = None):
-        # route chat input into a pending ask_user question instead of
-        # cancelling the paused turn
-        ask_mod = (getattr(channel.manager, "modules", None) or {}).get("ask_user")
-        if not files and message and ask_mod and hasattr(ask_mod, "_try_intercept_chat_answer"):
-            try:
-                answer_text = ask_mod._try_intercept_chat_answer(message, chat_id)
-                if answer_text:
-                    await channel.push({"role": "user", "content": answer_text})
-                    return
-            except Exception as e:
-                channel.log(channel.name, f"ask_user intercept failed: {core.detail_error(e)}")
-
         if self.active_stream_task and not self.active_stream_task.done():
             # don't cancel the running turn: steer it at the next safe point
             descriptor = await channel.queue_steering_message(

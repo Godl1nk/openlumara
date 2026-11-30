@@ -111,7 +111,6 @@
         await $store.chat.send($store.chat.user_input);
         if ($refs['user-input']) $refs['user-input'].style.height = '48px';
     "
-    :class="{ 'mid-row': !!$store.askUser?.current }"
 >{% include 'svg/send.svg' %}</button>
 
 <button id="stop" aria-label="Stop generation" x-show="$store.stream.state != 'idle'" x-cloak @click="

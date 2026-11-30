@@ -45,10 +45,7 @@ of truth for the framework itself.
 
 ### Human-in-the-loop questions
 
-- `ask_user` renders as an inline card above the composer — question, option buttons and
-  a free-text field — instead of a modal window.
-- The countdown is derived from a server deadline, so a background tab can't show stale
-  time; the tab resyncs as soon as it becomes visible.
+- Enable the UI module to let the AI ask questions in the WebUI and CLI. Choose from the offered options or type a free-text reply. Stable Diffusion uses the channel confirmation prompt when image approval is enabled.
 - Waiting for an approval no longer reports a stuck `0% ETA`; with no progress data the
   indicator reads "Waiting for model…" and runs indeterminate.
 
