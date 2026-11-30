@@ -29,25 +29,20 @@ Everything across OpenLumara must always be doable across every channel,
 by implementing stuff into the core rather than clientside.
 """
 
-# openlumara core
 import core
 
-# system
 import os
 import sys
 import asyncio
 import urllib.parse
 
-# security libraries
 import secrets
 import hashlib
 
-# webui stuff
 import fastapi
 import fastapi.templating
 import uvicorn
 
-# sibling modules this channel is assembled from
 import channels.webui.utils as utils
 import channels.webui.ws_manager as ws_manager
 import channels.webui.server as webui_server
@@ -78,7 +73,7 @@ class Webui(core.channel.Channel, ui_extensions.UiExtensionsMixin):
         "network_mode": {
             "type": "select",
             "options": {
-                "local": "Allows only the device OpenLumara is running on to access the WebUI (sets hostname to `localhost`)",
+                "local": "Allows only the device OpenLumara is running on to access the WebUI (binds to `127.0.0.1`)",
                 "internet": "Allows any device to access the WebUI (sets hostname to `0.0.0.0`). For safety, this can only be used with logins enabled!",
                 "custom": "Use the custom hostname defined below. For safety, this can only be used with logins enabled!"
             },
@@ -191,8 +186,7 @@ class Webui(core.channel.Channel, ui_extensions.UiExtensionsMixin):
 
     def _origin_allowed(self, origin: str, host_header: str = "") -> bool:
         """
-        True when an Origin header refers back to this same webui instance.
-        localhost and 127.0.0.1 are treated as the same host. Used to reject
+        True when an Origin header refers back to this same webui instance. Is used to reject
         cross-origin WebSocket handshakes
         """
         # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-25 07:32 +08:00 harness:Codex
@@ -205,15 +199,12 @@ class Webui(core.channel.Channel, ui_extensions.UiExtensionsMixin):
 
         if parsed.scheme not in ("http", "https") or not origin_host:
             return False
-        if origin_host == "localhost":
-            origin_host = "127.0.0.1"
 
         default_port = 443 if parsed.scheme == "https" else 80
         if origin_port is None:
             origin_port = default_port
 
-        # allow extra allowed origins, for if you use a custom domain name
-        # otherwise, the websocket will refuse the connection
+        # allowed_domains lets custom domains through; without them the ws handshake refuses them
         for spec in (self.config.get("allowed_domains") or []):
             if not isinstance(spec, str) or not spec.strip():
                 continue
@@ -227,8 +218,6 @@ class Webui(core.channel.Channel, ui_extensions.UiExtensionsMixin):
             except ValueError:
                 continue
 
-            if spec_host == "localhost":
-                spec_host = "127.0.0.1"
             if spec_host != origin_host:
                 continue
             if has_scheme and parsed_spec.scheme != parsed.scheme:
@@ -247,24 +236,18 @@ class Webui(core.channel.Channel, ui_extensions.UiExtensionsMixin):
                 return False
             
             hdr_host = (parsed_hdr.hostname or "").lower()
-            if hdr_host == "localhost":
-                hdr_host = "127.0.0.1"
             return hdr_host == origin_host and (hdr_port if hdr_port is not None else default_port) == origin_port
 
         server_host = (self.host or "").lower()
-        if server_host == "localhost":
-            server_host = "127.0.0.1"
         if origin_host != server_host:
             return False
         return origin_port in (default_port, self.port)
 
     @property
     def auth_enforced(self) -> bool:
-        """Login is only enforced when require_login is on AND both the
-        username and password are set. Empty credentials disable the gate
-        entirely: a login form nobody can ever pass would only lock out
-        the operator, so an unset login is treated as no login.
-        (Defaults are empty, so a default config never has working creds.)"""
+        """Login enforced only when require_login is on AND both credentials are
+        set: a form nobody could ever pass would lock out the operator, so empty
+        creds disable the gate (a default config therefore has no working creds)."""
         if not self.config.get("require_login", False):
             return False
         return bool(self.config.get("username")) and bool(self.config.get("password"))
@@ -272,12 +255,9 @@ class Webui(core.channel.Channel, ui_extensions.UiExtensionsMixin):
     # -- AI GENERATED CODE (Qwen3-Coder Next) :: (11-06-2026) harness:openlumara
     @property
     def credentials_fingerprint(self) -> str:
-        """SHA-256 over the configured username+password, mixed with the
-        per-install session secret. Embedded into the session at login and
-        checked on every request/ws-handshake: the moment the credentials
-        change, the fingerprint changes and all previously issued sessions
-        are dead immediately -- the 'change my password to kick them out'
-        incident response actually works now."""
+        """SHA-256 over username+password mixed with the per-install session
+        secret, embedded in the session and checked on every request/ws:
+        changing credentials kills all previously issued sessions instantly."""
         creds = "|".join((
             self.session_secret_value,
             str(self.config.get("username") or ""),
@@ -286,11 +266,8 @@ class Webui(core.channel.Channel, ui_extensions.UiExtensionsMixin):
         return hashlib.sha256(f"webui-creds|{creds}".encode("utf-8")).hexdigest()
 
     async def _verify_credentials(self, username: str, password: str) -> bool:
-        """Verify credentials securely using timing-safe comparison.
-
-        Unusable config (either expected credential empty) always fails --
-        this specifically stops compare_digest("", "") from succeeding if
-        only one of the two fields were ever filled in."""
+        """timing-safe comparison; either expected credential empty always fails,
+        so compare_digest("", "") can't succeed with only one field filled in."""
         correct_username = self.config.get("username") or ""
         correct_password = self.config.get("password") or ""
         if not correct_username or not correct_password:
@@ -339,19 +316,15 @@ You can render HTML and SVG directly in the user's browser by writing it raw, as
                 
         # ----------------------
         
-        # paths
         self.path = core.get_path(os.path.join("channels", "webui"))
         self.template_path = os.path.join(self.path, "templates")
         self.assets_path = os.path.join(self.path, "assets")
                 
-        # fastapi-specific instances
         self.templates = fastapi.templating.Jinja2Templates(self.template_path)
         self.setup_ui_extensions()
 
-        # aaand create it
         self.app = await webui_server.create_fastapi(self)
 
-        # determine network mode
         network_mode = self.config.get("network_mode")
         match network_mode:
             case "local":
@@ -371,7 +344,6 @@ You can render HTML and SVG directly in the user's browser by writing it raw, as
 
         self.login_attempts = {}
 
-        # initialize the websocket manager
         self.websocket_manager = ws_manager.WebSocketManager(self)
 
         # shell-style input history, persisted server-side
@@ -464,9 +436,8 @@ Edit the config file for this, or use /config
                 payload = utils.serialize_for_json(event)
 
                 if event.get("type") == "token":
-                    # nested streams render purely via their tagged step events;
-                    # never forward raw tokens, drive stream state, or touch the
-                    # context pill from a nested lane
+                    # nested streams render purely via tagged step events: never
+                    # forward raw tokens or drive root state/pill from a nested lane
                     if not is_root:
                         continue
 
@@ -625,14 +596,11 @@ Edit the config file for this, or use /config
 
     def on_log(self, category, message):
         if not hasattr(self, 'websocket_manager'):
-            # not initialized yet
             return False
 
-        # Store log in buffer for history
         self.logs.append({"category": category, "message": message})
         
-        # Broadcast log messages to all connected webui clients
-        # Since on_log is sync but manager.broadcast is async, we schedule it as a task
+        # on_log is sync, broadcast is async: schedule it as a task
         log_message = {
             "type": "log",
             "category": category,
@@ -649,11 +617,9 @@ Edit the config file for this, or use /config
         # broadcast first so clients know we're going away
         await self.websocket_manager.broadcast({"type": "shutdown"})
         
-        # then properly stop uvicorn
-        # this is a flag exposed by uvicorn itself, which causes it to start gracefully shutting down when set
+        # uvicorn's own flag: setting it starts its graceful shutdown
         self.server.should_exit = True
 
-        # wait for uvicorn to actually finish shutting down
         try:
             await asyncio.wait_for(self.server.shutdown(), timeout=5.0)
         except (AttributeError, asyncio.TimeoutError):

@@ -325,11 +325,8 @@ class Coder(core.module.Module):
         for path in paths:
             os.makedirs(os.path.expanduser(path).rstrip(os.path.sep), exist_ok=True)
 
-        # strip the paths of separators at the end so that os.path.basename doesnt return a blank string (why, python?)
-        paths = [path.rstrip(os.path.sep) for path in paths]
-
-        # now return the basename of each sandbox
-        return [os.path.basename(path) for path in paths]
+        # -- AI GENERATED CODE (GPT-6.2-Astra) :: 2026-11-30 07:57 +08:00 harness:Codex
+        return [os.path.basename(os.path.normpath(path)).strip() for path in paths]
 
     async def _get_full_sandbox_path(self, requested_path: str):
         """converts a basename'd sandbox path back into the full path"""
@@ -337,10 +334,10 @@ class Coder(core.module.Module):
         if not paths:
             return None
 
+        name = requested_path.strip().rstrip("/\\").strip()
         for path in paths:
-            if os.path.basename(path.rstrip(os.path.sep)) == requested_path.rstrip(os.path.sep):
-                full_path = os.path.abspath(os.path.expanduser(path))
-                return full_path.rstrip(os.path.sep)
+            if os.path.basename(os.path.normpath(path)).strip() == name:
+                return os.path.abspath(os.path.expanduser(path))
 
         raise Exception("That sandbox does not exist")
 
@@ -350,13 +347,18 @@ class Coder(core.module.Module):
         then checks whether the requested path is within the sandbox,
         and if so, returns it
         """
-        # remove the sandbox path itself from the string in case the AI decided to add it
-        if requested_path == sandbox:
-            requested_path = ""
-        elif requested_path.startswith(sandbox + os.path.sep):
-            requested_path = requested_path[len(sandbox) + 1:]
-
         sandbox_path = await self._get_full_sandbox_path(sandbox)
+        if sandbox_path is None:
+            raise ValueError("That sandbox does not exist")
+        requested_path = (requested_path or "").replace("\\", os.sep).replace("/", os.sep)
+        prefix, _, remainder = requested_path.partition(os.sep)
+        if prefix.strip() == sandbox.strip().rstrip("/\\").strip():
+            requested_path = remainder
+        if requested_path != requested_path.strip():
+            exact = core.sandbox_path(sandbox_path, requested_path)
+            if os.path.exists(exact):
+                return exact
+            requested_path = requested_path.strip()
         return core.sandbox_path(sandbox_path, requested_path)
 
     # -----------------------------

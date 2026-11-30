@@ -124,7 +124,6 @@ class WebSocketManager:
                 "type": "ready"
             })
 
-        # push the current stream state to the client
         await websocket.send_json({
             "type": "stream_state",
             "state": self.stream_state

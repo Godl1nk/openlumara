@@ -32,6 +32,7 @@ UI_STORE = {
     _pumpRaf: null,
     _pumpEl: null,
     _pumpLast: 0,
+    _pumpPrevTop: 0,
 
     _updateShouldScroll(el) {
         const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -46,10 +47,8 @@ UI_STORE = {
         this._suppressScroll = false;
     },
 
-    // one hop of the pure JS lerp pump: move scrollTop directly, DAMP of
-    // the remaining gap closer. dt-normalized so frame starvation cannot
-    // decay the scroll speed (the flaw that crawled the old lerp on long
-    // agentic chains). returns false once the bottom is reached.
+    // one hop of the lerp pump: close DAMP of the remaining gap, dt-normalized
+    // so frame starvation can't decay the speed. false once at the bottom.
     _lerpHop(dt) {
         const el = this._pumpEl;
         if (!el) return false;
@@ -77,8 +76,7 @@ UI_STORE = {
     },
 
     _pumpStep(now) {
-        // dt from the rAF timestamps: hop size adapts to whatever refresh
-        // rate - or hiccup - the display throws at it (see _lerpDamp)
+        // dt from rAF timestamps: hop size adapts to refresh rate and hiccups
         const dt = now - this._pumpLast;
         if (dt >= window.AUTOSCROLL_PUMP_MS) {
             this._pumpLast = now;
@@ -106,14 +104,20 @@ UI_STORE = {
             };
             el.addEventListener('wheel', stop, { passive: true });
             el.addEventListener('touchstart', stop, { passive: true });
+            el.addEventListener('scroll', () => {
+                const top = el.scrollTop;
+                const userScrolledUp = top < this._pumpPrevTop - 1;
+                this._pumpPrevTop = top;
+                if (this._pumpRaf !== null && userScrolledUp) stop();
+            }, { passive: true });
         }
 
         this._suppressScroll = true;
         this._pumpEl = el;
+        this._pumpPrevTop = el.scrollTop;
 
         if (this._pumpRaf === null) {
-            // seed with the current time so the very first hop sees a real
-            // frame-sized dt instead of "time since page load"
+            // seed with current time: the first hop must see a frame-sized dt
             this._pumpLast = performance.now();
             this._pumpRaf = requestAnimationFrame((t) => this._pumpStep(t));
         }
@@ -221,6 +225,31 @@ UI_STORE = {
         this._floatingInputObserver.observe(input);
     },
 
+    _bottomAnchorObserver: null,
+
+    observeBottomAnchor() {
+        const el = document.getElementById('messages');
+        if (!el) return;
+
+        let lastClientHeight = el.clientHeight;
+
+        if (!this._bottomAnchorObserver) {
+            this._bottomAnchorObserver = new ResizeObserver(() => {
+                const height = el.clientHeight;
+                if (height === lastClientHeight) return;
+
+                const shrunk = height < lastClientHeight;
+                lastClientHeight = height;
+
+                if (!shrunk || !this.shouldScroll) return;
+
+                this.forceScrollToBottom('messages');
+            });
+        }
+
+        this._bottomAnchorObserver.observe(el);
+    },
+
     applySidebarViewport() {
         if (this.isMobile) { this.showSidebar = false; return; }
 
@@ -228,18 +257,17 @@ UI_STORE = {
     },
 
     async init() {
-        // check if this is a phone
         this.windowWidth = window.innerWidth;
         this.isMobile = window.isMobileViewport();
 
         this.applySidebarViewport();
 
-        // restore the collapsed-sidebar preference (default: expanded)
         this.sidebarCollapsed = localStorage.getItem("sidebarCollapsed") === 'true';
 
         this.expandReasoning = localStorage.getItem("expandReasoning") !== 'false';
 
         this.observeFloatingInput();
+        this.observeBottomAnchor();
     },
 
     sidebarTab: localStorage.getItem('sidebarTab') || '',
@@ -309,12 +337,7 @@ UI_STORE = {
         this.settingsCategory = (name === 'settings') ? category : null;
         this.currentModal = name;
 
-        /*
-         * post-open actions
-         */
-
         if (name === 'logs') {
-            // scroll down to the bottom
             await Alpine.nextTick();
 
             const el = document.getElementById('log-container');
@@ -325,10 +348,7 @@ UI_STORE = {
         this.currentModal = null;
     },
 
-    /*
-     * Called from @scroll on the messages container.
-     * Toggles shouldScroll based on whether the user is near the bottom.
-     */
+    // @scroll handler: toggles shouldScroll when near the bottom
     onScroll(containerId = 'messages') {
         const el = document.getElementById(containerId);
         if (!el) return;
@@ -343,8 +363,7 @@ UI_STORE = {
     async _jumpToBottom(el) {
         this._stopPump();
 
-        // land on the bottom immediately, then keep chasing it for as long
-        // as the content above keeps growing (markdown/code finishing render)
+        // land on the bottom, keep chasing it while content above finishes rendering
         el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
 
         let lastHeight = -1;
@@ -370,10 +389,10 @@ UI_STORE = {
             return;
         }
 
-        // pump for the streaming follow; tokens arriving mid-glide just
-        // extend it since every hop re-reads the bottom
+        // -- AI GENERATED CODE (GPT-6.2-Astra) :: 2026-11-30 07:57 +08:00 harness:Codex
+        if (this._pumpRaf !== null) return;
         Alpine.nextTick(() => {
-            this._pumpScrollToBottom(el);
+            if (this.shouldScroll && this._pumpRaf === null) this._pumpScrollToBottom(el);
         });
     },
 
@@ -393,6 +412,7 @@ UI_STORE = {
         const container = document.getElementById('messages');
         if (!container) return;
 
+        this.shouldScroll = false;
         this._stopPump();
 
         let lastTop = -1;
@@ -412,6 +432,7 @@ UI_STORE = {
             lastTop = container.scrollTop;
         }
 
+        this._updateShouldScroll(container);
         this.scrollToTurnIndex = null;
     }
 }

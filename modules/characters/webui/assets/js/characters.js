@@ -10,6 +10,8 @@ const CHARACTERS_PANEL = {
     chats: [],      // [{id, title, updated}]
     loading: false,
     loaded: false,
+    // -- AI GENERATED CODE (GPT-6.2-Astra) :: 2026-11-30 07:57 +08:00 harness:Codex
+    loadRevision: 0,
 
     // -- AI GENERATED CODE (Qwen3.8-Flash-Next-Q4) :: (2026-10-23)
     // category filter for the character dropdown. "" = all categories,
@@ -97,6 +99,7 @@ const CHARACTERS_PANEL = {
     // driven by x-intersect on the panel root: fires every time the tab
     // switch makes the panel visible (first time = full load)
     async refresh() {
+        if (this.loading) return;
         if (!this.loaded) { await this.load(); return; }
         await Promise.all([
             simpleApiFetch('/api/ext/characters/chats_count')
@@ -115,23 +118,29 @@ const CHARACTERS_PANEL = {
     },
 
     async load() {
+        const revision = ++this.loadRevision;
         this.loading = true;
         try {
             const [names, counts] = await Promise.all([
                 simpleApiFetch('/api/ext/characters/names'),
                 simpleApiFetch('/api/ext/characters/chats_count'),
             ]);
+            if (revision !== this.loadRevision) return;
             this.names = names;
             this.counts = counts;
-            // before the first chat load: pick up the saved category +
-            // character so the panel restores where you left off
-            this.restoreSelection();
-            await this.loadChats();
+            if (!this.loaded) this.restoreSelection();
+            if (this.selected && !names.some(n => n.key === this.selected)) this.selected = "";
+            if (this.category && (!this.categories().includes(this.category)
+                || (this.selected && !this.visibleNames().some(n => n.key === this.selected)))) {
+                this.category = "";
+            }
             this.loaded = true;
+            this.saveSelection();
+            await this.loadChats();
         } catch (e) {
             console.error("characters panel:", e);
         } finally {
-            this.loading = false;
+            if (revision === this.loadRevision) this.loading = false;
         }
     },
 
@@ -139,12 +148,14 @@ const CHARACTERS_PANEL = {
         // -- AI GENERATED CODE (Qwen3.8-Flash-Next-Q4) :: (2026-10-04)
         // with no character selected the panel shows no chats at all -
         // the untagged-chats view is gone along with the old label.
-        if (!this.selected) { this.chats = []; return; }
+        const selected = this.selected;
+        if (!selected) { this.chats = []; return; }
         try {
-            this.chats = await simpleApiFetch(`/api/ext/characters/chats?character=${encodeURIComponent(this.selected)}`);
+            const chats = await simpleApiFetch(`/api/ext/characters/chats?character=${encodeURIComponent(selected)}`);
+            if (this.selected === selected) this.chats = chats;
         } catch (e) {
             console.error("characters panel:", e);
-            this.chats = [];
+            if (this.selected === selected) this.chats = [];
         }
     },
 
@@ -408,6 +419,7 @@ function characterManager() {
                     await simpleApiPost('/api/ext/characters/edit', payload);
                 }
                 await this.load();
+                window.dispatchEvent(new CustomEvent('characters-changed'));
                 this.backToList();
             } catch (e) {
                 this.error = typeof e === 'string' ? e : 'failed to save character';
@@ -422,6 +434,7 @@ function characterManager() {
                 await simpleApiPost('/api/ext/characters/remove', { name: key });
                 this.confirming = null;
                 await this.load();
+                window.dispatchEvent(new CustomEvent('characters-changed'));
             } catch (e) {
                 this.error = typeof e === 'string' ? e : 'failed to delete character';
             } finally {
@@ -456,6 +469,9 @@ function characterManager() {
             if (failures.length) { this.error = failures.join(' • '); }
             this.busy = false;
             await this.load();
+            if (failures.length < files.length) {
+                window.dispatchEvent(new CustomEvent('characters-changed'));
+            }
         },
 
         _readAsBase64(file) {

@@ -13,10 +13,9 @@ function initMultilineInput() {
 
     let clone = null;
 
-    // width the textarea has with all action buttons visible (the single-line
-    // layout), so the wrap point never moves with the class. Read by briefly
-    // removing the class: both class flips happen inside one synchronous
-    // block, so no frame ever renders the intermediate state.
+    // measure at the buttons-visible width so the wrap point never moves with
+    // the class; both class flips are in one sync block, so no frame ever
+    // renders the intermediate state.
     const referenceWidth = () => {
         const wasMultiline = wrapper.classList.contains('is-multiline');
         if (wasMultiline) wrapper.classList.remove('is-multiline');

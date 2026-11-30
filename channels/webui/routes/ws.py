@@ -31,7 +31,6 @@ def register(app, channel):
                 not ws_session.get("authenticated", False)
                 or ws_session.get("creds_fp") != channel.credentials_fingerprint
             ):
-                # check if rate limited
                 client_ip = utils.trusted_client_ip(websocket)
                 now = time.time()
 

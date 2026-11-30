@@ -1,33 +1,26 @@
 // -- AI GENERATED CODE (GPT-6) :: 2026-11-21 17:42:04 +08:00 harness:Codex
 SETTINGS_STORE = {
-    // --- API State ---
     apiStatus: false,
     apiError: false,
-    
-    // --- Settings Data ---
+
     originalCategories: {},
     changedModuleSettings: new Set(),
     categories: {},
 
     loading: false,
 
-    // --- Error State ---
-    // error: full-page load failure | saveError: dismissible banner at the
-    // top of the settings page, fed by the server's refusal messages
+    // error: full-page load failure | saveError: dismissible banner (server refusals)
     error: null,
     saveError: null,
-    
-    // --- Feature Flags ---
+
     showUnsafe: false,
-    
-    // --- Model Cache ---
+
     cachedModels: null,
     modelsLoading: false,
     modelsLoadError: null,
 
     systemPrompt: '',
-    
-    // --- Computed Getters ---
+
     get hasChanges() {
         return JSON.stringify(this.categories) !== JSON.stringify(this.originalCategories);
     },
@@ -71,10 +64,8 @@ SETTINGS_STORE = {
         };
     },
 
-    // --- Init & Load ---
     async init() {
-        // admin lockdown: the settings endpoints are blocked server-side,
-        // so skip loading them entirely instead of erroring on 403s.
+        // admin lockdown: endpoints are blocked server-side; skip instead of 403-spamming
         if (window.ADMIN_SETTINGS_DISABLED) return;
 
         await this.load();
@@ -107,7 +98,6 @@ SETTINGS_STORE = {
     },
 
     async checkApiConnection() {
-        // get API connection status
         try {
             this.apiStatus = await simpleApiFetch("/api/check_connection");
 
@@ -156,7 +146,6 @@ SETTINGS_STORE = {
                 changed_image_fields: Object.keys(imageFields).filter(key => imageFields[key].value !== original[key]?.value)
             });
 
-            // restart server if enabled modules/channels changed
             if (result?.requires_restart) {
                 console.log("restarting server..");
                 this.originalCategories = JSON.parse(JSON.stringify(this.categories));
@@ -166,7 +155,6 @@ SETTINGS_STORE = {
                 return;
             }
 
-            // Reconnect API if API settings changed
             else if (result?.requires_reconnect) {
                 try {
                     console.log("reconnecting API");
@@ -183,10 +171,8 @@ SETTINGS_STORE = {
             const thinking = this.categories?.model?.settings?.enable_thinking?.value;
             if (modelManager && typeof thinking === 'boolean') modelManager.globalThinking = thinking;
 
-            // re-fetch system prompt
             this.systemPrompt = await simpleApiFetch("/api/chat/prompt");
 
-            // handle localstorage settings
             const ui = Alpine.store('ui');
             localStorage.setItem('expandReasoning', ui.expandReasoning);
 
@@ -228,16 +214,13 @@ SETTINGS_STORE = {
         const isEnabled = cat.enabled.includes(itemName);
         
         if (isEnabled) {
-            // Disable: remove from enabled, add to disabled
             cat.enabled = cat.enabled.filter(item => item !== itemName);
             cat.disabled.push(itemName);
         } else {
-            // Enable: remove from disabled, add to enabled
             cat.disabled = cat.disabled.filter(item => item !== itemName);
             cat.enabled.push(itemName);
         }
-        
-        // Sort for consistency
+
         cat.enabled.sort();
         cat.disabled.sort();
     },

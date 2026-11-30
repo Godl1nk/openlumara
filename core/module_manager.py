@@ -305,12 +305,15 @@ class ModuleManager:
     # local (install destination) folders
     # ----------------------------
     def skills_root(self):
-        """the folder the skills module reads skills from (core setting: skills -> folder, default 'skills')"""
-        folder = core.config.get("skills", "folder", default="skills")
+        """Folder shared by the skills tools and the WebUI library."""
+        # -- AI GENERATED CODE (GPT-6.2-Astra) :: 2026-11-30 08:00 +08:00 harness:Codex
+        folder = core.config.get("modules", "settings", "skills", "folder")
+        if folder is None:
+            folder = core.config.get("skills", "folder", default="skills")
         if not isinstance(folder, str) or not folder.strip():
             folder = "skills"
 
-        return core.get_path(folder.strip(), sandbox=False)
+        return os.path.normpath(core.get_path(os.path.expanduser(folder.strip())))
 
     def themes_root(self):
         """the folder user/installed themes live in (WebUI built-in themes are separate)"""

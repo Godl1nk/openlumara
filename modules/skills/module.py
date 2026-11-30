@@ -1,10 +1,11 @@
 import core
 import os
+import re
 import yaml
 
 class Skills(core.module.Module):
     """
-    Lets your AI use Skill files, as made popular by other harnesses. Use with either the shell module (which is sandboxed) or modules like the HTTP module (to replace `curl`) and custom user modules.
+    Lets your AI use, create, and edit Skill files, as made popular by other harnesses. Use with either the shell module (which is sandboxed) or modules like the HTTP module (to replace `curl`) and custom user modules.
     """
 
     category = "core"
@@ -34,7 +35,7 @@ class Skills(core.module.Module):
     # -------------------------
 
     def _root_path(self):
-        return core.get_path(os.path.expanduser(self.config.get("folder"))).rstrip(os.path.sep)
+        return self.manager.module_manager.skills_root()
 
     def _parse_frontmatter(self, text):
         """splits a SKILL.md into (frontmatter dict or None, body). frontmatter is a yaml block between the first pair of --- lines."""
@@ -84,9 +85,7 @@ class Skills(core.module.Module):
                 # the frontmatter if present, otherwise the folder name is used.
                 name = entry
                 try:
-                    fd = core.sandbox_open(root, entry + os.path.sep + "SKILL.md", os.O_RDONLY)
-                    with os.fdopen(fd, "r", encoding="utf-8") as f:
-                        meta, _ = self._parse_frontmatter(f.read())
+                    meta, _ = self._parse_frontmatter(self._read_skill(skill_path))
                     if meta and meta.get("name"):
                         name = str(meta["name"])
                 except Exception:
@@ -104,15 +103,34 @@ class Skills(core.module.Module):
         if skill_path is None:
             return None, "not found"
         try:
-            # -- AI GENERATED CODE (Qwen3.8 Flash Next) :: (2026-10-22) harness:openlumara :: F-4: open relative to the current skills root (relpaths outside it get rejected)
-            root = self._root_path()
-            rel = os.path.relpath(skill_path, root)
-            fd = core.sandbox_open(root, rel + os.path.sep + "SKILL.md", os.O_RDONLY)
-            with os.fdopen(fd, "r", encoding="utf-8") as f:
-                _, body = self._parse_frontmatter(f.read())
+            _, body = self._parse_frontmatter(self._read_skill(skill_path))
             return body.strip(), None
         except Exception as e:
             return None, str(e)
+
+    def _folder_for(self, name):
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        if slug:
+            return slug
+        return "skill-" + str(abs(hash(name)) % 100000)
+
+    # -- AI GENERATED CODE (GPT-6.2-Astra) :: 2026-11-30 07:57 +08:00 harness:Codex
+    def _open_skill(self, skill_path, flags):
+        root = self._root_path()
+        # An explicit relative path also addresses a skill named after the root folder.
+        rel = os.path.join(".", os.path.relpath(skill_path, root), "SKILL.md")
+        return core.sandbox_open(root, rel, flags, 0o644)
+
+    def _read_skill(self, skill_path):
+        with os.fdopen(self._open_skill(skill_path, os.O_RDONLY), "r", encoding="utf-8") as f:
+            return f.read()
+
+    def _write_skill(self, skill_path, meta, body, *, create=False):
+        frontmatter = yaml.safe_dump(meta, sort_keys=False, allow_unicode=True)
+        data = ("---\n" + frontmatter + "---\n\n" + body.strip() + "\n").encode("utf-8")
+        flags = os.O_CREAT | os.O_EXCL if create else os.O_TRUNC
+        with os.fdopen(self._open_skill(skill_path, os.O_WRONLY | flags), "wb") as f:
+            f.write(data)
 
     # -------------------------
     #   PROMPTS
@@ -140,6 +158,75 @@ class Skills(core.module.Module):
             return self.result(f"Could not read skill '{name}': {error}", success=False)
 
         return self.result(body)
+
+    @core.module.tool
+    async def create(self, name: str, content: str, description: str = ""):
+        """creates a new skill and makes it immediately usable
+
+        Args:
+            name: the skill's name, e.g. "data-viz"
+            content: the skill instructions (the SKILL.md body)
+            description: optional short note on what the skill does
+        """
+        if not self.config.get("folder"):
+            return self.result("No skills folder is configured, so skills cannot be created.", success=False)
+
+        name = name.strip()
+        if not name or not content.strip():
+            return self.result("Provide a skill name and instructions.", success=False)
+        if name in self.index:
+            return self.result(f"A skill named '{name}' already exists. Use edit to change it.", success=False)
+
+        root = self._root_path()
+        folder = self._folder_for(name)
+        meta = {"name": name}
+        if description:
+            meta["description"] = description
+        try:
+            skill_path = core.sandbox_path(root, folder)
+            os.makedirs(skill_path, exist_ok=True)
+            self._write_skill(skill_path, meta, content, create=True)
+        except FileExistsError:
+            return self.result(f"A skill already lives in the folder for '{name}'. Give it a different name.", success=False)
+        except Exception as e:
+            return self.result(f"Could not create skill '{name}': {e}", success=False)
+
+        self._scan()
+        return self.result(f"Created skill '{name}'. Use it like any other skill.", success=True)
+
+    @core.module.tool
+    async def edit(self, name: str, content: str = "", description: str = ""):
+        """edits an existing skill's instructions and/or description. omitted fields are left unchanged
+
+        Args:
+            name: the skill's name
+            content: new full instructions for the skill. Leave empty to keep the current ones.
+            description: new short note on what the skill does. Leave empty to keep the current one.
+        """
+        skill_path = self.index.get(name)
+        if skill_path is None:
+            available = ", ".join(self.index.keys()) if self.index else "none installed"
+            return self.result(f"No skill named '{name}'. Available skills: {available}", success=False)
+
+        try:
+            meta, body = self._parse_frontmatter(self._read_skill(skill_path))
+        except Exception as e:
+            return self.result(f"Could not read skill '{name}': {e}", success=False)
+
+        if meta is None:
+            meta = {"name": name}
+
+        new_body = content.strip() if content else body.strip()
+        if description:
+            meta["description"] = description
+
+        try:
+            self._write_skill(skill_path, meta, new_body)
+        except Exception as e:
+            return self.result(f"Could not write skill '{name}': {e}", success=False)
+
+        self._scan()
+        return self.result(f"Updated skill '{name}'.", success=True)
 
     # -------------------------
     #   USER-FACING COMMANDS

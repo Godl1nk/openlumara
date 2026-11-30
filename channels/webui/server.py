@@ -73,10 +73,8 @@ async def create_fastapi(channel):
         return response
 
     # -- AI GENERATED CODE (Qwen3.8 Flash Next) :: (11-06-2026) harness:openlumara
-    # who counts as "this machine" for the crucial-endpoint gate: loopback
-    # always (can never be removed), plus any CIDR in the trusted_networks
-    # setting (defaults to the private ranges). Unparseable entries are
-    # skipped; a non-list value trusts nothing beyond loopback.
+    # "this machine" for the crucial-endpoint gate: loopback always, plus any CIDR
+    # in trusted_networks (default: private ranges); unparseable entries skipped.
     def _client_is_trusted(request):
         host = request.client.host if request.client else None
         if not host:
@@ -100,11 +98,9 @@ async def create_fastapi(channel):
                 continue
         return False
 
-    # add authorization, cookies, and so on (middleware)
     @app.middleware("http")
     async def auth_middleware(request: fastapi.Request, call_next):
-        # we use a custom header to protect against leaking data using simple GET requests coming from injected HTML
-        # for example <img src="http://localhost:3005/api/settings/load">
+        # the custom header blocks API data leaks via plain GETs from injected HTML (<img src=".../api/settings/load">)
         if request.url.path.startswith("/api") and request.headers.get("x-openlumara") != "1":
             return fastapi.responses.JSONResponse(
                 status_code=403,
@@ -144,8 +140,7 @@ async def create_fastapi(channel):
                     content={"data": "Admin settings are disabled", "success": False}
                 )
 
-        # Skip auth check if login isn't required. Note that login is only
-        # ENFORCEABLE when both credentials are actually set (auth_enforced):
+        # login is only ENFORCEABLE when both credentials are set (auth_enforced):
         # with empty credentials nobody can log in, so nobody gets locked out.
         if not channel.auth_enforced:
             return await call_next(request)
@@ -166,22 +161,18 @@ async def create_fastapi(channel):
         if path in public_paths or (path.startswith(public_prefixes) and not generated_image):
             return await call_next(request)
         
-        # Check session for API and other routes.
         # -- AI GENERATED CODE (Qwen3-Coder Next) :: (11-06-2026) harness:openlumara
-        # A session only stays valid while its credential fingerprint matches
-        # the configured username/password: changing credentials instantly
-        # revokes every previously issued session, everywhere, no restart.
+        # a session stays valid only while its credential fingerprint matches the
+        # configured credentials: changing them revokes all sessions, no restart.
         if (
             not request.session.get("authenticated", False)
             or request.session.get("creds_fp") != channel.credentials_fingerprint
         ):
-            # For API requests, return 401
             if str(request.url.path).startswith("/api"):
                 return fastapi.responses.JSONResponse(
                     status_code=401,
                     content={"detail": "Unauthorized"}
                 )
-            # For web routes, redirect to login
             if request.url.path != "/login":
                 return fastapi.responses.RedirectResponse(url="/login", status_code=303)
         
@@ -202,12 +193,9 @@ async def create_fastapi(channel):
     )
 
     # -- AI GENERATED CODE (Qwen3-Coder Next) :: (11-06-2026) harness:openlumara
-    # Auto-Secure cookie flag: when the request arrived over https (uvicorn
-    # rewrites the scheme from X-Forwarded-Proto for proxies listed in
-    # forwarded_allow_ips), append Secure to any Set-Cookie on the way out.
-    # Plain http localhost keeps working without any extra setting.
-    # This middleware must be registered AFTER SessionMiddleware so that it
-    # runs outside it and sees the session cookie being set.
+    # append Secure to any Set-Cookie when the request came over https (scheme
+    # rewritten from X-Forwarded-Proto for listed proxies); http localhost unaffected.
+    # must register AFTER SessionMiddleware so it runs outside it and sees the cookie.
     @app.middleware("http")
     async def secure_cookie_middleware(request: fastapi.Request, call_next):
         response = await call_next(request)
@@ -225,10 +213,9 @@ async def create_fastapi(channel):
                     response.headers.append("set-cookie", cookie)
         return response
 
-    # serve asset files (formerly /static) using fastAPI's mount()
     app.mount("/assets", fastapi.staticfiles.StaticFiles(directory=channel.assets_path), name="assets")
 
-    # serve module-provided assets (<module>/webui/assets/) under /ext-assets/.
+    # module-provided assets (<module>/webui/assets/) under /ext-assets/
     @app.get("/ext-assets/{module_name}/{asset_path:path}")
     async def ext_module_assets(module_name: str, asset_path: str):
         module = channel.manager.modules.get(module_name)
@@ -266,8 +253,7 @@ async def create_fastapi(channel):
         if not full_path.startswith(module_root + os.sep) or not os.path.isfile(full_path):
             raise fastapi.HTTPException(status_code=404, detail="Asset not found")
 
-        # (see the asset_mounts branch above: no-cache forces revalidation,
-        # so module assets never serve stale after an edit)
+        # no-cache forces revalidation, see the asset_mounts branch above
         return fastapi.responses.FileResponse(
             full_path, headers={"Cache-Control": "no-cache"})
 
@@ -341,7 +327,6 @@ async def create_fastapi(channel):
             return utils.api_result(outcome["content"], outcome["status"] == "success")
         return utils.api_result(outcome, True)
 
-    # register every route group on the app
     pages_routes.register(app, channel)
     chats_routes.register(app, channel)
     settings_routes.register(app, channel)
