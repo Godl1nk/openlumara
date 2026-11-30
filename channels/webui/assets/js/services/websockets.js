@@ -41,6 +41,7 @@ async function connectWebSocket() {
 
     wsSocket.onopen = async () => {
         console.log('WebSocket connected');
+        Alpine.store('stream').pendingPrompts = [];
         Alpine.store('ui').notice = null;
         isWsConnected = true;
         wsReconnecting = false;
@@ -125,6 +126,20 @@ async function scheduleWsReconnect() {
         wsReconnectTimer = null;
         connectWebSocket();
     }, 1000);
+}
+
+async function answerAsk(answer) {
+    const ask = Alpine.store('stream').pendingAsk;
+    if (!ask) return;
+
+    await simpleSocketSend({ type: 'ask_answer', id: ask.id, answer });
+}
+
+async function answerConfirm(confirmed) {
+    const prompt = Alpine.store('stream').pendingConfirm;
+    if (!prompt) return;
+
+    await simpleSocketSend({ type: 'ask_answer', id: prompt.id, answer: confirmed ? "yes" : "no" });
 }
 
 async function stopActiveStream() {
@@ -254,6 +269,17 @@ async function handleWebSocketMessage(data) {
         case "stream_state":
             if (data.state === "message_sending") stream.resetTokenRate();
             stream.state = data.state;
+            break;
+
+        case "ask":
+        case "confirm":
+            if (!stream.pendingPrompts.some(prompt => prompt.id === data.id)) stream.pendingPrompts.push(data);
+            await ui.forceScrollToBottom();
+            break;
+
+        // dismisses both asks and confirms: ids are unique across both types
+        case "ask_answered":
+            stream.pendingPrompts = stream.pendingPrompts.filter(prompt => prompt.id !== data.id);
             break;
 
         case "sync_state":

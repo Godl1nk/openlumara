@@ -26,6 +26,9 @@ class WebSocketManager:
         self.streams = {}
         self._next_stream_id = 0
         self.stack = []          # currently-open stream ids, root at index 0
+        # on_ask/on_confirm prompts awaiting an answer, id -> {event, future}
+        # replayed to new connections (like the stream buffers) so a refresh mid-question doesn't hang the turn
+        self.pending_asks = {}
 
     # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-27 08:40 +08:00 harness:Codex
     def begin_stream(self):
@@ -151,6 +154,10 @@ class WebSocketManager:
                 })
                 if "parent_id" in lane and stream_id not in self.stack:
                     await websocket.send_json({"type": "turn_lane_end", "stream_id": stream_id})
+
+        for ask in list(self.pending_asks.values()):
+            if not ask["future"].done():
+                await websocket.send_json(ask["event"])
 
         await self.push_context_update(connection=websocket)
 

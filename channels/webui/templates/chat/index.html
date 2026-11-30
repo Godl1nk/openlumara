@@ -11,7 +11,7 @@
 
 <!-- the main message view -->
 <div id="messages" class="{{ 'chat-bubbles' if config.get('message_style') == 'chat' }}" x-ref="messages" x-cloak x-auto-scroll
-    @scroll.throttle.100ms="$store.ui.onScroll()"
+    @scroll="$store.ui.onScroll()"
 >
     <!--
         a "turn" is:
@@ -271,6 +271,43 @@
     {% if config.get('enable_file_upload') %}
     {% include 'chat/upload.html' %}
     {% endif %}
+
+    <!-- inline confirmation (host_shell etc.): yes/no, styled like the confirm dialogs -->
+    <template x-if="$store.stream.pendingConfirm">
+        <div class="ask-confirm">
+            <div class="ask-question" x-text="$store.stream.pendingConfirm.prompt"></div>
+            <div class="ask-confirm-actions">
+                <button type="button" class="ask-confirm-btn cancel" @click="answerConfirm(false)">Cancel</button>
+                <button type="button" class="ask-confirm-btn confirm" @click="answerConfirm(true)">Confirm</button>
+            </div>
+        </div>
+    </template>
+
+    <!-- inline question from the ui.ask tool: options + a free-text fallback;
+         multiple_choice turns the options into toggles with a send-selection button -->
+    <template x-if="$store.stream.pendingAsk">
+        <div class="ask-prompt" x-data="{ askId: null, draft: '', selected: [],
+                     answerParts() { const parts = this.selected.slice(); const extra = this.draft.trim(); if (extra) parts.push(extra); return parts } }"
+             x-effect="if ($store.stream.pendingAsk && $store.stream.pendingAsk.id !== askId) { askId = $store.stream.pendingAsk.id; selected = []; draft = '' }">
+            <div class="ask-question" x-html="renderMarkdown($store.stream.pendingAsk.question)"></div>
+            <div class="ask-options" :class="{ 'is-multiple': $store.stream.pendingAsk.multiple_choice }">
+                <template x-for="opt in $store.stream.pendingAsk.options" :key="opt">
+                    <a href="#" class="ask-option" role="button"
+                       :class="{ selected: $store.stream.pendingAsk.multiple_choice && selected.includes(opt) }"
+                       @click.prevent="$store.stream.pendingAsk.multiple_choice ? (selected.includes(opt) ? selected.splice(selected.indexOf(opt), 1) : selected.push(opt)) : answerAsk(opt)"
+                       :title="opt" x-html="renderAskInline(opt)"></a>
+                </template>
+            </div>
+            <div class="ask-multi-actions" x-show="$store.stream.pendingAsk.multiple_choice">
+                <span class="ask-multi-count" x-text="answerParts().length === 1 ? '1 selected' : answerParts().length + ' selected'"></span>
+                <button type="button" class="ask-send-btn" :disabled="answerParts().length === 0"
+                        @click="answerAsk(answerParts().join(', '))">Send selection</button>
+            </div>
+            <input type="text" class="ask-custom" x-model="draft"
+                   :placeholder="$store.stream.pendingAsk.multiple_choice ? 'Add your own answer..' : 'Or type an answer..'"
+                   @keydown.enter="$store.stream.pendingAsk.multiple_choice ? (answerParts().length && answerAsk(answerParts().join(', '))) : (draft.trim() && answerAsk(draft.trim()))">
+        </div>
+    </template>
 
     <!-- steering queue: messages sent while the AI is busy -->
     <template x-if="$store.stream.state !== 'idle' && $store.stream.queued.length > 0">

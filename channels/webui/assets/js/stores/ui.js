@@ -360,21 +360,49 @@ UI_STORE = {
         Alpine.store('chat').schedulePromptPinRecompute();
     },
 
-    async _jumpToBottom(el) {
+    // -- AI GENERATED CODE (GPT-6.2-Astra) :: 2026-11-30 08:10 +08:00 harness:Codex
+    _chaseStop: null,
+
+    async _chaseToBottom(el) {
+        this._chaseStop?.();
         this._stopPump();
-
-        // land on the bottom, keep chasing it while content above finishes rendering
-        el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
-
-        let lastHeight = -1;
-        for (let i = 0; i < 24; i++) {
-            await Alpine.nextTick();
+        this._suppressScroll = true;
+        let lastTop = el.scrollTop;
+        const pin = () => {
             el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
-            await new Promise(resolve => requestAnimationFrame(resolve));
+            lastTop = el.scrollTop;
+        };
+        const stop = () => {
+            el.removeEventListener('load', pin, true);
+            el.removeEventListener('scroll', checkPosition);
+            el.removeEventListener('wheel', stop);
+            el.removeEventListener('touchstart', stop);
+            this._chaseStop = null;
+            this._suppressScroll = false;
+            this._updateShouldScroll(el);
+        };
+        const checkPosition = () => {
+            if (el.scrollTop < lastTop - 1) stop();
+        };
 
-            if (!this.shouldScroll) break;
-            if (el.scrollHeight === lastHeight) break;
-            lastHeight = el.scrollHeight;
+        this._chaseStop = stop;
+        el.addEventListener('load', pin, true);
+        el.addEventListener('scroll', checkPosition);
+        el.addEventListener('wheel', stop, { passive: true });
+        el.addEventListener('touchstart', stop, { passive: true });
+        let lastHeight = -1;
+        let quietFrames = 0;
+        try {
+            for (let frame = 0; frame < 90 && quietFrames < 3; frame++) {
+                await Alpine.nextTick();
+                if (this._chaseStop !== stop) return;
+                pin();
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                quietFrames = el.scrollHeight === lastHeight ? quietFrames + 1 : 0;
+                lastHeight = el.scrollHeight;
+            }
+        } finally {
+            if (this._chaseStop === stop) stop();
         }
     },
 
@@ -385,14 +413,14 @@ UI_STORE = {
         if (!el) return;
 
         if (instant) {
-            await this._jumpToBottom(el);
+            await this._chaseToBottom(el);
             return;
         }
 
         // -- AI GENERATED CODE (GPT-6.2-Astra) :: 2026-11-30 07:57 +08:00 harness:Codex
-        if (this._pumpRaf !== null) return;
+        if (this._pumpRaf !== null || this._chaseStop) return;
         Alpine.nextTick(() => {
-            if (this.shouldScroll && this._pumpRaf === null) this._pumpScrollToBottom(el);
+            if (this.shouldScroll && this._pumpRaf === null && !this._chaseStop) this._pumpScrollToBottom(el);
         });
     },
 
@@ -403,7 +431,7 @@ UI_STORE = {
         this.shouldScroll = true;
         this.showScrollButton = false;
 
-        await this._jumpToBottom(el);
+        await this._chaseToBottom(el);
     },
 
     async scrollToTurn(turnIndex) {
@@ -412,6 +440,7 @@ UI_STORE = {
         const container = document.getElementById('messages');
         if (!container) return;
 
+        this._chaseStop?.();
         this.shouldScroll = false;
         this._stopPump();
 

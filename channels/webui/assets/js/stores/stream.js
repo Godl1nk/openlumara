@@ -35,6 +35,10 @@ let STREAM_STORE = {
         const rate = timings?.predicted_per_second;
         if (Number.isFinite(rate) && rate > 0) this.tokens_per_second = rate;
     },
+    // -- AI GENERATED CODE (GPT-6.2-Astra) :: 2026-11-30 08:10 +08:00 harness:Codex
+    pendingPrompts: [],
+    get pendingAsk() { return this.pendingPrompts.find(prompt => prompt.type === 'ask'); },
+    get pendingConfirm() { return this.pendingPrompts.find(prompt => prompt.type === 'confirm'); },
 
     async clear(preserveQueued = false) {
         if (typeof AudioManager !== 'undefined') AudioManager.stopProcessingSound();

@@ -181,6 +181,11 @@ class Webui(core.channel.Channel, ui_extensions.UiExtensionsMixin):
             "description": "How many days to stay logged in for",
             "default": 30,
             "depends": "require_login"
+        },
+        "extra_system_prompt": {
+            "type": "long_text",
+            "description": "An optional system prompt you can have added to your chat that will only be active when you're in the webui. Use this to customize the way your AI renders things within the webui, for example. Leave blank to disable.",
+            "default": ""
         }
     }
 
@@ -282,7 +287,13 @@ class Webui(core.channel.Channel, ui_extensions.UiExtensionsMixin):
         return secrets.compare_digest(password, correct_password)
 
     async def on_system_prompt(self):
-        return """
+        extra_prompt = ''
+
+        webui_sys_prompt = self.config.get("extra_system_prompt")
+        if webui_sys_prompt:
+            extra_prompt = "\n\n"+webui_sys_prompt
+
+        return f"""
 WebUI layout:
 - Sidebar: chat search box, tag filter button, chat list grouped by date modified, new chat button
 - Chat window:
@@ -290,7 +301,7 @@ WebUI layout:
     - messages area, contains current chat's messages
     - input bar: upload button | input field | send/stop button
 
-You can render HTML and SVG directly in the user's browser by writing it raw, as plain text flowing between your paragraphs - markup written this way renders live. Reserve ``` fences exclusively for source code the user should read as text.
+You can render HTML and SVG directly in the user's browser by writing it raw, as plain text flowing between your paragraphs - markup written this way renders live. Reserve ``` fences exclusively for source code the user should read as text.{extra_prompt}
 """.strip()
 
     async def on_ready(self):
@@ -397,6 +408,41 @@ Edit the config file for this, or use /config
             "type": "push",
             "content": message
         })
+
+    async def _resolve_prompt(self, event: dict):
+        future = asyncio.get_running_loop().create_future()
+        self.websocket_manager.pending_asks[event["id"]] = {"event": event, "future": future}
+
+        try:
+            await self.websocket_manager.broadcast(event)
+            return await future
+        finally:
+            self.websocket_manager.pending_asks.pop(event["id"], None)
+            await self.websocket_manager.broadcast({"type": "ask_answered", "id": event["id"]})
+
+    async def on_ask(self, question: str, options: list, multiple_choice: bool = False):
+        if not self.websocket_manager.active_connections:
+            return "No webui clients are connected to answer this question. Continue without asking."
+
+        return await self._resolve_prompt({
+            "type": "ask",
+            "id": secrets.token_hex(4),
+            "question": question,
+            "options": options,
+            "multiple_choice": multiple_choice
+        })
+
+    async def on_confirm(self, prompt: str):
+        # no client to confirm with means rejected: never auto-approve shell commands
+        if not self.websocket_manager.active_connections:
+            return False
+
+        answer = await self._resolve_prompt({
+            "type": "confirm",
+            "id": secrets.token_hex(4),
+            "prompt": prompt
+        })
+        return answer == "yes"
 
     async def on_stream(self, stream):
         # each on_stream invocation gets its own lane id. the root (depth-1)
