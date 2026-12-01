@@ -1,7 +1,7 @@
 {
   "effects": { "type": "waves", "intensity": 1 },
   "dark": {
-    "--bg-primary": "rgba(17, 9, 30, 0.56)",
+    "--bg-primary": "rgba(17, 9, 30, 0.38)",
     "--bg-secondary": "rgba(26, 14, 46, 0.68)",
     "--bg-tertiary": "rgba(38, 20, 66, 0.74)",
     "--bg-message-user": "linear-gradient(135deg, rgba(114, 24, 72, 0.88) 0%, rgba(62, 22, 94, 0.90) 100%)",

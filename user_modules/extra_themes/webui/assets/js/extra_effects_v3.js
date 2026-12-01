@@ -297,26 +297,26 @@
         const sunX = width * 0.5 + (pointer.active ? ((pointer.x / width) - 0.5) * 32 : 0);
 
         const sunGrad = ctx.createRadialGradient(sunX, horizonY, 0, sunX, horizonY, sunRadius * 1.7);
-        sunGrad.addColorStop(0, "rgba(251, 146, 60, 0.30)");
-        sunGrad.addColorStop(0.5, "rgba(244, 63, 94, 0.14)");
+        sunGrad.addColorStop(0, "rgba(251, 146, 60, 0.48)");
+        sunGrad.addColorStop(0.5, "rgba(244, 63, 94, 0.24)");
         sunGrad.addColorStop(1, "transparent");
         ctx.fillStyle = sunGrad;
         ctx.fillRect(0, horizonY - sunRadius * 1.8, width, sunRadius * 2.2);
 
         ctx.strokeStyle = primary;
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1.2;
         const speedOffset = (clock * 0.42) % 1;
         for (let i = 0; i < 11; i++) {
             const p = (i + speedOffset) / 11;
             const y = horizonY + Math.pow(p, 2.2) * (height - horizonY);
-            ctx.globalAlpha = 0.06 + p * 0.24;
+            ctx.globalAlpha = 0.14 + p * 0.40;
             ctx.beginPath();
             ctx.moveTo(0, y);
             ctx.lineTo(width, y);
             ctx.stroke();
         }
         for (let i = -14; i <= 14; i++) {
-            ctx.globalAlpha = 0.12;
+            ctx.globalAlpha = 0.26;
             ctx.beginPath();
             ctx.moveTo(sunX + (i / 14) * width * 0.16, horizonY);
             ctx.lineTo(sunX + (i / 14) * width * 1.35, height);
@@ -324,8 +324,8 @@
         }
         for (let band = 0; band < 2; band++) {
             ctx.strokeStyle = band === 0 ? primary : secondary;
-            ctx.globalAlpha = band === 0 ? 0.36 : 0.28;
-            ctx.lineWidth = band === 0 ? 2 : 1.4;
+            ctx.globalAlpha = band === 0 ? 0.62 : 0.50;
+            ctx.lineWidth = band === 0 ? 2.4 : 1.7;
             ctx.beginPath();
             for (let x = 0; x <= width; x += 18) {
                 const wave = Math.sin(x * 0.0055 + clock * (1.2 + band * 0.4) + band * 2.1) * (16 + band * 10)
@@ -413,16 +413,16 @@
 
             // Elliptical orbit ring
             ctx.strokeStyle = primary;
-            ctx.globalAlpha = 0.16;
-            ctx.lineWidth = 1;
+            ctx.globalAlpha = 0.24;
+            ctx.lineWidth = 1.1;
             ctx.beginPath();
             ctx.ellipse(0, 0, orbit.rx, orbit.ry, 0, 0, Math.PI * 2);
             ctx.stroke();
 
             // Glowing arc trail behind planet
             ctx.strokeStyle = secondary;
-            ctx.globalAlpha = 0.38;
-            ctx.lineWidth = 1.6;
+            ctx.globalAlpha = 0.52;
+            ctx.lineWidth = 1.8;
             ctx.beginPath();
             const trailDir = orbit.speed >= 0 ? -1 : 1;
             for (let s = 0; s <= 12; s++) {
@@ -486,7 +486,7 @@
             ctx.moveTo(0, y + 0.5);
             ctx.lineTo(width, y + 0.5);
         }
-        ctx.globalAlpha = 0.06;
+        ctx.globalAlpha = 0.09;
         ctx.stroke();
 
         ctx.beginPath();
@@ -498,7 +498,7 @@
             ctx.moveTo(0, y + 0.5);
             ctx.lineTo(width, y + 0.5);
         }
-        ctx.globalAlpha = 0.14;
+        ctx.globalAlpha = 0.22;
         ctx.stroke();
 
         // Rotating 3D wireframe polyhedra
@@ -525,8 +525,8 @@
             }
             const projected = verts.map(v => project(v, solid.rx, solid.ry, solid.size * 2.1, solid.x, solid.y));
             ctx.strokeStyle = secondary;
-            ctx.globalAlpha = 0.28;
-            ctx.lineWidth = 1.2;
+            ctx.globalAlpha = 0.48;
+            ctx.lineWidth = 1.5;
             ctx.beginPath();
             for (const [a, b] of edges) {
                 ctx.moveTo(projected[a][0], projected[a][1]);
@@ -536,7 +536,7 @@
 
             // Dimension circle around drafting object
             ctx.setLineDash([4, 5]);
-            ctx.globalAlpha = 0.18;
+            ctx.globalAlpha = 0.30;
             ctx.beginPath();
             ctx.arc(solid.x, solid.y, solid.size * 1.15, 0, Math.PI * 2);
             ctx.stroke();
@@ -547,7 +547,7 @@
         const tx = pointer.active ? pointer.x : width * 0.5 + Math.cos(clock * 0.4) * width * 0.18;
         const ty = pointer.active ? pointer.y : height * 0.48 + Math.sin(clock * 0.3) * height * 0.14;
         ctx.strokeStyle = primary;
-        ctx.globalAlpha = 0.22;
+        ctx.globalAlpha = 0.36;
         ctx.setLineDash([5, 5]);
         ctx.beginPath();
         ctx.moveTo(tx, 0); ctx.lineTo(tx, height);
@@ -555,11 +555,11 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.globalAlpha = 0.42;
+        ctx.globalAlpha = 0.68;
         ctx.beginPath();
         ctx.arc(tx, ty, 14, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.font = "500 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+        ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
         ctx.fillStyle = secondary;
         ctx.fillText(`X:${Math.round(tx)}  Y:${Math.round(ty)}`, tx + 18, ty - 8);
         ctx.globalAlpha = 1;
@@ -577,8 +577,8 @@
             const topX = width * (0.12 + i * 0.2) + Math.sin(clock * 0.35 + i * 1.4) * 55;
             const spread = 85 + i * 18;
             const grad = ctx.createLinearGradient(topX, 0, topX + 90, height * 0.85);
-            grad.addColorStop(0, "rgba(56, 189, 248, 0.13)");
-            grad.addColorStop(0.55, "rgba(34, 211, 238, 0.04)");
+            grad.addColorStop(0, "rgba(56, 189, 248, 0.24)");
+            grad.addColorStop(0.55, "rgba(34, 211, 238, 0.08)");
             grad.addColorStop(1, "transparent");
             ctx.fillStyle = grad;
             ctx.beginPath();
@@ -616,13 +616,13 @@
 
             // Soft aura
             const aura = glowSprite(80, primary);
-            ctx.globalAlpha = 0.26;
+            ctx.globalAlpha = 0.40;
             ctx.drawImage(aura, -bellW * 1.9, -bellH * 1.9, bellW * 3.8, bellH * 3.8);
 
             // Tentacles
             ctx.strokeStyle = secondary;
-            ctx.lineWidth = 1.2;
-            ctx.globalAlpha = 0.32;
+            ctx.lineWidth = 1.5;
+            ctx.globalAlpha = 0.54;
             for (let t = 0; t < jelly.tentacles; t++) {
                 const offset = ((t / (jelly.tentacles - 1)) - 0.5) * bellW * 1.3;
                 ctx.beginPath();
@@ -638,13 +638,13 @@
             // Bell dome
             ctx.strokeStyle = primary;
             ctx.fillStyle = primary;
-            ctx.globalAlpha = 0.16;
+            ctx.globalAlpha = 0.28;
             ctx.beginPath();
             ctx.ellipse(0, 0, bellW, bellH, 0, Math.PI, 0, false);
             ctx.quadraticCurveTo(0, bellH * 0.25, -bellW, 0);
             ctx.fill();
-            ctx.globalAlpha = 0.48;
-            ctx.lineWidth = 1.4;
+            ctx.globalAlpha = 0.72;
+            ctx.lineWidth = 1.7;
             ctx.stroke();
             ctx.restore();
         }
@@ -663,27 +663,34 @@
         const rCy = height * 0.34;
         const rMax = Math.min(width, height) * 0.22;
         ctx.strokeStyle = primary;
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1.2;
         for (let ring = 1; ring <= 3; ring++) {
-            ctx.globalAlpha = 0.14;
+            ctx.globalAlpha = 0.32;
             ctx.beginPath();
             ctx.arc(rCx, rCy, (rMax * ring) / 3, 0, Math.PI * 2);
             ctx.stroke();
         }
+        // Radar crosshairs
+        ctx.globalAlpha = 0.20;
+        ctx.beginPath();
+        ctx.moveTo(rCx - rMax, rCy); ctx.lineTo(rCx + rMax, rCy);
+        ctx.moveTo(rCx, rCy - rMax); ctx.lineTo(rCx, rCy + rMax);
+        ctx.stroke();
         const sweepAngle = (clock * 1.15) % (Math.PI * 2);
         // Sweeping phosphor wedge
         ctx.fillStyle = primary;
         for (let s = 0; s < 10; s++) {
             const a1 = sweepAngle - s * 0.055;
             const a2 = sweepAngle - (s + 1) * 0.055;
-            ctx.globalAlpha = (1 - s / 10) * 0.08;
+            ctx.globalAlpha = (1 - s / 10) * 0.18;
             ctx.beginPath();
             ctx.moveTo(rCx, rCy);
             ctx.arc(rCx, rCy, rMax, a2, a1);
             ctx.closePath();
             ctx.fill();
         }
-        ctx.globalAlpha = 0.55;
+        ctx.globalAlpha = 0.85;
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.moveTo(rCx, rCy);
         ctx.lineTo(rCx + Math.cos(sweepAngle) * rMax, rCy + Math.sin(sweepAngle) * rMax);
@@ -693,14 +700,14 @@
         for (const blip of items) {
             const diff = Math.abs(((sweepAngle - blip.angle + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
             if (diff < 0.14) blip.brightness = 1;
-            else blip.brightness = Math.max(0, blip.brightness - dt * 0.35);
+            else blip.brightness = Math.max(0, blip.brightness - dt * 0.30);
             if (blip.brightness > 0.02) {
                 const bx = rCx + Math.cos(blip.angle) * (blip.dist * rMax);
                 const by = rCy + Math.sin(blip.angle) * (blip.dist * rMax);
                 ctx.fillStyle = secondary;
-                ctx.globalAlpha = blip.brightness * 0.85;
+                ctx.globalAlpha = blip.brightness * 0.95;
                 ctx.beginPath();
-                ctx.arc(bx, by, 2.8, 0, Math.PI * 2);
+                ctx.arc(bx, by, 3.4, 0, Math.PI * 2);
                 ctx.fill();
             }
         }
@@ -708,10 +715,10 @@
         // Harmonic Lissajous curve on left
         const lCx = width * 0.25;
         const lCy = height * 0.45;
-        const lScale = Math.min(width, height) * 0.17;
+        const lScale = Math.min(width, height) * 0.18;
         ctx.strokeStyle = primary;
-        ctx.lineWidth = 1.5;
-        ctx.globalAlpha = 0.28;
+        ctx.lineWidth = 2.0;
+        ctx.globalAlpha = 0.56;
         ctx.beginPath();
         for (let i = 0; i <= 180; i++) {
             const t = (i / 180) * Math.PI * 2;
@@ -724,10 +731,10 @@
 
         // Bottom live audio-style waveform reactive to cursor speed
         const waveY = height * 0.84;
-        const energy = 10 + Math.min(34, pointer.speed * 0.045);
+        const energy = 14 + Math.min(38, pointer.speed * 0.05);
         ctx.strokeStyle = secondary;
-        ctx.globalAlpha = 0.34;
-        ctx.lineWidth = 1.6;
+        ctx.globalAlpha = 0.62;
+        ctx.lineWidth = 2.0;
         ctx.beginPath();
         for (let x = 0; x <= width; x += 12) {
             const env = Math.sin((x / Math.max(1, width)) * Math.PI);
@@ -773,12 +780,12 @@
             const lx = lightX - cx, ly = lightY - cy, lz = lightZ;
             const lLen = Math.hypot(lx, ly, lz) || 1;
             const dot = Math.max(0, (nx * lx + ny * ly + nz * lz) / lLen);
-            const distFalloff = Math.max(0.15, 1 - Math.hypot(lx, ly) / (Math.max(width, height) * 0.72));
-            const alpha = (isLight ? 0.04 : 0.03) + dot * distFalloff * (isLight ? 0.22 : 0.24);
+            const distFalloff = Math.max(0.20, 1 - Math.hypot(lx, ly) / (Math.max(width, height) * 0.76));
+            const alpha = (isLight ? 0.05 : 0.05) + dot * distFalloff * (isLight ? 0.26 : 0.38);
 
             ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
-            ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.06 + distFalloff * 0.18).toFixed(3)})`;
-            ctx.lineWidth = 0.8;
+            ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.12 + distFalloff * 0.28).toFixed(3)})`;
+            ctx.lineWidth = 1.0;
             ctx.beginPath();
             ctx.moveTo(a.x, a.y);
             ctx.lineTo(bPt.x, bPt.y);
