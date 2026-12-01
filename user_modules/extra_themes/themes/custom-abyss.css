@@ -121,5 +121,5 @@ header .left::after {
 }
 
 @media (max-width: 720px) {
-    header .left::after, body::before { display: none; }
+    header h1::before, header .left::after, body::before { display: none; }
 }
