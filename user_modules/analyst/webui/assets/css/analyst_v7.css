@@ -1,4 +1,8 @@
-/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 14:48 +08:00 harness:Antigravity */
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 16:37 +08:00 harness:Antigravity */
+#messages .turn:has(.anl-output-row) {
+    content-visibility: visible !important;
+    contain-intrinsic-size: none !important;
+}
 .message-buttons:has(> .anl-output-row) { flex-wrap: wrap; row-gap: 0; }
 .anl-output-row {
     flex: 0 0 100%;
@@ -136,3 +140,21 @@
 }
 .anl-inline-out { border-top: 1px solid var(--border-color); background: var(--bg-secondary); }
 .anl-inline-err { border-top: 1px solid var(--border-color); color: #f87171; background: rgba(239, 68, 68, .08); }
+
+@media (max-width: 900px) {
+    #messages .turn {
+        content-visibility: visible !important;
+        contain-intrinsic-size: none !important;
+    }
+}
+@media (max-width: 640px) {
+    .anl-chat-card { flex-wrap: wrap; width: 100%; }
+    .anl-chat-head { flex: 1 0 100%; }
+    .anl-chat-card .anl-chat-dl {
+        flex: 1 1 auto;
+        min-height: 40px;
+        border-inline-start: 0;
+        border-top: 1px solid var(--border-color);
+    }
+    .anl-chat-card .anl-chat-dl + .anl-chat-dl { border-inline-start: 1px solid var(--border-color); }
+}

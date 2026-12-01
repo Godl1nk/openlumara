@@ -525,6 +525,10 @@
 }
 
 /* Chat AI-generated/edited file cards & inline charts */
+#messages .turn:has(.docs-output-row) {
+    content-visibility: visible !important;
+    contain-intrinsic-size: none !important;
+}
 .message-buttons:has(> .docs-output-row) { flex-wrap: wrap; row-gap: 0; }
 .docs-output-row {
     flex: 0 0 100%;
@@ -645,6 +649,12 @@
     font-weight: 700;
 }
 
+@media (max-width: 900px) {
+    #messages .turn {
+        content-visibility: visible !important;
+        contain-intrinsic-size: none !important;
+    }
+}
 @media (max-width: 720px) {
     .modal.docs-modal { width: calc(100% - 12px); height: 94dvh; }
     .docs-workspace { grid-template-columns: minmax(0, 1fr); }
