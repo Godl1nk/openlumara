@@ -7,6 +7,7 @@
     flex-direction: column;
     gap: 8px;
     margin-block: 8px;
+    overflow-anchor: none;
 }
 .anl-badge {
     display: inline-flex;
@@ -26,14 +27,35 @@
 
 .anl-chat-plot {
     margin: 0;
+    width: min(640px, 100%);
     max-width: min(640px, 100%);
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
     overflow: hidden;
+    overflow-anchor: none;
+    contain: layout style;
+    touch-action: pan-y;
 }
-.anl-chat-plot-wrap { background: #fff; padding: 8px; display: block; }
-.anl-chat-plot-wrap img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.anl-chat-plot-wrap {
+    background: #fff;
+    padding: 8px;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+.anl-chat-plot-wrap img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    user-select: none;
+    -webkit-user-drag: none;
+}
 .anl-chat-plot-bar {
     display: flex;
     align-items: stretch;

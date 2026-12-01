@@ -7,7 +7,7 @@
             <figure class="docs-chat-chart" data-doc-ext="png">
                 <a class="docs-chat-chart-link" :href="file.link" :aria-label="'Open ' + file.name"
                    @click.prevent="$store.documents.open(file.id, file.published_revision)">
-                    <img :src="$store.documents.imageUrl(file)" :alt="file.name" loading="lazy">
+                    <img :src="$store.documents.imageUrl(file)" :alt="file.name" decoding="async">
                 </a>
                 <figcaption class="docs-chat-chart-bar">
                     <span class="docs-chip-badge" x-text="file.label"></span>

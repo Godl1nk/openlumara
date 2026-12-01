@@ -7,7 +7,7 @@
             <figure class="anl-chat-plot" x-init="$store.analyst.loadPlot(plot)">
                 <div class="anl-chat-plot-wrap">
                     <img x-show="$store.analyst.plotUrls[plot.id]"
-                         :src="$store.analyst.plotUrls[plot.id] || null" :alt="plot.name">
+                         :src="$store.analyst.plotUrls[plot.id] || null" :alt="plot.name" decoding="async">
                 </div>
                 <figcaption class="anl-chat-plot-bar">
                     <span class="anl-badge" :data-ok="run.ok ? 'true' : 'false'">PLOT</span>

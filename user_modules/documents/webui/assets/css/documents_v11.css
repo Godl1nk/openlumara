@@ -526,7 +526,11 @@
 
 /* Chat AI-generated/edited file cards & inline charts */
 .message-buttons:has(> .docs-output-row) { flex-wrap: wrap; row-gap: 0; }
-.docs-output-row { flex: 0 0 100%; min-width: 0; }
+.docs-output-row {
+    flex: 0 0 100%;
+    min-width: 0;
+    overflow-anchor: none;
+}
 .docs-chat-chart {
     margin: 8px 0;
     width: min(100%, 640px);
@@ -534,17 +538,28 @@
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
     overflow: hidden;
+    overflow-anchor: none;
+    contain: layout style;
+    touch-action: pan-y;
 }
 .docs-chat-chart-link {
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    aspect-ratio: 16 / 10;
     background: #fff;
     line-height: 0;
+    overflow: hidden;
 }
 .docs-chat-chart-link img {
     display: block;
     width: 100%;
-    height: auto;
+    height: 100%;
+    object-fit: contain;
     cursor: zoom-in;
+    user-select: none;
+    -webkit-user-drag: none;
 }
 .docs-chat-chart-bar {
     display: flex;
@@ -563,6 +578,11 @@
 .docs-chat-chart-meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .docs-chat-chart-meta small { color: var(--text-secondary); font-size: .72rem; }
 .docs-chat-chart .docs-output-download {
+    width: auto;
+    height: auto;
+    margin: 0;
+    opacity: 1;
+    flex-shrink: 0;
     background: transparent;
     color: var(--text-secondary);
     border: 1px solid var(--border-color);

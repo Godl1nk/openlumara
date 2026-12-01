@@ -1,12 +1,31 @@
-/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:31 +08:00 harness:Antigravity */
-/* Cyberdeck: Tektronix amber phosphor vector oscilloscope + subtle CRT scanlines. */
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 16:12 +08:00 harness:Antigravity */
+/* Cyberdeck — Tektronix Amber Phosphor Vector Oscilloscope.
+ * Subtle CRT scanlines, phosphor screen vignette, pulsing amber LED,
+ * terminal chevron headings, bracketed telemetry badge. */
+
 html {
     background:
-        radial-gradient(62% 50% at 78% 34%, rgba(245, 158, 11, 0.14) 0%, transparent 60%),
-        radial-gradient(56% 48% at 24% 48%, rgba(217, 119, 6, 0.12) 0%, transparent 60%),
-        #0a0804;
+        radial-gradient(62% 50% at 78% 34%, rgba(245, 158, 11, 0.16) 0%, transparent 60%),
+        radial-gradient(56% 48% at 24% 48%, rgba(217, 119, 6, 0.14) 0%, transparent 60%),
+        #0a0804 !important;
 }
-body { background-color: transparent; }
+body {
+    background-color: transparent;
+    position: relative;
+    z-index: 0;
+}
+
+/* Phosphor CRT vignette */
+html::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.42) 100%);
+}
+
+/* Subtle CRT scanline overlay */
 body::after {
     content: "";
     position: fixed;
@@ -21,11 +40,88 @@ body::after {
         transparent 3px
     );
 }
+
+/* Header amber phosphor badge & pulsing LED */
+header { border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border-color)) !important; }
 header h1, .modal h2 {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     letter-spacing: 0.05em;
+    text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 40%, transparent);
 }
+header h1::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 9px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    vertical-align: middle;
+    animation: deck-led 2.4s ease-in-out infinite;
+}
+@keyframes deck-led {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+}
+header .left::after {
+    content: "VECTOR // 60HZ";
+    align-self: center;
+    margin-left: 10px;
+    padding: 2px 7px;
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent-secondary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.66rem;
+    letter-spacing: 0.14em;
+    white-space: nowrap;
+}
+
+/* Sidebar terminal log styling */
+.cat-label::after {
+    content: " :: LOGS";
+    color: var(--accent);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.76em;
+    letter-spacing: 0.12em;
+    opacity: 0.85;
+}
+#chat-list .item { position: relative; }
+#chat-list .item::after {
+    content: "▸";
+    position: absolute;
+    right: 11px;
+    bottom: 6px;
+    font-size: 14px;
+    line-height: 1;
+    color: var(--accent);
+    opacity: 0.25;
+    pointer-events: none;
+}
+#chat-list .item.active::after { opacity: 0.85; }
+
+/* Message vector chevron headings & phosphor rule */
+.message-wrapper .message.user {
+    border-left: 3px solid var(--accent) !important;
+}
+.message h2 {
+    border-bottom: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent);
+    padding-bottom: 4px;
+}
+.message h2::before {
+    content: "» ";
+    color: var(--accent);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    text-shadow: 0 0 8px var(--accent-glow);
+}
+
 #sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(8px); }
 #input-container:focus-within, .input-box:focus-within {
-    box-shadow: 0 0 0 1px var(--accent), 0 0 22px var(--accent-glow);
+    box-shadow: 0 0 0 1px var(--accent), 0 0 24px var(--accent-glow);
+}
+
+@media (max-width: 720px) {
+    header .left::after { display: none; }
 }

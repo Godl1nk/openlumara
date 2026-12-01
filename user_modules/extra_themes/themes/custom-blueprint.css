@@ -1,23 +1,139 @@
-/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:31 +08:00 harness:Antigravity */
-/* Blueprint: CAD engineering drafting table — crisp 2px corners & technical monospace titles. */
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 16:12 +08:00 harness:Antigravity */
+/* Blueprint — Architectural CAD Drafting Table.
+ * Sharp 2px corners, monospace drafting headers, title-block corner bracket,
+ * numbered engineering section stamps (01 / 02 / 03), reticle chat watermarks. */
+
 html {
     background:
-        radial-gradient(66% 52% at 50% 45%, rgba(37, 99, 235, 0.20) 0%, transparent 66%),
-        #071730;
+        radial-gradient(66% 52% at 50% 45%, rgba(37, 99, 235, 0.22) 0%, transparent 66%),
+        #071730 !important;
 }
 html[data-theme-mode="light"] {
     background:
-        radial-gradient(66% 52% at 50% 45%, rgba(147, 197, 253, 0.26) 0%, transparent 66%),
-        #eaf2fb;
+        radial-gradient(66% 52% at 50% 45%, rgba(147, 197, 253, 0.28) 0%, transparent 66%),
+        #eaf2fb !important;
 }
-body { background-color: transparent; }
+body {
+    background-color: transparent;
+    position: relative;
+    z-index: 0;
+}
+
+/* Subtle folded blueprint crease lines */
+html::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+        linear-gradient(90deg, transparent 49.95%, rgba(147, 197, 253, 0.08) 50%, transparent 50.05%),
+        linear-gradient(0deg, transparent 49.95%, rgba(147, 197, 253, 0.08) 50%, transparent 50.05%);
+}
+
+/* Top-right CAD drafting corner registration bracket */
+body::before {
+    content: "DWG-01 // REV A";
+    position: fixed;
+    top: 12px;
+    right: 16px;
+    padding: 3px 8px;
+    border-top: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    border-right: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    color: color-mix(in srgb, var(--accent-secondary) 60%, transparent);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.66rem;
+    letter-spacing: 0.14em;
+    z-index: 1;
+    pointer-events: none;
+}
+
+/* Monospace CAD header & square status indicator */
+header { border-bottom: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--border-color)) !important; }
 header h1, .modal h2 {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     text-transform: uppercase;
     letter-spacing: 0.06em;
     font-size: 0.96rem;
 }
+header h1::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 8px;
+    border: 1.5px solid var(--accent);
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+    vertical-align: middle;
+}
+header .left::after {
+    content: "CAD";
+    align-self: center;
+    margin-left: 10px;
+    padding: 2px 7px;
+    border: 1px solid var(--accent);
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent-secondary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    white-space: nowrap;
+}
+
+/* Sidebar sheet label & reticle watermark */
+.cat-label::after {
+    content: " // SHEETS";
+    color: var(--accent);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.76em;
+    letter-spacing: 0.12em;
+    opacity: 0.85;
+}
+#chat-list .item { position: relative; }
+#chat-list .item::after {
+    content: "⌖";
+    position: absolute;
+    right: 10px;
+    bottom: 5px;
+    font-size: 16px;
+    line-height: 1;
+    color: var(--accent);
+    opacity: 0.24;
+    pointer-events: none;
+}
+#chat-list .item.active::after { opacity: 0.72; }
+
+/* Message framing & numbered engineering section stamps */
+.message-wrapper .message.user {
+    border-left: 3px solid var(--accent) !important;
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 26%, transparent) !important;
+}
+.message { counter-reset: bp-sec; }
+.message h2 { counter-increment: bp-sec; }
+.message h2::before {
+    content: counter(bp-sec, decimal-leading-zero);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1px 6px;
+    margin-right: 0.55em;
+    border: 1px solid var(--accent);
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent-secondary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.72em;
+    font-weight: 700;
+    vertical-align: middle;
+}
+
 #sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(8px); }
 #input-container:focus-within, .input-box:focus-within {
-    box-shadow: 0 0 0 1px var(--accent), 0 0 18px var(--accent-glow);
+    box-shadow: 0 0 0 1px var(--accent), 0 0 20px var(--accent-glow);
+}
+
+@media (max-width: 720px) {
+    header .left::after, body::before { display: none; }
 }

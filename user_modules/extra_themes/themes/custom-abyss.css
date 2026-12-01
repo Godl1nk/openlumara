@@ -1,13 +1,125 @@
-/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:31 +08:00 harness:Antigravity */
-/* Abyss: bioluminescent deep-sea trench with sunbeams, jellyfish & fluid glass surfaces. */
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 16:12 +08:00 harness:Antigravity */
+/* Abyss — Bioluminescent Deep-Sea Bathysphere.
+ * Volumetric oceanic gradient, porthole arc watermark, glowing cyan pearl status,
+ * fluid glassmorphic refraction bubbles, luminous heading pearls. */
+
 html {
     background:
-        radial-gradient(75% 42% at 50% -8%, rgba(56, 189, 248, 0.26) 0%, transparent 64%),
-        radial-gradient(58% 48% at 80% 92%, rgba(99, 102, 241, 0.18) 0%, transparent 62%),
-        linear-gradient(180deg, #051829 0%, #030e1a 55%, #020810 100%);
+        radial-gradient(75% 42% at 50% -8%, rgba(56, 189, 248, 0.28) 0%, transparent 64%),
+        radial-gradient(58% 48% at 80% 92%, rgba(99, 102, 241, 0.20) 0%, transparent 62%),
+        linear-gradient(180deg, #051829 0%, #030e1a 55%, #020810 100%) !important;
 }
-body { background-color: transparent; }
-#sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(13px); }
+body {
+    background-color: transparent;
+    position: relative;
+    z-index: 0;
+}
+
+/* Deep-sea depth vignette */
+html::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(110% 90% at 50% 0%, transparent 48%, rgba(1, 6, 14, 0.45) 100%);
+}
+
+/* Top-right bathysphere bubble-arc motif */
+body::before {
+    content: "";
+    position: fixed;
+    top: 18px;
+    right: 22px;
+    width: 110px;
+    height: 110px;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 1;
+    background:
+        radial-gradient(circle at 75% 24%, rgba(103, 232, 249, 0.34) 0 4px, transparent 6px),
+        radial-gradient(circle at 52% 48%, rgba(56, 189, 248, 0.22) 0 7px, rgba(56, 189, 248, 0.08) 9px, transparent 11px),
+        radial-gradient(circle at 82% 66%, rgba(129, 140, 248, 0.26) 0 3px, transparent 5px);
+}
+
+/* Bioluminescent header pearl & depth pill */
+header { border-bottom: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border-color)) !important; }
+header h1::before {
+    content: "";
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-right: 9px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #ecfeff, var(--accent));
+    box-shadow: 0 0 10px var(--accent);
+    vertical-align: middle;
+}
+header .left::after {
+    content: "HADAL · 4000M";
+    align-self: center;
+    margin-left: 10px;
+    padding: 2px 9px;
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    color: var(--accent);
+    font-size: 0.66rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    white-space: nowrap;
+}
+
+/* Sidebar depth label & bioluminescent diamond watermark */
+.cat-label::after {
+    content: " · DEPTHS";
+    color: var(--accent);
+    font-size: 0.78em;
+    letter-spacing: 0.14em;
+    opacity: 0.8;
+}
+#chat-list .item { position: relative; }
+#chat-list .item::after {
+    content: "◈";
+    position: absolute;
+    right: 11px;
+    bottom: 5px;
+    font-size: 14px;
+    line-height: 1;
+    color: var(--accent);
+    opacity: 0.24;
+    pointer-events: none;
+}
+#chat-list .item.active::after { opacity: 0.75; }
+
+/* Fluid glass refraction rim on bubbles & glowing pearl headings */
+.message-wrapper .message {
+    border-top-color: color-mix(in srgb, var(--accent) 32%, var(--border-message)) !important;
+    box-shadow: var(--shadow-soft) !important;
+}
+.message-wrapper .message.user {
+    border-left: 3px solid var(--accent) !important;
+}
+.message h2::before, .message h3::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 0.55em;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 9px var(--accent);
+    vertical-align: middle;
+}
+
+#sidebar, .modal, #input-container, .input-box {
+    backdrop-filter: blur(13px);
+    border-top-color: color-mix(in srgb, var(--accent) 34%, var(--border-color));
+}
 #input-container:focus-within, .input-box:focus-within {
     box-shadow: 0 0 0 1px var(--accent), 0 0 28px var(--accent-glow);
+}
+
+@media (max-width: 720px) {
+    header .left::after, body::before { display: none; }
 }

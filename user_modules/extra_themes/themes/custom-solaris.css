@@ -1,23 +1,145 @@
-/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:31 +08:00 harness:Antigravity */
-/* Solaris: celestial brass observatory — editorial serif headings + gold hairline framing. */
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 16:12 +08:00 harness:Antigravity */
+/* Solaris — Celestial Brass Observatory.
+ * Editorial serif type, brass astrolabe corner arc, golden star brand badge,
+ * planetary seal heading medallions (@counter-style), chat atlas watermarks. */
+
 html {
+    --font-primary: Georgia, "Palatino Linotype", "Book Antiqua", serif;
     background:
-        radial-gradient(58% 48% at 52% 50%, rgba(226, 180, 81, 0.14) 0%, transparent 64%),
+        radial-gradient(60% 50% at 52% 50%, rgba(226, 180, 81, 0.16) 0%, transparent 64%),
         radial-gradient(52% 44% at 14% 12%, rgba(99, 75, 42, 0.18) 0%, transparent 60%),
-        #09080c;
+        #09080c !important;
 }
 html[data-theme-mode="light"] {
     background:
-        radial-gradient(58% 48% at 52% 50%, rgba(212, 164, 66, 0.20) 0%, transparent 64%),
-        radial-gradient(52% 44% at 14% 12%, rgba(235, 214, 175, 0.35) 0%, transparent 60%),
-        #f5efe1;
+        radial-gradient(60% 50% at 52% 50%, rgba(212, 164, 66, 0.22) 0%, transparent 64%),
+        radial-gradient(52% 44% at 14% 12%, rgba(235, 214, 175, 0.36) 0%, transparent 60%),
+        #f5efe1 !important;
 }
-body { background-color: transparent; }
-header h1, .modal h2, .modal h3 {
-    font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif;
-    letter-spacing: 0.03em;
+body {
+    background-color: transparent;
+    font-family: var(--font-primary);
+    position: relative;
+    z-index: 0;
 }
+
+/* Subtle star-chart paper grain + vignette */
+html::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+        radial-gradient(115% 85% at 50% 0%, transparent 58%, rgba(226, 180, 81, 0.05) 100%),
+        repeating-linear-gradient(45deg, rgba(226, 180, 81, 0.014) 0 1px, transparent 1px 12px);
+}
+
+/* Top-right brass astrolabe arc ornament */
+body::before {
+    content: "";
+    position: fixed;
+    top: -120px;
+    right: -120px;
+    width: 280px;
+    height: 280px;
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+    box-shadow:
+        inset 0 0 0 14px transparent,
+        inset 0 0 0 15px color-mix(in srgb, var(--accent) 22%, transparent),
+        0 0 32px var(--accent-glow);
+    z-index: 1;
+    pointer-events: none;
+}
+
+/* Header observatory badge & star glyph */
+header { border-bottom: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border-color)) !important; }
+header h1 {
+    font-family: Georgia, "Palatino Linotype", serif;
+    letter-spacing: 0.04em;
+    color: var(--accent) !important;
+}
+header h1::before {
+    content: "✦";
+    margin-right: 8px;
+    color: var(--accent-secondary);
+    font-size: 0.85em;
+}
+header .left::after {
+    content: "SOLARIS";
+    align-self: center;
+    margin-left: 10px;
+    padding: 2px 8px;
+    border: 1px solid color-mix(in srgb, var(--accent) 48%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.22em;
+    white-space: nowrap;
+}
+
+/* Sidebar Atlas label & celestial chat-item watermark */
+.cat-label::after {
+    content: " · ATLAS";
+    color: var(--accent);
+    font-size: 0.8em;
+    letter-spacing: 0.18em;
+    opacity: 0.8;
+}
+#chat-list .item { position: relative; }
+#chat-list .item::after {
+    content: "✧";
+    position: absolute;
+    right: 11px;
+    bottom: 5px;
+    font-size: 16px;
+    line-height: 1;
+    color: var(--accent);
+    opacity: 0.24;
+    pointer-events: none;
+}
+#chat-list .item.active::after { opacity: 0.7; }
+
+/* Message cards & planetary seal heading medallions */
+.message-wrapper .message {
+    box-shadow: var(--shadow-soft) !important;
+    transition: border-color 0.22s ease, box-shadow 0.22s ease !important;
+}
+.message-wrapper .message.user {
+    border-left: 3px solid var(--accent) !important;
+}
+
+@counter-style solaris-seal {
+    system: cyclic;
+    symbols: "☉" "☽" "☿" "♀" "♂" "♃" "♄";
+}
+.message h2, .message h3 { counter-increment: solaris-seal; }
+.message h2::before, .message h3::before {
+    content: counter(solaris-seal, solaris-seal);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75em;
+    height: 1.75em;
+    margin-right: 0.5em;
+    border: 1px solid color-mix(in srgb, var(--accent) 65%, transparent);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    color: var(--accent);
+    font-size: 0.72em;
+    line-height: 1;
+    vertical-align: middle;
+}
+
+/* Frosted surfaces & gilded composer glow */
 #sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(11px); }
 #input-container:focus-within, .input-box:focus-within {
-    box-shadow: 0 0 0 1px var(--accent), 0 0 22px var(--accent-glow);
+    box-shadow: 0 0 0 1px var(--accent), 0 0 24px var(--accent-glow);
+}
+
+@media (max-width: 720px) {
+    header .left::after, body::before { display: none; }
 }
