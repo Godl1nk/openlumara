@@ -1,0 +1,13 @@
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:31 +08:00 harness:Antigravity */
+/* Abyss: bioluminescent deep-sea trench with sunbeams, jellyfish & fluid glass surfaces. */
+html {
+    background:
+        radial-gradient(75% 42% at 50% -8%, rgba(56, 189, 248, 0.26) 0%, transparent 64%),
+        radial-gradient(58% 48% at 80% 92%, rgba(99, 102, 241, 0.18) 0%, transparent 62%),
+        linear-gradient(180deg, #051829 0%, #030e1a 55%, #020810 100%);
+}
+body { background-color: transparent; }
+#sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(13px); }
+#input-container:focus-within, .input-box:focus-within {
+    box-shadow: 0 0 0 1px var(--accent), 0 0 28px var(--accent-glow);
+}

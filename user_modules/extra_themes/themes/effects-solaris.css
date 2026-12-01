@@ -1,0 +1,23 @@
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:31 +08:00 harness:Antigravity */
+/* Solaris: celestial brass observatory — editorial serif headings + gold hairline framing. */
+html {
+    background:
+        radial-gradient(58% 48% at 52% 50%, rgba(226, 180, 81, 0.14) 0%, transparent 64%),
+        radial-gradient(52% 44% at 14% 12%, rgba(99, 75, 42, 0.18) 0%, transparent 60%),
+        #09080c;
+}
+html[data-theme-mode="light"] {
+    background:
+        radial-gradient(58% 48% at 52% 50%, rgba(212, 164, 66, 0.20) 0%, transparent 64%),
+        radial-gradient(52% 44% at 14% 12%, rgba(235, 214, 175, 0.35) 0%, transparent 60%),
+        #f5efe1;
+}
+body { background-color: transparent; }
+header h1, .modal h2, .modal h3 {
+    font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif;
+    letter-spacing: 0.03em;
+}
+#sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(11px); }
+#input-container:focus-within, .input-box:focus-within {
+    box-shadow: 0 0 0 1px var(--accent), 0 0 22px var(--accent-glow);
+}

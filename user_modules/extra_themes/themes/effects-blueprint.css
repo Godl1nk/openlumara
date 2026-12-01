@@ -1,0 +1,23 @@
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:31 +08:00 harness:Antigravity */
+/* Blueprint: CAD engineering drafting table — crisp 2px corners & technical monospace titles. */
+html {
+    background:
+        radial-gradient(66% 52% at 50% 45%, rgba(37, 99, 235, 0.20) 0%, transparent 66%),
+        #071730;
+}
+html[data-theme-mode="light"] {
+    background:
+        radial-gradient(66% 52% at 50% 45%, rgba(147, 197, 253, 0.26) 0%, transparent 66%),
+        #eaf2fb;
+}
+body { background-color: transparent; }
+header h1, .modal h2 {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 0.96rem;
+}
+#sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(8px); }
+#input-container:focus-within, .input-box:focus-within {
+    box-shadow: 0 0 0 1px var(--accent), 0 0 18px var(--accent-glow);
+}

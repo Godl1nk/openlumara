@@ -1,0 +1,86 @@
+{
+  "effects": { "type": "origami", "intensity": 1 },
+  "dark": {
+    "--radius-sm": "4px",
+    "--radius-md": "8px",
+    "--radius-lg": "12px",
+    "--bg-primary": "rgba(14, 11, 22, 0.50)",
+    "--bg-secondary": "rgba(22, 18, 34, 0.66)",
+    "--bg-tertiary": "rgba(32, 26, 50, 0.72)",
+    "--bg-message-user": "linear-gradient(135deg, rgba(74, 42, 112, 0.86) 0%, rgba(46, 32, 86, 0.88) 100%)",
+    "--bg-message-ai": "rgba(20, 16, 32, 0.78)",
+    "--bg-input": "rgba(20, 16, 32, 0.82)",
+    "--bg-code": "rgba(12, 10, 20, 0.88)",
+    "--bg-sidebar": "rgba(12, 10, 20, 0.84)",
+
+    "--border-color": "#3c2f5c",
+    "--border-message": "#4c3b73",
+    "--border-user": "#c084fc",
+    "--border-sidebar": "#2b2244",
+
+    "--text-primary": "#faf5ff",
+    "--text-secondary": "#d0c0eb",
+    "--text-muted": "#8776a8",
+    "--text-code": "#e9d5ff",
+
+    "--accent": "#c084fc",
+    "--accent-secondary": "#38bdf8",
+    "--accent-glow": "rgba(192, 132, 252, 0.28)",
+    "--effect-color": "#c084fc",
+
+    "--button-bg": "linear-gradient(135deg, #9333ea 0%, #4f46e5 100%)",
+    "--button-text": "#faf5ff",
+    "--button-hover": "linear-gradient(135deg, #a855f7 0%, #6366f1 100%)",
+    "--button-stop": "linear-gradient(135deg, #be123c 0%, #9f1239 100%)",
+
+    "--scrollbar": "#423464",
+    "--scrollbar-hover": "#624d94",
+    "--shadow-soft": "0 4px 14px rgba(4, 2, 12, 0.60)",
+    "--shadow-glow": "0 0 28px rgba(192, 132, 252, 0.22)",
+
+    "--tool-bg": "rgba(22, 18, 34, 0.82)",
+    "--tool-bg-secondary": "rgba(15, 12, 24, 0.84)",
+    "--tool-border": "#403262",
+    "--tool-border-hover": "#644e96",
+    "--tool-pending-bg": "rgba(192, 132, 252, 0.14)",
+    "--tool-pending-color": "#e9d5ff",
+    "--tool-completed-bg": "rgba(56, 189, 248, 0.14)",
+    "--tool-completed-color": "#7dd3fc"
+  },
+  "light": {
+    "--radius-sm": "4px",
+    "--radius-md": "8px",
+    "--radius-lg": "12px",
+    "--bg-primary": "rgba(248, 246, 253, 0.62)",
+    "--bg-secondary": "rgba(252, 251, 255, 0.78)",
+    "--bg-tertiary": "rgba(238, 232, 250, 0.84)",
+    "--bg-message-user": "linear-gradient(135deg, rgba(232, 218, 252, 0.90) 0%, rgba(218, 206, 250, 0.90) 100%)",
+    "--bg-message-ai": "rgba(255, 254, 255, 0.88)",
+    "--bg-input": "rgba(255, 254, 255, 0.92)",
+    "--bg-code": "rgba(241, 236, 250, 0.94)",
+    "--bg-sidebar": "rgba(242, 238, 251, 0.86)",
+
+    "--border-color": "#d4c7ea",
+    "--border-message": "#ddd1ef",
+    "--border-user": "#9333ea",
+    "--border-sidebar": "#ccbee6",
+
+    "--text-primary": "#1f1633",
+    "--text-secondary": "#534273",
+    "--text-muted": "#8776a6",
+    "--text-code": "#7e22ce",
+
+    "--accent": "#7e22ce",
+    "--accent-secondary": "#2563eb",
+    "--accent-glow": "rgba(126, 34, 206, 0.22)",
+    "--effect-color": "#9333ea",
+
+    "--button-bg": "linear-gradient(135deg, #7e22ce 0%, #4f46e5 100%)",
+    "--button-text": "#faf5ff",
+    "--button-hover": "linear-gradient(135deg, #9333ea 0%, #6366f1 100%)",
+
+    "--scrollbar": "#cbbce4",
+    "--scrollbar-hover": "#ab96d1",
+    "--shadow-soft": "0 2px 8px rgba(40, 20, 80, 0.08)"
+  }
+}
