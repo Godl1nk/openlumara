@@ -1,0 +1,15 @@
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:12 +08:00 harness:Antigravity */
+/* Bokeh: warm golden-hour studio ambient glow. */
+html {
+    background:
+        radial-gradient(62% 50% at 20% 15%, rgba(234, 179, 8, 0.18) 0%, transparent 62%),
+        radial-gradient(56% 46% at 84% 84%, rgba(245, 158, 11, 0.14) 0%, transparent 60%),
+        #0f0b08;
+}
+html[data-theme="light"] {
+    background:
+        radial-gradient(62% 50% at 20% 15%, rgba(245, 185, 65, 0.22) 0%, transparent 62%),
+        radial-gradient(56% 46% at 84% 84%, rgba(251, 211, 120, 0.20) 0%, transparent 60%),
+        #fbf6ec;
+}
+body { background-color: transparent; }
