@@ -1,9 +1,13 @@
-/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:12 +08:00 harness:Antigravity */
-/* Hyperdrive: cyan-violet warp corridor. */
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:24 +08:00 harness:Antigravity */
+/* Hyperdrive: cyan-violet warp corridor with neon focus edges. */
 html {
     background:
-        radial-gradient(58% 46% at 50% 50%, rgba(6, 182, 212, 0.16) 0%, transparent 65%),
-        radial-gradient(50% 42% at 85% 15%, rgba(192, 38, 211, 0.14) 0%, transparent 60%),
+        radial-gradient(60% 48% at 50% 50%, rgba(6, 182, 212, 0.18) 0%, transparent 65%),
+        radial-gradient(50% 42% at 85% 15%, rgba(192, 38, 211, 0.16) 0%, transparent 60%),
         #04050c;
 }
 body { background-color: transparent; }
+#sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(10px); }
+#input-container:focus-within, .input-box:focus-within {
+    box-shadow: 0 0 0 1px var(--accent), 0 0 26px var(--accent-glow);
+}

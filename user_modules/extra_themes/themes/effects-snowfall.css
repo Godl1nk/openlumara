@@ -1,0 +1,19 @@
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:24 +08:00 harness:Antigravity */
+/* Snowfall: alpine winter frost with drifting parallax snow. */
+html {
+    background:
+        radial-gradient(66% 50% at 50% 0%, rgba(125, 211, 252, 0.22) 0%, transparent 64%),
+        radial-gradient(55% 44% at 85% 90%, rgba(59, 130, 246, 0.16) 0%, transparent 60%),
+        #07101e;
+}
+html[data-theme-mode="light"] {
+    background:
+        radial-gradient(68% 52% at 50% 0%, rgba(147, 197, 253, 0.36) 0%, transparent 65%),
+        radial-gradient(55% 44% at 82% 88%, rgba(186, 230, 253, 0.34) 0%, transparent 60%),
+        #dcebf9;
+}
+body { background-color: transparent; }
+#sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(11px); }
+#input-container:focus-within, .input-box:focus-within {
+    box-shadow: 0 0 0 1px var(--accent), 0 0 22px var(--accent-glow);
+}

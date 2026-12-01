@@ -1,0 +1,13 @@
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:24 +08:00 harness:Antigravity */
+/* Synthwave: ultraviolet sunset horizon with scrolling perspective grid. */
+html {
+    background:
+        radial-gradient(64% 48% at 50% 58%, rgba(244, 63, 94, 0.22) 0%, transparent 62%),
+        radial-gradient(56% 44% at 15% 12%, rgba(147, 51, 234, 0.22) 0%, transparent 60%),
+        #0d0618;
+}
+body { background-color: transparent; }
+#sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(11px); }
+#input-container:focus-within, .input-box:focus-within {
+    box-shadow: 0 0 0 1px var(--accent), 0 0 26px var(--accent-glow);
+}

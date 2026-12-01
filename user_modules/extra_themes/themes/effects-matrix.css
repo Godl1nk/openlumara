@@ -1,0 +1,12 @@
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:24 +08:00 harness:Antigravity */
+/* Matrix: phosphor digital rain with subtle CRT radial glow. */
+html {
+    background:
+        radial-gradient(65% 50% at 50% 0%, rgba(34, 197, 94, 0.16) 0%, transparent 64%),
+        #020804;
+}
+body { background-color: transparent; }
+#sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(8px); }
+#input-container:focus-within, .input-box:focus-within {
+    box-shadow: 0 0 0 1px var(--accent), 0 0 24px var(--accent-glow);
+}

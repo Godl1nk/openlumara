@@ -1,9 +1,13 @@
-/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:12 +08:00 harness:Antigravity */
-/* Starlight: deep-space indigo nebula with drifting starfield. */
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:24 +08:00 harness:Antigravity */
+/* Starlight: deep-space indigo nebula with drifting starfield + glassmorphism. */
 html {
     background:
-        radial-gradient(60% 48% at 18% 12%, rgba(99, 102, 241, 0.22) 0%, transparent 62%),
-        radial-gradient(55% 45% at 84% 88%, rgba(56, 189, 248, 0.16) 0%, transparent 60%),
+        radial-gradient(62% 50% at 18% 12%, rgba(99, 102, 241, 0.24) 0%, transparent 62%),
+        radial-gradient(56% 46% at 84% 88%, rgba(56, 189, 248, 0.18) 0%, transparent 60%),
         #050712;
 }
 body { background-color: transparent; }
+#sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(11px); }
+#input-container:focus-within, .input-box:focus-within {
+    box-shadow: 0 0 0 1px var(--accent), 0 0 24px var(--accent-glow);
+}

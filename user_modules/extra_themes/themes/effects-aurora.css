@@ -1,15 +1,19 @@
-/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:12 +08:00 harness:Antigravity */
-/* Aurora: Nordic emerald-cyan atmospheric mesh. */
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 15:24 +08:00 harness:Antigravity */
+/* Aurora: Nordic emerald-cyan atmospheric mesh + frosted glass. */
 html {
     background:
-        radial-gradient(65% 48% at 22% 8%, rgba(45, 212, 191, 0.20) 0%, transparent 62%),
-        radial-gradient(58% 46% at 82% 86%, rgba(16, 185, 129, 0.18) 0%, transparent 60%),
+        radial-gradient(66% 50% at 20% 8%, rgba(45, 212, 191, 0.22) 0%, transparent 62%),
+        radial-gradient(58% 46% at 82% 86%, rgba(16, 185, 129, 0.20) 0%, transparent 60%),
         #040d10;
 }
-html[data-theme="light"] {
+html[data-theme-mode="light"] {
     background:
-        radial-gradient(65% 48% at 20% 8%, rgba(45, 212, 191, 0.22) 0%, transparent 62%),
-        radial-gradient(58% 46% at 82% 88%, rgba(52, 211, 153, 0.20) 0%, transparent 60%),
+        radial-gradient(66% 50% at 20% 8%, rgba(45, 212, 191, 0.24) 0%, transparent 62%),
+        radial-gradient(58% 46% at 82% 88%, rgba(52, 211, 153, 0.22) 0%, transparent 60%),
         #eefaf7;
 }
 body { background-color: transparent; }
+#sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(11px); }
+#input-container:focus-within, .input-box:focus-within {
+    box-shadow: 0 0 0 1px var(--accent), 0 0 22px var(--accent-glow);
+}
