@@ -533,7 +533,6 @@
 .docs-output-row {
     flex: 0 0 100%;
     min-width: 0;
-    overflow-anchor: none;
 }
 .docs-chat-chart {
     margin: 8px 0;
@@ -542,7 +541,6 @@
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
     overflow: hidden;
-    overflow-anchor: none;
     contain: layout style;
     touch-action: pan-y;
 }

@@ -11,7 +11,6 @@
     flex-direction: column;
     gap: 8px;
     margin-block: 8px;
-    overflow-anchor: none;
 }
 .anl-badge {
     display: inline-flex;
@@ -37,7 +36,6 @@
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
     overflow: hidden;
-    overflow-anchor: none;
     contain: layout style;
     touch-action: pan-y;
 }
