@@ -12,17 +12,32 @@ window.AUTOSCROLL_DAMP ??= 0.1;
 window.AUTOSCROLL_PUMP_MS ??= 0;
 
 function autoScroll(el) {
-  // -- AI GENERATED CODE (GPT-6.2-Astra) :: 2026-11-30 07:57 +08:00 harness:Codex
-  // The chat store already follows streamed tokens. Late DOM updates use the same scroll state.
+  // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 17:29 +08:00 harness:Antigravity
+  // The chat store already follows streamed tokens. Only follow late DOM growth when not touching.
   if (el.id === 'messages') {
     const ui = Alpine.store('ui');
+    let lastHeight = el.scrollHeight;
+    let touching = false;
+    const onTouchStart = () => { touching = true; };
+    const onTouchEnd = () => { touching = false; lastHeight = el.scrollHeight; };
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
     const observer = new MutationObserver(() => {
-      if (ui.shouldScroll && el.scrollHeight - el.clientHeight - el.scrollTop > 1) {
+      const height = el.scrollHeight;
+      const grew = height > lastHeight;
+      lastHeight = height;
+      if (grew && !touching && ui.shouldScroll && height - el.clientHeight - el.scrollTop > 1) {
         ui.scrollToBottom();
       }
     });
     observer.observe(el, { childList: true, subtree: true });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
   }
 
   let isAtBottom = true;
