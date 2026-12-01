@@ -8,6 +8,7 @@ import sys
 import time
 import json
 import asyncio
+from typing import TYPE_CHECKING
 
 # parsing stuff
 import json_repair
@@ -198,6 +199,13 @@ class Channel:
     async def on_uninstall(self):
         """Overridable method that triggers when the auto-installer uninstalls the dependencies for a channel"""
         pass
+
+    # -- AI GENERATED CODE (GPT-6) :: 2026-12-02 07:46 +08:00 harness:Codex
+    # Modules detect optional UI hooks by checking whether the channel implements them.
+    if TYPE_CHECKING:
+        async def on_ask(self, question: str, options: list, multiple_choice: bool = False): ...
+        async def on_wizard(self, title: str, steps: list): ...
+        async def on_confirm(self, message: str) -> bool: ...
 
     async def accumulate_stream(self, stream, content, reasoning):
         """this is used to collect the tokens from a stream so they can be returned as a final message object"""

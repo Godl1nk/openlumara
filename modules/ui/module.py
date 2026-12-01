@@ -15,24 +15,24 @@ class ui(core.module.Module):
             "description": "Whether to let your AI ask you questions mid-session using a tool",
             "default": True
         },
-        "enable_forms": {
-            "description": "Whether to let your AI pop up forms and wizards",
+        "enable_wizards": {
+            "description": "Whether to let your AI pop up wizards (step-by-step setup forms)",
             "default": True
         }
     }
 
     # -- AI GENERATED CODE (GPT-6) :: 2026-11-30 19:01 +08:00 harness:Codex
     async def on_ready(self):
-        self.disabled_tools[:] = [tool for tool in self.disabled_tools if tool not in ("ask", "form", "wizard")]
+        self.disabled_tools[:] = [tool for tool in self.disabled_tools if tool not in ("ask", "wizard")]
         if not self.config.get("enable_questions"):
             self.disabled_tools.append("ask")
-        if not self.config.get("enable_forms"):
-            self.disabled_tools.extend(["form", "wizard"])
+        if not self.config.get("enable_wizards"):
+            self.disabled_tools.append("wizard")
 
     @core.module.tool(bypass_timeout=True)
     async def ask(self, question: str, options: list = None, multiple_choice: bool = False):
         """
-        Pops up interactive question prompt to the user. If planning to ask many questions, use either wizard or form instead. Use to gather user preferences or requirements, clarify ambiguous instructions, get decisions on implementation choices, or offer choices to user about direction to take. In addition to choices, will always let the user type a freeform answer.
+        Pops up interactive question prompt to the user. If planning to ask many questions, use the wizard instead. Use to gather user preferences or requirements, clarify ambiguous instructions, get decisions on implementation choices, or offer choices to user about direction to take. In addition to choices, will always let the user type a freeform answer.
 
         Args:
             question: Question as string
@@ -66,24 +66,20 @@ class ui(core.module.Module):
         return "approved" if approved else "rejected"
 
     @core.module.tool(bypass_timeout=True)
-    async def form(self, title: str, fields: list, description: str = ""):
-        """Pops up multi-field form to user. Use for short forms that cover basic questions. Use wizard for more advanced forms. Each field is a dict: {name, label, type: text|textarea|number|select|radio|multiselect|checkbox|date|time|slider, required?, default?, placeholder?, description? (hint under field), options? (for select/radio/multiselect), min/max/step? (for number/slider)}."""
-        if not hasattr(self.channel, "on_form"):
-            return "This channel does not have an on_form() method implemented. Ask the user your questions manually."
-
-        return await core.async_run_method(self.channel, "on_form", title=title, description=description, fields=fields)
-
-    @core.module.tool(bypass_timeout=True)
     async def wizard(self, title: str, steps: list):
         """
-        Pops up multi-step guided flow (wizard) with back/next navigation. Use for long forms, step-by-step setup, setting up a new project, creation forms, project planning, etc.
+        Pops up multi-step guided flow (wizard) with back/next navigation. Use whenever request naturally breaks into multiple steps that require user input or decisions along the way. Think of it as multi-question form. If user needs make choices, provide values, or confirm things one at a time, wizard is the right tool. Prefer it over asking questions one-by-one in chat or dumping wall of instructions. Example triggers: creating a new application or website, configuring anything, setting anything up, installing anything, help with setup or configuration or installation, help with operating system or computer
 
         Args:
             title: Heading shown on top of the wizard
-            steps: Ordered list of step definitions, each a dict with: title (a short name WITHOUT numbering - the UI numbers the steps itself), question, fields (list of form fields, same dict format as ui_form's fields).
+            steps: Ordered list of step definitions, each a dict with: title, question, fields (list of dicts). each field in fields is a dict that follows format: {name, label, type: text|textarea|number|select|radio|multiselect|checkbox|date|time|slider, required?, default?, placeholder?, description? (hint under field), options? (for select/radio/multiselect), min/max/step? (for number/slider)}
         """
         if not hasattr(self.channel, "on_wizard"):
             return "This channel does not have an on_wizard() method implemented. Ask the user your questions manually."
+
+        # -- AI GENERATED CODE (GPT-6) :: 2026-12-02 07:46 +08:00 harness:Codex
+        if not steps or not all(isinstance(step, dict) for step in steps):
+            return "Provide at least one wizard step, with each step an object."
 
         cleaned_steps = []
         for step in steps:

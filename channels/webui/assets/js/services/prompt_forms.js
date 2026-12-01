@@ -43,15 +43,12 @@ function promptForm(prompt) {
         stepIndex: 0,
         maxSeen: 0,
         slide: 'fwd',
-        answers: [{ choice: null, values: {} }],
+        answers: [{ choice: null, custom: '', customs: {}, values: {} }],
         expandedReview: {},
         reviewOverflow: {},
 
         get steps() {
-            const p = this.prompt;
-            if (!p) return [];
-            if (p.steps) return p.steps;
-            return [{ title: null, question: null, fields: p.fields ?? [] }];
+            return this.prompt.steps;
         },
 
         get isMulti() { return this.steps.length > 1 },
@@ -87,7 +84,7 @@ function promptForm(prompt) {
 
         init() {
             this.answers = this.steps.map(step => {
-                const entry = { choice: null, values: {} };
+                const entry = { choice: null, custom: '', customs: {}, values: {} };
                 for (const field of step.fields ?? []) {
                     if (field.type === 'checkbox') entry.values[field.name] = field.default === true;
                     else if (field.type === 'slider') entry.values[field.name] = field.default ?? field.min ?? 0;
@@ -98,12 +95,30 @@ function promptForm(prompt) {
             });
         },
 
+        choiceValue(step, answer) {
+            const options = step?.options ?? [];
+            if (options.length === 0 || answer?.choice === null || answer?.choice === undefined) return null;
+            return answer.choice === options.length ? String(answer.custom ?? '') : options[answer.choice];
+        },
+
+        fieldValue(field, answer) {
+            const v = answer.values[field.name];
+            const typed = String((answer.customs ?? {})[field.name] ?? '');
+            if ((field.type === 'select' || field.type === 'radio') && v === '__custom__') return typed;
+            if (field.type === 'multiselect') {
+                const list = (Array.isArray(v) ? v : (v ? [v] : [])).map(x => x === '__custom__' ? typed : x);
+                return [...new Set(list.filter(x => x !== ''))];
+            }
+            return coerceFieldValue(field, v);
+        },
+
         stepValidAt(index) {
             const step = this.steps[index];
             const answer = this.answers[index];
             if (!step || !answer) return false;
-            if ((step.options ?? []).length > 0 && answer.choice === null) return false;
-            return (step.fields ?? []).every(f => !fieldMissing(f, answer.values[f.name]));
+            const options = step.options ?? [];
+            if (options.length > 0 && (answer.choice === null || (answer.choice === options.length && !String(answer.custom ?? '').trim()))) return false;
+            return (step.fields ?? []).every(f => !fieldMissing(f, this.fieldValue(f, answer)));
         },
 
         stepDoneAt(index) {
@@ -122,14 +137,9 @@ function promptForm(prompt) {
             return index <= this.maxSeen || index === this.stepIndex + 1;
         },
 
-        missingCount() {
-            if (!this.prompt || this.isMulti) return 0;
-            return (this.steps[0]?.fields ?? []).filter(f => fieldMissing(f, this.answers[0]?.values[f.name])).length;
-        },
-
+        // -- AI GENERATED CODE (GPT-6) :: 2026-12-02 07:46 +08:00 harness:Codex
         primaryEnabled() {
             if (this.atReview) return this.allValid();
-            if (!this.isMulti) return this.missingCount() === 0;
             return this.stepValidAt(this.stepIndex);
         },
 
@@ -146,12 +156,11 @@ function promptForm(prompt) {
         },
 
         advance() {
+            if (!this.stepValidAt(this.stepIndex)) return;
             if (!this.isMulti) {
-                if (this.missingCount() === 0) this.submit();
+                this.submit();
                 return;
             }
-
-            if (!this.stepValidAt(this.stepIndex)) return;
 
             const forward = this.stepIndex + 1;
             if (forward > this.steps.length) return;
@@ -196,10 +205,11 @@ function promptForm(prompt) {
             if (!step || !answer) return [];
 
             const lines = [];
-            if (answer.choice !== null && (step.options ?? []).length > 0) lines.push({ label: '', value: step.options[answer.choice] });
+            const chosen = this.choiceValue(step, answer);
+            if (chosen) lines.push({ label: '', value: chosen });
 
             for (const f of step.fields ?? []) {
-                const v = answer.values[f.name];
+                const v = this.fieldValue(f, answer);
                 const label = f.label || f.name;
                 if (f.type === 'checkbox') { if (v) lines.push({ label: '', value: label }); continue; }
                 if (Array.isArray(v)) { if (v.length) lines.push({ label, value: v.join(', ') }); continue; }
@@ -211,8 +221,9 @@ function promptForm(prompt) {
 
         stepResult(step, answer) {
             const entry = {};
-            if (answer.choice !== null && (step.options ?? []).length > 0) entry.choice = step.options[answer.choice];
-            for (const field of step.fields ?? []) entry[field.name] = coerceFieldValue(field, answer.values[field.name]);
+            const chosen = this.choiceValue(step, answer);
+            if (chosen !== null) entry.choice = chosen;
+            for (const field of step.fields ?? []) entry[field.name] = this.fieldValue(field, answer);
             return entry;
         },
 

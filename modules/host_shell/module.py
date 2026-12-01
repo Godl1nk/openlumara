@@ -18,15 +18,21 @@ class HostShell(core.module.Module):
         }
     }
 
-    @core.module.tool
+    @core.module.tool(bypass_timeout=True)
     async def exec(self, cmd: str):
         """Executes commands in an unsandboxed shell. Prefer sandboxed shell if available."""
         if self.config.get("enable_confirmation"):
-            if not await core.async_run_method(self.channel, "on_confirm", f"Run `{cmd}`?"):
+            if await core.async_run_method(self.channel, "on_confirm", f"Run `{cmd}`?") is not True:
                 return "User rejected the command."
 
         # run the command in a seperate thread to avoid blocking the entire harness process
-        result = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, shell=True, text=True, stdin=subprocess.DEVNULL, start_new_session=True)
+        # -- AI GENERATED CODE (GPT-6) :: 2026-12-02 07:46 +08:00 harness:Codex
+        timeout = float(core.config.get("core", "tool_timeout", default=10.0))
+        try:
+            result = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, shell=True, text=True,
+                                             stdin=subprocess.DEVNULL, start_new_session=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return self.result(f"Tool timed out after {timeout}s", success=False)
         return self.result({
             "stdout": result.stdout.strip(),
             "stderr": result.stderr.strip(),
@@ -43,6 +49,8 @@ class HostShell(core.module.Module):
         except Exception as e:
             return f"error while running shell command: {e}"
 
+        if isinstance(result, str):
+            return result
         content = result.get("content")
         if not isinstance(content, dict):
             return content

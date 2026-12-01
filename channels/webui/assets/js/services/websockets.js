@@ -274,7 +274,6 @@ async function handleWebSocketMessage(data) {
         // -- AI GENERATED CODE (GPT-6) :: 2026-11-30 19:01 +08:00 harness:Codex
         case "ask":
         case "confirm":
-        case "form":
         case "wizard":
             if (!stream.pendingPrompts.some(prompt => prompt.id === data.id)) stream.pendingPrompts.push(data);
             if (data.type === 'ask' || data.type === 'confirm') await ui.forceScrollToBottom();

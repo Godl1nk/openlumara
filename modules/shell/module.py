@@ -37,6 +37,10 @@ class Shell(core.module.Module):
     header = "Shell"
 
     settings = {
+        "enable_confirmation": {
+            "description": "Ask for confirmation before running commands in the sandboxed shell.",
+            "default": True
+        },
         "internet_access": {
             "default": False,
             "description": "Whether the sandbox container has access to the internet"
@@ -97,6 +101,11 @@ class Shell(core.module.Module):
         "run_as_user": {
             "default": "",
             "description": "User ID to run the container processes as. Defaults to your current host user's uid for safe file ownership."
+        },
+        "ephemeral_package_installs": {
+            "default": False,
+            "description": "Mounts temporary filesystems (tmpfs) over ~/opt, ~/.local and ~/.npm-global inside the sandbox, so packages installed with apt (debhome), pip and npm are wiped when the container stops. Files elsewhere in the home folder are unaffected. Size is capped by the temporary filesystem size limit.",
+            "depends": {"persistent_data": True}
         }
     }
 
@@ -163,6 +172,9 @@ class Shell(core.module.Module):
         timed_out = False
         try:
             await asyncio.wait_for(process.wait(), timeout=timeout)
+        except asyncio.CancelledError:
+            await self._kill_process_tree(process)
+            raise
         except asyncio.TimeoutError:
             timed_out = True
             await self._kill_process_tree(process)
@@ -223,8 +235,13 @@ class Shell(core.module.Module):
             self.log("sandbox_shell", f"Dockerfile not found at {dockerfile_path}, skipping build.")
             return None
 
-        # compute current hash
-        current_hash = self._get_dockerfile_hash(dockerfile_path)
+        # -- AI GENERATED CODE (GPT-6) :: 2026-12-02 07:46 +08:00 harness:Codex
+        build_context = "."
+        build_inputs = [dockerfile_path]
+        if os.path.realpath(dockerfile_path) == os.path.realpath(os.path.join(os.path.dirname(__file__), "Dockerfile")):
+            build_context = core.get_path()
+            build_inputs.extend(os.path.join(os.path.dirname(__file__), name) for name in ("debhome.sh", "sudo.sh"))
+        current_hash = self._get_dockerfile_hash(*build_inputs)
         stored_hash = self._load_image_hash()
 
         if not force and stored_hash == current_hash:
@@ -261,14 +278,14 @@ class Shell(core.module.Module):
         try:
             if sys.platform == "win32":
                 process = await asyncio.create_subprocess_exec(
-                    self.runtime, 'build', '--build-arg', f"UID={uid}", '--build-arg', f"GID={uid}", '-t', full_image, '-f', dockerfile_path, '.',
+                    self.runtime, 'build', '--build-arg', f"UID={uid}", '--build-arg', f"GID={gid}", '-t', full_image, '-f', dockerfile_path, build_context,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.STDOUT,
                     env=build_env
                 )
             else:
                 process = await asyncio.create_subprocess_exec(
-                    self.runtime, 'build', '--build-arg', f"UID={uid}", '--build-arg', f"GID={uid}", '-t', full_image, '-f', dockerfile_path, '.',
+                    self.runtime, 'build', '--build-arg', f"UID={uid}", '--build-arg', f"GID={gid}", '-t', full_image, '-f', dockerfile_path, build_context,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.STDOUT,
                     preexec_fn=os.setsid,
@@ -363,6 +380,9 @@ class Shell(core.module.Module):
             if self.runtime == "podman":
                 cmd.extend(["--runtime-flag", "ignore-cgroups"])
 
+        if self.runtime == "podman" and str(uid) == str(self.host_user_uid):
+            cmd.append('--userns=keep-id')
+
         cmd.extend([
             '--user', f"{uid}:{gid}",
             '--cap-drop', 'ALL',
@@ -377,11 +397,13 @@ class Shell(core.module.Module):
         ])
 
         home_dir = "/home/lumara"
-        dockerfile_mount = f"{home_dir}/Dockerfile"
-
         if self.config.get("persistent_data", default=True):
             selinux_flag = ":Z" if sys.platform != "win32" else ""
             cmd.extend(['-v', f"{self.host_workspace}:{home_dir}{selinux_flag}"])
+            if self.config.get("ephemeral_package_installs", default=False):
+                limit = self.config.get("temporary_filesystem_size_limit", default="512m")
+                for sub in ("opt", ".local", ".npm-global"):
+                    cmd.extend(['--tmpfs', f"{home_dir}/{sub}:rw,nosuid,nodev,size={limit},uid={uid},gid={gid}"])
         else:
             limit = self.config.get("temporary_filesystem_size_limit", default="512m")
             cmd.extend(['--tmpfs', f"{home_dir}:size={limit}"])
@@ -450,12 +472,13 @@ class Shell(core.module.Module):
         except ValueError:
             return 0
 
-    def _get_dockerfile_hash(self, path):
-        """Compute md5 hash of a dockerfile for change detection."""
+    def _get_dockerfile_hash(self, *paths):
+        """Hash the Dockerfile and its bundled install scripts for rebuild detection."""
         md5 = hashlib.md5()
-        with open(path, 'rb') as f:
-            for chunk in iter(lambda: f.read(8192), b''):
-                md5.update(chunk)
+        for path in paths:
+            with open(path, 'rb') as f:
+                for chunk in iter(lambda: f.read(8192), b''):
+                    md5.update(chunk)
         return md5.hexdigest()
 
     def _load_image_hash(self):
@@ -567,9 +590,21 @@ class Shell(core.module.Module):
         except Exception as e:
             return self.result(f"Error while running passthrough shell command: {e}", False)
 
-    @core.module.tool
+    # -- AI GENERATED CODE (GPT-6) :: 2026-12-02 07:46 +08:00 harness:Codex
+    @core.module.tool(bypass_timeout=True)
     async def run(self, command):
         """Executes a command inside the existing persistent container."""
+        if self.config.get("enable_confirmation"):
+            if await core.async_run_method(self.channel, "on_confirm", f"Run `{command}`?") is not True:
+                return "User rejected the command."
+
+        timeout = float(core.config.get("core", "tool_timeout", default=10.0))
+        try:
+            return await asyncio.wait_for(self._run_command(command), timeout)
+        except TimeoutError:
+            return self.result(f"Tool timed out after {timeout}s", success=False)
+
+    async def _run_command(self, command):
         if self.passthrough:
             return await self._run_passthrough(command)
 
@@ -655,6 +690,8 @@ class Shell(core.module.Module):
 
         if isinstance(result, dict):
             content = result.get("content")
+            if isinstance(content, str):
+                return content
             if not content:
                 return "error getting command output"
 

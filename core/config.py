@@ -1110,9 +1110,13 @@ def _migrate_image_tools(raw_config):
 
 
 # -- AI GENERATED CODE (GPT-6.2-Astra) :: 2026-11-30 13:31 +08:00 harness:Codex
-def _migrate_ask_user(raw_config):
+def _migrate_ui_settings(raw_config):
     modules = raw_config.get("modules", {})
     settings = modules.get("settings", {})
+    # -- AI GENERATED CODE (GPT-6) :: 2026-12-02 07:46 +08:00 harness:Codex
+    ui_settings = settings.get("ui", {})
+    if "enable_forms" in ui_settings:
+        ui_settings.setdefault("enable_wizards", ui_settings.pop("enable_forms"))
     settings.pop("ask_user", None)
     was_enabled = any(str(name).strip().lower() == "ask_user" for name in (modules.get("enabled") or []))
     for section, key in ((modules, "enabled"), (raw_config.get("model", {}), "preloaded_modules"),
@@ -1151,7 +1155,7 @@ def load(file_path=None):
 
     raw_config = dict(config) if config else {}
     _migrate_image_tools(raw_config)
-    _migrate_ask_user(raw_config)
+    _migrate_ui_settings(raw_config)
     # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-25 07:32 +08:00 harness:Codex
     webui = raw_config.get("channels", {}).get("settings", {}).get("webui", {})
     if "extra_allowed_origins" in webui:
