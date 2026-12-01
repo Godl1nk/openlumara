@@ -1,0 +1,62 @@
+{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 13:45 +08:00 harness:Antigravity #}
+{% macro before_timestamp(ctx) %}
+{% if ctx.config.get("enable_admin_settings", true) %}
+<template x-for="run in $store.analyst.outputs(turn)" :key="run.id">
+    <div class="anl-output-row">
+        <template x-for="plot in run.plots || []" :key="plot.id">
+            <figure class="anl-chat-plot" x-init="$store.analyst.loadPlot(plot)">
+                <div class="anl-chat-plot-wrap">
+                    <img x-show="$store.analyst.plotUrls[plot.id]"
+                         :src="$store.analyst.plotUrls[plot.id] || null" :alt="plot.name">
+                </div>
+                <figcaption class="anl-chat-plot-bar">
+                    <span class="anl-badge" :data-ok="run.ok ? 'true' : 'false'">PLOT</span>
+                    <span class="anl-chat-meta">
+                        <strong x-text="run.title"></strong>
+                        <small x-text="plot.name + ' · ' + run.duration_ms + ' ms'"></small>
+                    </span>
+                    <button type="button" class="anl-chat-dl" @click="$store.analyst.downloadPlot(plot)">Download</button>
+                </figcaption>
+            </figure>
+        </template>
+        <template x-for="file in run.files || []" :key="file.id">
+            <div class="anl-chat-card">
+                <div class="anl-chat-head">
+                    <span class="anl-badge" data-ok="true" x-text="(file.extension || 'FILE').toUpperCase()"></span>
+                    <span class="anl-chat-meta">
+                        <strong x-text="file.name"></strong>
+                        <small x-text="run.title"></small>
+                    </span>
+                </div>
+                <button type="button" class="anl-chat-dl" x-show="file.can_save_doc"
+                        @click="$store.analyst.saveToDocs(file)">Save to Docs</button>
+                <button type="button" class="anl-chat-dl" @click="$store.analyst.downloadFile(file)">Download</button>
+            </div>
+        </template>
+        <div class="anl-chat-card anl-chat-run">
+            <div class="anl-chat-head">
+                <span class="anl-badge" :data-ok="run.ok ? 'true' : 'false'" x-text="run.ok ? 'PY' : 'ERR'"></span>
+                <span class="anl-chat-meta">
+                    <strong x-text="run.title"></strong>
+                    <small x-text="(run.ok ? 'Completed' : 'Error') + ' · ' + run.duration_ms + ' ms'"></small>
+                </span>
+            </div>
+            <button type="button" class="anl-chat-dl"
+                    @click="$store.analyst.toggleInspect(run.id)"
+                    x-text="$store.analyst.expanded[run.id] ? 'Hide code' : 'Inspect'"></button>
+        </div>
+        <div class="anl-inline-inspect" x-show="$store.analyst.expanded[run.id]" x-cloak>
+            <template x-if="$store.analyst.details[run.id]">
+                <div>
+                    <pre class="anl-inline-pre" x-text="$store.analyst.details[run.id].code"></pre>
+                    <pre class="anl-inline-pre anl-inline-out" x-show="$store.analyst.details[run.id].stdout"
+                         x-text="$store.analyst.details[run.id].stdout"></pre>
+                    <pre class="anl-inline-pre anl-inline-err" x-show="$store.analyst.details[run.id].stderr"
+                         x-text="$store.analyst.details[run.id].stderr"></pre>
+                </div>
+            </template>
+        </div>
+    </div>
+</template>
+{% endif %}
+{% endmacro %}

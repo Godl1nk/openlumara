@@ -1,0 +1,266 @@
+# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-11-26 11:34 +08:00 harness:Antigravity
+"""Open, search, create and edit PDF, Word and text files from a private document library."""
+
+import asyncio
+import base64
+from binascii import Error as Base64Error
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from importlib import reload
+from pathlib import PurePosixPath
+from urllib.parse import quote
+
+from fastapi import Response
+
+import channels.webui.api as webui
+import core
+
+from . import charts, formats, library, office
+
+formats = reload(formats)
+charts = reload(charts)
+office = reload(office)
+library = reload(library)
+
+DEFAULT_MAX_MB = getattr(formats, "DEFAULT_MAX_MB", 32)
+DEFAULT_MAX_BYTES = DEFAULT_MAX_MB * 1024 * 1024
+
+
+def decode_upload(value, max_bytes=DEFAULT_MAX_BYTES):
+    limit_mb = max(1, round(max_bytes / (1024 * 1024)))
+    if not isinstance(value, str) or len(value) > 4 * ((max_bytes + 2) // 3):
+        raise formats.DocumentError(f"Upload a document up to {limit_mb} MiB.")
+    try:
+        return base64.b64decode(value, validate=True)
+    except (Base64Error, ValueError) as error:
+        raise formats.DocumentError("The upload could not be decoded.") from error
+
+
+class Documents(core.module.Module):
+    """Read, render, edit and generate documents from a library or chat."""
+
+    category = "utilities"
+    dependencies = [
+        "python-docx==1.2.0",
+        "PyMuPDF==1.28.2",
+        "openpyxl>=3.1.5",
+        "python-pptx>=1.0.2",
+        "matplotlib>=3.9.0",
+    ]
+    settings = {
+        "max_file_size_mb": {
+            "default": 32,
+            "description": "Maximum document upload and save size in MiB (1–256).",
+        },
+    }
+
+    def _max_bytes(self):
+        try:
+            configured = int(self.config.get("max_file_size_mb") or DEFAULT_MAX_MB)
+        except (TypeError, ValueError):
+            configured = DEFAULT_MAX_MB
+        return max(1, min(256, configured)) * 1024 * 1024
+
+    async def on_ready(self):
+        max_bytes = self._max_bytes()
+        if getattr(self, "_worker", None):
+            if getattr(self, "library", None):
+                self.library.max_bytes = max_bytes
+            return
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="documents")
+        try:
+            self.library = await self._run(library.Library, core.get_data_path("documents"), max_bytes)
+        except BaseException:
+            await self.on_shutdown()
+            raise
+
+    async def on_shutdown(self):
+        worker = getattr(self, "_worker", None)
+        self._worker = None
+        if worker:
+            await asyncio.to_thread(worker.shutdown, cancel_futures=True)
+
+    async def _run(self, operation, *args, **kwargs):
+        if not getattr(self, "_worker", None):
+            raise formats.DocumentError("The Documents module is unavailable.")
+        return await asyncio.get_running_loop().run_in_executor(
+            self._worker, partial(operation, *args, **kwargs)
+        )
+
+    async def _result(self, operation, *args, **kwargs):
+        try:
+            return self.result(await self._run(operation, *args, **kwargs))
+        except formats.DocumentError as error:
+            return self.result(str(error), success=False)
+
+    async def _save_tool_output(self, operation, *args):
+        channel = getattr(self, "channel", None)
+        return await self._result(operation, *args, publish=getattr(channel, "name", None) == "webui")
+
+    async def on_system_prompt(self):
+        return (
+            "Documents module handles PDF/DOCX/XLSX/PPTX/TXT/MD/CSV/TSV creation, reading, search, editing, and PNG graphs. "
+            "Markdown renders into PDF/DOCX/PPTX (separate slides with ---). "
+            "JSON ({sheets:[{name,rows,chart}]}) or Markdown tables create styled XLSX with formulas/charts. "
+            "documents_chart renders graphs inline in chat and returns embed_ref; embed in PDF/DOCX/PPTX with ![caption](doc:<id>)."
+        )
+
+    @core.module.tool
+    async def list(self, query: str = "", offset: int = 0):
+        """List saved documents by filename. Use next as next offset."""
+        return await self._result(self.library.list, query, offset)
+
+    @core.module.tool
+    async def read(self, document_id: str, start: int = 1, limit: int = 12, query: str = "", offset: int = 0,
+                   published_revision: int = 0):
+        """Read or search document by ID (pages/paragraphs/sheets/slides/lines). Returns outline on start=1."""
+        return await self._result(self.library.read, document_id, start, limit, query, offset,
+                                  published_revision=published_revision)
+
+    @core.module.tool
+    async def create(self, name: str, text: str):
+        """Create .pdf/.docx/.xlsx/.pptx/.txt/.md/.csv/.tsv and post chat card. PDF/DOCX: Markdown; PPTX: slides split by --- or JSON; XLSX: JSON sheets/formulas or Markdown tables."""
+        return await self._save_tool_output(self.library.create, name, text)
+
+    @core.module.tool
+    async def edit(self, document_id: str, revision: int, action: str, location: int = 0,
+                   find: str = "", text: str = ""):
+        """Edit document at current revision and post chat card. Actions: replace, replace_all, append, insert_after, delete, rewrite; PDF/PPTX: note; PDF: rotate; XLSX: set_cells, add_sheet, delete_sheet."""
+        return await self._save_tool_output(self.library.edit, document_id, revision, action, location, find, text)
+
+    @core.module.tool
+    async def chart(self, title: str, chart_type: str = "bar", data: str = "",
+                    x_label: str = "", y_label: str = "", name: str = ""):
+        """Generate PNG graph displayed inline in chat and saved for embedding (embed_ref). chart_type: bar, hbar, stacked_bar, line, area, scatter, pie, donut, hist. data: JSON labels+values, labels+series, or x+y."""
+        return await self._save_tool_output(self.library.create_chart, title, chart_type, data, x_label, y_label, name)
+
+    async def on_upload(self, filename, file_data):
+        extension = PurePosixPath(str(filename or "").replace("\\", "/")).suffix.lower().removeprefix(".")
+        if extension not in formats.UPLOAD_FORMATS:
+            return None
+        self.library.max_bytes = self._max_bytes()
+        try:
+            saved = await self._run(self.library.add, filename, file_data)
+            preview = await self._run(self.library.read, saved["id"], limit=4)
+        except formats.DocumentError as error:
+            return {"type": "text", "text": f"Document upload failed: {error}"}
+        excerpt = "\n".join(unit["text"] for unit in preview["units"]).strip()[:2400]
+        outline_items = preview.get("outline") or []
+        outline_line = (
+            "Outline: " + " | ".join(f"{item['location']}:{item['title']}" for item in outline_items[:12]) + "\n"
+            if outline_items else ""
+        )
+        return {"type": "text", "text": (
+            f"OpenLumara document {saved['id']} | {saved['name']}\n"
+            f"Rev: {saved['revision']} | {preview['total']} {preview['location_name']}(s) | Link: {saved['link']}\n"
+            f"{outline_line}"
+            "Use documents_read for more text/search or documents_edit to modify. Load documents tools via tools_load if needed.\n"
+            f"Document excerpt:\n{excerpt or '[No selectable text in this excerpt.]'}"
+        )}
+
+    @webui.route("list", admin_only=True)
+    async def _route_list(self, body=None, query=None):
+        query = query or {}
+        self.library.max_bytes = self._max_bytes()
+        return await self.list(query.get("query", ""), query.get("offset", 0))
+
+    @webui.route("open", admin_only=True)
+    async def _route_open(self, body=None, query=None):
+        query = query or {}
+        return await self._result(self.library.read, query.get("id"), query.get("start", 1),
+                                  query.get("limit", 120), query.get("query", ""), query.get("offset", 0),
+                                  rich=True, published_revision=query.get("published_revision", 0))
+
+    @webui.route("source", admin_only=True)
+    async def _route_source(self, body=None, query=None):
+        query = query or {}
+        return await self._result(self.library.source, query.get("id"))
+
+    @webui.route("revisions", admin_only=True)
+    async def _route_revisions(self, body=None, query=None):
+        query = query or {}
+        return await self._result(self.library.revisions, query.get("id"))
+
+    @webui.route("upload", method="POST", admin_only=True)
+    async def _route_upload(self, body=None, query=None):
+        if not isinstance(body, dict):
+            return self.result("Choose a document to upload.", success=False)
+        max_bytes = self._max_bytes()
+        self.library.max_bytes = max_bytes
+        try:
+            content = await self._run(decode_upload, body.get("content"), max_bytes)
+        except formats.DocumentError as error:
+            return self.result(str(error), success=False)
+        return await self._result(self.library.add, body.get("name"), content)
+
+    @webui.route("create", method="POST", admin_only=True)
+    async def _route_create(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        return await self._result(self.library.create, body.get("name"), body.get("text", ""))
+
+    @webui.route("edit", method="POST", admin_only=True)
+    async def _route_edit(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        return await self._result(self.library.edit, body.get("id"), body.get("revision"), body.get("action"),
+                                  body.get("location", 0), body.get("find", ""), body.get("text", ""))
+
+    @webui.route("rename", method="POST", admin_only=True)
+    async def _route_rename(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        return await self._result(self.library.rename, body.get("id"), body.get("revision"), body.get("name"))
+
+    @webui.route("restore", method="POST", admin_only=True)
+    async def _route_restore(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        return await self._result(self.library.restore, body.get("id"), body.get("revision"),
+                                  body.get("target_revision", 0))
+
+    @webui.route("remove", method="POST", admin_only=True)
+    async def _route_remove(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        return await self._result(self.library.remove, body.get("id"), body.get("revision"))
+
+    @webui.route("remove_batch", method="POST", admin_only=True)
+    async def _route_remove_batch(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        return await self._result(self.library.remove_batch, body.get("ids"))
+
+    @webui.route("download_batch", method="POST", admin_only=True)
+    async def _route_download_batch(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        try:
+            name, media_type, content = await self._run(self.library.download_batch, body.get("ids"))
+        except formats.DocumentError as error:
+            return self.result(str(error), success=False)
+        return Response(content, media_type=media_type, headers={
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "attachment; filename*=utf-8''" + quote(name, safe=""),
+        })
+
+    @webui.route("preview", admin_only=True)
+    async def _route_preview(self, body=None, query=None):
+        query = query or {}
+        try:
+            image = await self._run(self.library.preview_page, query.get("id"), query.get("page"),
+                                    query.get("revision"), query.get("published_revision", 0))
+        except formats.DocumentError as error:
+            return self.result(str(error), success=False)
+        return Response(image, media_type="image/png", headers={
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        })
+
+    @webui.route("download", admin_only=True)
+    async def _route_download(self, body=None, query=None):
+        query = query or {}
+        try:
+            name, media_type, content = await self._run(
+                self.library.download, query.get("id"), query.get("original") == "1",
+                query.get("published_revision", 0), revision=query.get("revision"),
+            )
+        except formats.DocumentError as error:
+            return self.result(str(error), success=False)
+        disposition = "inline" if query.get("inline") == "1" and media_type == "image/png" else "attachment"
+        return Response(content, media_type=media_type, headers={
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f"{disposition}; filename*=utf-8''" + quote(name, safe=""),
+        })

@@ -1,0 +1,66 @@
+{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 13:45 +08:00 harness:Antigravity #}
+{% macro below_page(ctx) %}
+{% if ctx.config.get("enable_admin_settings", true) %}
+<aside class="art-dock" x-data="artifactsDock" x-show="$store.artifacts.docked && item" x-cloak
+       aria-label="Docked artifact preview">
+    <div class="art-dock-head">
+        <div class="art-dock-title">
+            <span class="art-kind-badge" :data-art-kind="item?.kind" x-text="item?.label"></span>
+            <strong x-text="item?.title"></strong>
+            <small class="art-muted art-dock-rev" x-show="item" x-text="'Rev ' + item?.revision"></small>
+            <button type="button" class="art-button art-dock-close" title="Close side panel" aria-label="Close docked artifact"
+                    @click="close()">&times;</button>
+        </div>
+        <div class="art-dock-actions">
+            <div class="art-switch" role="group" aria-label="Docked view mode">
+                <button type="button" class="art-button art-btn-xs" :aria-pressed="mode === 'preview'"
+                        @click="mode = 'preview'">Preview</button>
+                <button type="button" class="art-button art-btn-xs" :aria-pressed="mode === 'code'"
+                        @click="mode = 'code'">Code</button>
+            </div>
+            <button type="button" class="art-button art-btn-xs art-primary"
+                    x-show="mode === 'code' && selectedSnippet" @click="askAiSelection()">Ask selection</button>
+            <button type="button" class="art-button art-btn-xs" x-show="mode !== 'code' || !selectedSnippet"
+                    @click="askAi()">Ask AI</button>
+            <button type="button" class="art-button art-btn-xs" @click="copy()">Copy</button>
+            <button type="button" class="art-button art-btn-xs" @click="download()">Download</button>
+        </div>
+    </div>
+    <div class="art-dock-body">
+        <template x-if="item && mode === 'preview'">
+            <div class="art-dock-preview">
+                <template x-if="item.kind === 'html'">
+                    <iframe class="art-frame" sandbox="allow-scripts" :srcdoc="htmlSrcdoc" title="Docked HTML preview"></iframe>
+                </template>
+                <template x-if="item.kind === 'svg'">
+                    <iframe class="art-frame" sandbox="" :srcdoc="svgSrcdoc" title="Docked SVG preview"></iframe>
+                </template>
+                <template x-if="item.kind === 'mermaid'">
+                    <iframe class="art-frame" sandbox="allow-scripts" :srcdoc="mermaidSrcdoc" title="Docked Mermaid preview"></iframe>
+                </template>
+                <template x-if="item.kind === 'markdown'">
+                    <div class="art-prose-scroll"><article class="art-markdown" x-html="markdownHtml"></article></div>
+                </template>
+                <template x-if="item.kind === 'code'">
+                    <div class="art-prose-scroll"><pre class="art-code-preview"><code x-html="highlightedCode"></code></pre></div>
+                </template>
+            </div>
+        </template>
+        <template x-if="item && mode === 'code'">
+            <div class="art-dock-code">
+                <textarea class="art-code-editor" x-model="editorText" spellcheck="false"
+                          aria-label="Docked artifact code"
+                          @select="captureSelection($event.target)"
+                          @mouseup="captureSelection($event.target)"
+                          @keyup="captureSelection($event.target)"></textarea>
+                <div class="art-dock-foot" x-show="isDirty">
+                    <button type="button" class="art-button art-btn-xs art-primary" :disabled="saving"
+                            @click="saveEdit()">Save changes</button>
+                    <button type="button" class="art-button art-btn-xs" @click="editorText = item.content">Revert</button>
+                </div>
+            </div>
+        </template>
+    </div>
+</aside>
+{% endif %}
+{% endmacro %}

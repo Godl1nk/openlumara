@@ -1,0 +1,14 @@
+{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-11-26 11:36 +08:00 harness:Antigravity #}
+{% macro below_message(ctx) %}
+{% if ctx.config.get("enable_admin_settings", true) %}
+<div class="docs-chat-links" x-show="$store.documents.links(message?.content).length" x-cloak>
+    <template x-for="document in $store.documents.links(message?.content)" :key="document.id">
+        <a :href="'#documents/' + document.id" :data-doc-ext="document.extension"
+           @click.prevent="$store.documents.open(document.id)">
+            <span class="docs-chip-badge" x-text="document.label"></span>
+            <span x-text="document.name"></span>
+        </a>
+    </template>
+</div>
+{% endif %}
+{% endmacro %}

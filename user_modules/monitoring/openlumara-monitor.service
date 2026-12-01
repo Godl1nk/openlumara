@@ -1,0 +1,24 @@
+# -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-22 harness:Codex
+[Unit]
+Description=OpenLumara inference host hardware collector
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+DynamicUser=yes
+Environment=MONITOR_BIND=10.66.66.2 MONITOR_PEER=10.66.66.1
+EnvironmentFile=-/etc/openlumara-monitor/network.conf
+LoadCredential=monitor-token:/etc/openlumara-monitor/token
+ExecStart=/usr/bin/python3 -B /opt/openlumara-monitor/hardware.py --bind ${MONITOR_BIND} --allow-peer ${MONITOR_PEER}
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

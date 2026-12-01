@@ -1,0 +1,242 @@
+<!doctype html>
+<!-- AI GENERATED CODE (Gemini 4 Neon) :: 2026-11-22 22:26 +08:00 harness:Antigravity -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Monitoring · OpenLumara</title>
+    <link rel="stylesheet" href="/ext-assets/monitoring/css/monitoring.css">
+    <script src="/ext-assets/monitoring/js/monitoring.js" defer></script>
+</head>
+<body class="monitor-page" data-monitor-page>
+<main class="monitor-main" data-view="overview">
+    <header class="monitor-topbar">
+        <div class="monitor-title-row">
+            <div class="monitor-title-left">
+                <span class="monitor-brand">LUMARA</span>
+                <h1 id="monitor-view-title" tabindex="-1">Overview</h1>
+                <span class="monitor-meta-accent" id="monitor-backend">—</span>
+                <strong class="monitor-model-name" id="monitor-model">—</strong>
+                <span class="monitor-meta-dim" id="monitor-context-cap"></span>
+            </div>
+            <div class="monitor-title-right">
+                <span id="monitor-connection" class="monitor-live-state" data-status="warning">Connecting…</span>
+                <span id="monitor-mode" class="monitor-bracket-badge" data-status="ok" aria-live="polite">[LIVE]</span>
+                <a class="monitor-back" href="#">[← Chat]</a>
+            </div>
+        </div>
+        <div class="monitor-nav-row">
+            <nav class="monitor-tabs" aria-label="Monitoring views">
+                <button type="button" data-tab="overview" aria-pressed="true">[1 Overview]</button>
+                <button type="button" data-tab="gpu" aria-pressed="false">2 GPU</button>
+                <button type="button" data-tab="cpu" aria-pressed="false">3 CPU</button>
+                <button type="button" data-tab="system" aria-pressed="false">4 System</button>
+                <button type="button" data-tab="requests" aria-pressed="false">5 Requests</button>
+            </nav>
+            <div class="monitor-controls">
+                <div class="monitor-window-group" role="group" aria-label="History window">
+                    <button type="button" data-window="5" aria-pressed="false">5m</button>
+                    <button type="button" data-window="15" aria-pressed="true">[15m]</button>
+                    <button type="button" data-window="60" aria-pressed="false">60m</button>
+                </div>
+                <button type="button" id="monitor-pause" aria-pressed="false">Pause</button>
+                <button type="button" id="monitor-refresh">Refresh</button>
+            </div>
+        </div>
+    </header>
+
+    <p class="monitor-notice" id="monitor-notice" role="status" hidden></p>
+
+    <section class="monitor-state-strip" aria-label="Model state">
+        <div class="monitor-state-row">
+            <div class="monitor-state-states">
+                <span class="monitor-label-accent">Model state</span>
+                <span data-state="idle">Idle</span>
+                <span data-state="loading">Loading</span>
+                <span data-state="active">Generating</span>
+                <span data-state="error">Error</span>
+            </div>
+            <div class="monitor-state-right">
+                <span id="monitor-context-text">—</span>
+                <span class="monitor-sep">·</span>
+                <span id="monitor-uptime">—</span>
+            </div>
+        </div>
+        <div class="monitor-led-wrap">
+            <progress id="monitor-state-bar" max="100" value="0" aria-label="Context fill"></progress>
+        </div>
+        <div class="monitor-collector-bar" id="monitor-collector-bar">
+            <span id="monitor-collector">Checking collector…</span>
+            <span id="monitor-alerts-inline"></span>
+            <span id="monitor-connect" hidden>Configure under Settings → Your Modules → Monitoring.</span>
+        </div>
+    </section>
+
+    <section class="monitor-section" data-section="inference" aria-label="Inference speed">
+        <div class="monitor-section-bar">
+            <h2>Inference</h2>
+            <span id="monitor-inference-meta">—</span>
+        </div>
+        <div class="monitor-tui-grid monitor-tui-4">
+            <fieldset class="monitor-box">
+                <legend>Decode speed</legend>
+                <strong id="monitor-decode">—</strong>
+                <small id="monitor-decode-sub">tok/s · last request</small>
+                <svg id="monitor-decode-plot" class="monitor-spark" viewBox="0 0 240 42" preserveAspectRatio="none" role="img" aria-label="Decode speed history"><path /></svg>
+            </fieldset>
+            <fieldset class="monitor-box">
+                <legend>Prefill speed</legend>
+                <strong id="monitor-prefill">—</strong>
+                <small id="monitor-prefill-sub">tok/s · prompt</small>
+                <svg id="monitor-prefill-plot" class="monitor-spark" viewBox="0 0 240 42" preserveAspectRatio="none" role="img" aria-label="Prefill speed history"><path /></svg>
+            </fieldset>
+            <fieldset class="monitor-box">
+                <legend>TTFT p50 / p95</legend>
+                <strong id="monitor-ttft">—</strong>
+                <small id="monitor-gap-sub">stream gap —</small>
+                <div class="monitor-kv-mini">
+                    <span>Last request</span>
+                    <span id="monitor-last">—</span>
+                </div>
+            </fieldset>
+            <fieldset class="monitor-box">
+                <legend>Prompt cache</legend>
+                <strong id="monitor-cache">—</strong>
+                <small id="monitor-cache-sub">reused / new tokens</small>
+                <div class="monitor-kv-mini">
+                    <span>Load</span>
+                    <span id="monitor-load-mini">—</span>
+                </div>
+            </fieldset>
+        </div>
+    </section>
+
+    <section class="monitor-section" data-section="gpu" aria-label="GPU telemetry">
+        <div class="monitor-section-bar">
+            <h2>GPU</h2>
+            <span id="monitor-gpu-summary">—</span>
+        </div>
+        <div id="monitor-gpus" class="monitor-gpu-list"></div>
+    </section>
+
+    <section class="monitor-section" data-section="cpu" aria-label="CPU telemetry">
+        <div class="monitor-section-bar">
+            <h2>CPU</h2>
+            <span id="monitor-cpu-summary">—</span>
+        </div>
+        <div class="monitor-tui-grid monitor-tui-3 monitor-cpu-top">
+            <fieldset class="monitor-box">
+                <legend>CPU load</legend>
+                <strong id="monitor-cpu-total">—</strong>
+                <small id="monitor-cpu-topology">—</small>
+                <progress id="monitor-cpu-bar" max="100" value="0" aria-label="CPU load"></progress>
+                <svg id="monitor-cpu-plot" class="monitor-spark" viewBox="0 0 240 36" preserveAspectRatio="none" role="img" aria-label="CPU load history"><path /></svg>
+            </fieldset>
+            <fieldset class="monitor-box">
+                <legend>Package &amp; sensors</legend>
+                <strong id="monitor-cpu-pkg-temp">—</strong>
+                <small id="monitor-cpu-model">—</small>
+                <progress id="monitor-cpu-temp-bar" max="100" value="0" aria-label="CPU package temperature"></progress>
+                <div id="monitor-cpu-sensors" class="monitor-sensor-strip"></div>
+            </fieldset>
+            <fieldset class="monitor-box">
+                <legend>Clocks &amp; load avg</legend>
+                <strong id="monitor-cpu-clock-range">—</strong>
+                <small id="monitor-cpu-loadavg">Load avg —</small>
+                <div class="monitor-kv-mini">
+                    <span>Host uptime</span>
+                    <span id="monitor-host-uptime">—</span>
+                </div>
+                <div class="monitor-kv-mini">
+                    <span>Core temp range</span>
+                    <span id="monitor-cpu-temp-range">—</span>
+                </div>
+            </fieldset>
+        </div>
+        <fieldset class="monitor-box monitor-cores-box">
+            <legend id="monitor-cores-legend">All CPU cores</legend>
+            <div id="monitor-cores" class="monitor-core-grid"></div>
+        </fieldset>
+    </section>
+
+    <section class="monitor-section" data-section="system" aria-label="RAM, storage, and network">
+        <div class="monitor-section-bar">
+            <h2>RAM · Storage · Network</h2>
+            <span id="monitor-system-summary">—</span>
+        </div>
+        <div class="monitor-tui-grid monitor-tui-3">
+            <fieldset class="monitor-box">
+                <legend>Memory</legend>
+                <div class="monitor-meters" id="monitor-memory"></div>
+                <div id="monitor-ram-sensors" class="monitor-sensor-strip"></div>
+            </fieldset>
+            <fieldset class="monitor-box">
+                <legend>Storage</legend>
+                <div class="monitor-meters" id="monitor-storage"></div>
+                <dl class="monitor-metrics" id="monitor-disks"></dl>
+                <svg id="monitor-disk-plot" class="monitor-spark" viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="Disk throughput history"><path /></svg>
+            </fieldset>
+            <fieldset class="monitor-box">
+                <legend>Network</legend>
+                <dl class="monitor-metrics" id="monitor-network"></dl>
+                <svg id="monitor-net-plot" class="monitor-spark" viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="Network throughput history"><path /></svg>
+            </fieldset>
+        </div>
+    </section>
+
+    <section class="monitor-section" data-section="requests" aria-label="Recent requests and load">
+        <div class="monitor-section-bar">
+            <h2>Recent requests</h2>
+            <span id="monitor-count">—</span>
+        </div>
+        <div class="monitor-bottom-split">
+            <fieldset class="monitor-box monitor-traffic-box">
+                <legend>Traffic &amp; channels</legend>
+                <dl class="monitor-metrics">
+                    <div><dt>In flight</dt><dd id="monitor-active">—</dd></div>
+                    <div><dt>Req / min</dt><dd id="monitor-rpm">—</dd></div>
+                    <div><dt>Error rate</dt><dd id="monitor-errors">—</dd></div>
+                </dl>
+                <div id="monitor-channels" class="monitor-channels"></div>
+            </fieldset>
+            <fieldset class="monitor-box monitor-requests-box">
+                <legend>Request log</legend>
+                <div class="monitor-table-wrap" tabindex="0" role="region" aria-label="Recent request table">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">TIME</th>
+                                <th scope="col">STATUS</th>
+                                <th scope="col">SOURCE</th>
+                                <th scope="col" class="num">PROMPT</th>
+                                <th scope="col" class="num">REUSED</th>
+                                <th scope="col" class="num">OUTPUT</th>
+                                <th scope="col" class="num">TOK/S</th>
+                                <th scope="col" class="num">DURATION</th>
+                            </tr>
+                        </thead>
+                        <tbody id="monitor-requests"><tr><td colspan="8">Waiting for measurements.</td></tr></tbody>
+                    </table>
+                </div>
+            </fieldset>
+        </div>
+    </section>
+
+    <footer class="monitor-footer">
+        <div class="monitor-keybinds">
+            <button type="button" data-action="cycle"><kbd>1-5</kbd> views</button>
+            <button type="button" data-action="pause"><kbd>Space</kbd> freeze</button>
+            <button type="button" data-action="refresh"><kbd>r</kbd> refresh</button>
+            <button type="button" data-action="chat"><kbd>Esc</kbd> back to chat</button>
+        </div>
+        <div class="monitor-footer-meta">
+            <span>Read only</span>
+            <span class="monitor-sep">|</span>
+            <span id="monitor-footer-collector">Collector checking…</span>
+            <span class="monitor-sep">|</span>
+            <span>Alerts: <strong id="monitor-alerts">None</strong></span>
+        </div>
+    </footer>
+</main>
+</body>
+</html>

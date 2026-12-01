@@ -1,0 +1,619 @@
+# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 11:28 +08:00 harness:Antigravity
+"""Sandboxed Python data analysis & math runner with resource caps, network blocking and plot capture."""
+
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+from contextlib import closing
+from pathlib import Path
+from uuid import uuid4
+
+DEFAULT_TIMEOUT_SEC = 15
+MAX_OUTPUT_CHARS = 16000
+MAX_PLOTS_PER_RUN = 6
+MAX_PLOT_BYTES = 8 * 1024 * 1024
+MAX_FILES_PER_RUN = 6
+MAX_FILE_BYTES = 16 * 1024 * 1024
+MAX_CODE_CHARS = 40000
+EXPORT_MIMES = {
+    "csv": "text/csv; charset=utf-8",
+    "tsv": "text/tab-separated-values; charset=utf-8",
+    "json": "application/json; charset=utf-8",
+    "txt": "text/plain; charset=utf-8",
+    "md": "text/markdown; charset=utf-8",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pdf": "application/pdf",
+    "svg": "image/svg+xml; charset=utf-8",
+}
+DOC_IMPORTABLE_EXTS = {"csv", "tsv", "txt", "md", "xlsx", "pdf"}
+
+CHILD_HARNESS = r'''
+import builtins
+import io
+import json
+import math
+import os
+import pathlib
+import sys
+import traceback
+
+try:
+    import resource
+except ImportError:
+    resource = None
+
+BLOCKED_ROOTS = {
+    "socket", "ssl", "http", "urllib", "requests", "aiohttp", "httpx", "websockets",
+    "ftplib", "smtplib", "poplib", "imaplib", "telnetlib", "xmlrpc", "paramiko",
+    "subprocess", "multiprocessing", "ctypes", "cffi", "pty", "termios", "fcntl",
+    "webbrowser", "antigravity", "venv", "pip", "ensurepip", "distutils", "setuptools",
+}
+
+class _SandboxImportBlocker:
+    def find_spec(self, fullname, path=None, target=None):
+        root = fullname.split(".", 1)[0]
+        if root in BLOCKED_ROOTS:
+            raise ImportError(f"Module '{root}' is disabled in the Analyst sandbox.")
+        return None
+
+def _apply_limits(timeout_sec, max_mem_mb):
+    if resource is None:
+        return
+    try:
+        resource.setrlimit(resource.RLIMIT_CPU, (timeout_sec, timeout_sec + 1))
+    except (OSError, ValueError):
+        pass
+    try:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (16 * 1024 * 1024, 16 * 1024 * 1024))
+    except (OSError, ValueError):
+        pass
+    try:
+        # Cap writable data/heap rather than virtual address space so numpy/matplotlib shared libs load cleanly
+        limit_bytes = max(256, int(max_mem_mb)) * 1024 * 1024
+        resource.setrlimit(resource.RLIMIT_DATA, (limit_bytes, limit_bytes))
+    except (OSError, ValueError):
+        pass
+
+def _harden_os(work_dir):
+    work_root = pathlib.Path(work_dir).resolve()
+    for attr in ("system", "popen", "fork", "forkpty", "kill", "killpg", "execv", "execl",
+                 "execve", "execle", "execvp", "execvpe", "spawnl", "spawnle", "spawnv", "spawnve"):
+        if hasattr(os, attr):
+            try:
+                delattr(os, attr)
+            except Exception:
+                pass
+
+    real_open = builtins.open
+    def _safe_open(file, mode="r", *args, **kwargs):
+        if isinstance(file, (str, bytes, os.PathLike)):
+            target = pathlib.Path(os.fsdecode(file))
+            resolved = (work_root / target).resolve() if not target.is_absolute() else target.resolve()
+            writing = any(flag in str(mode) for flag in ("w", "a", "x", "+"))
+            if writing:
+                if work_root not in resolved.parents and resolved != work_root:
+                    raise PermissionError("Writing outside the sandbox working directory is blocked.")
+            else:
+                # Allow Python stdlib / venv package reads + sandbox working dir; block user/system secrets
+                allowed_roots = [work_root, pathlib.Path(sys.prefix).resolve(), pathlib.Path(sys.base_prefix).resolve()]
+                for sp in sys.path:
+                    if sp:
+                        try:
+                            allowed_roots.append(pathlib.Path(sp).resolve())
+                        except OSError:
+                            pass
+                if not any(root == resolved or root in resolved.parents for root in allowed_roots):
+                    # Allow font/mpl/tz data under /usr/share or /etc/fonts
+                    resolved_str = str(resolved)
+                    if not resolved_str.startswith(("/usr/share/", "/usr/lib/", "/etc/fonts/", "/proc/cpuinfo")):
+                        raise PermissionError(f"Reading '{resolved}' is blocked in the Analyst sandbox.")
+        return real_open(file, mode, *args, **kwargs)
+
+    builtins.open = _safe_open
+
+def main():
+    work_dir = sys.argv[1]
+    timeout_sec = int(sys.argv[2])
+    max_mem_mb = int(sys.argv[3])
+    code_path = pathlib.Path(work_dir) / "_script.py"
+    out_dir = pathlib.Path(work_dir) / "outputs"
+    out_dir.mkdir(exist_ok=True)
+    os.chdir(work_dir)
+
+    source = code_path.read_text(encoding="utf-8")
+    _apply_limits(timeout_sec, max_mem_mb)
+
+    # Only pre-import matplotlib when the script uses plotting (~10x faster for non-plot scripts)
+    plt = None
+    wants_plot = any(token in source for token in ("matplotlib", "plt", "save_plot", "pyplot"))
+    if wants_plot:
+        try:
+            import matplotlib
+            matplotlib.use("Agg")
+            import matplotlib.pyplot as plt
+        except Exception:
+            plt = None
+
+    for mod_name in list(sys.modules):
+        if mod_name.split(".", 1)[0] in BLOCKED_ROOTS:
+            sys.modules.pop(mod_name, None)
+
+    sys.meta_path.insert(0, _SandboxImportBlocker())
+    real_import = builtins.__import__
+    def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if level == 0 and name.split(".", 1)[0] in BLOCKED_ROOTS:
+            raise ImportError(f"Module '{name.split('.', 1)[0]}' is disabled in the Analyst sandbox.")
+        return real_import(name, globals, locals, fromlist, level)
+    builtins.__import__ = _safe_import
+    _harden_os(work_dir)
+
+    saved_plots = []
+    def save_plot(fig=None, name=""):
+        if plt is None and fig is None:
+            return
+        idx = len(saved_plots) + 1
+        safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(name or f"plot_{idx}.png")).strip("._-")
+        if not safe.lower().endswith(".png"):
+            safe = (safe or f"plot_{idx}") + ".png"
+        target = out_dir / safe
+        if fig is not None:
+            fig.savefig(target, format="png", dpi=160, bbox_inches="tight", facecolor="#FFFFFF")
+        else:
+            plt.savefig(target, format="png", dpi=160, bbox_inches="tight", facecolor="#FFFFFF")
+        saved_plots.append(safe)
+        return str(target)
+
+    os.environ["INPUT_DIR"] = str(pathlib.Path(work_dir) / "inputs")
+    os.environ["OUTPUT_DIR"] = str(out_dir)
+
+    namespace = {
+        "__name__": "__main__",
+        "INPUT_DIR": str(pathlib.Path(work_dir) / "inputs"),
+        "OUTPUT_DIR": str(out_dir),
+        "save_plot": save_plot,
+        "math": math,
+    }
+
+    stdout_buf = io.StringIO()
+    stderr_buf = io.StringIO()
+    ok = True
+    old_out, old_err = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = stdout_buf, stderr_buf
+    try:
+        compiled = compile(source, "<analyst>", "exec")
+        exec(compiled, namespace)
+        if plt is not None:
+            for fig_num in plt.get_fignums():
+                fig = plt.figure(fig_num)
+                if fig.get_axes():
+                    save_plot(fig, f"figure_{fig_num}.png")
+            plt.close("all")
+    except BaseException:
+        ok = False
+        traceback.print_exc(file=stderr_buf)
+    finally:
+        sys.stdout, sys.stderr = old_out, old_err
+
+    # Discover PNG plots and exported data files written into outputs/
+    discovered = []
+    seen = set()
+    for folder in (out_dir, pathlib.Path(work_dir)):
+        for png in sorted(folder.glob("*.png")):
+            if png.name not in seen and png.is_file():
+                seen.add(png.name)
+                discovered.append(str(png))
+
+    exported = []
+    allowed_exts = {".csv", ".tsv", ".json", ".txt", ".md", ".xlsx", ".pdf", ".svg"}
+    for item in sorted(out_dir.iterdir()):
+        if item.is_file() and item.suffix.lower() in allowed_exts and not item.name.startswith("_"):
+            exported.append(str(item))
+
+    summary = {
+        "ok": ok,
+        "stdout": stdout_buf.getvalue(),
+        "stderr": stderr_buf.getvalue(),
+        "plots": discovered[:6],
+        "files": exported[:6],
+    }
+    (pathlib.Path(work_dir) / "_result.json").write_text(json.dumps(summary), encoding="utf-8")
+
+if __name__ == "__main__":
+    main()
+'''
+
+
+class AnalystError(ValueError):
+    pass
+
+
+def _clean_title(raw, code):
+    if isinstance(raw, str) and raw.strip():
+        cleaned = "".join(ch for ch in raw.strip() if unicodedata.category(ch) not in {"Cc", "Cf", "Cs"})
+        if cleaned:
+            return cleaned[:120]
+    first_line = next((line.strip().lstrip("#").strip() for line in code.splitlines() if line.strip()), "")
+    return (first_line or "Python Analysis")[:80]
+
+
+def _parse_doc_ids(raw):
+    if not raw:
+        return []
+    if isinstance(raw, str):
+        parts = [part.strip() for part in re.split(r"[\s,;]+", raw) if part.strip()]
+    elif isinstance(raw, list):
+        parts = [str(item).strip() for item in raw if str(item).strip()]
+    else:
+        return []
+    return [doc_id for doc_id in parts if re.fullmatch(r"[a-f0-9]{32}", doc_id)][:8]
+
+
+class AnalystRunner:
+    def __init__(self, data_root, timeout_sec=DEFAULT_TIMEOUT_SEC, max_mem_mb=1024):
+        self.data_root = Path(data_root)
+        self.store_dir = self.data_root / "analyst"
+        self.store_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.path = self.store_dir / "analyst.sqlite3"
+        self.timeout_sec = max(3, min(60, int(timeout_sec or DEFAULT_TIMEOUT_SEC)))
+        self.max_mem_mb = max(256, min(4096, int(max_mem_mb or 1024)))
+        with closing(self.connect()) as connection:
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("PRAGMA synchronous = NORMAL")
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS runs (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    code TEXT NOT NULL,
+                    ok INTEGER NOT NULL,
+                    duration_ms INTEGER NOT NULL,
+                    stdout TEXT NOT NULL,
+                    stderr TEXT NOT NULL,
+                    attached_docs TEXT NOT NULL DEFAULT '',
+                    created REAL NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS plots (
+                    id TEXT PRIMARY KEY,
+                    run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    content BLOB NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS output_files (
+                    id TEXT PRIMARY KEY,
+                    run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    extension TEXT NOT NULL,
+                    mime TEXT NOT NULL,
+                    content BLOB NOT NULL
+                )
+            """)
+
+    def connect(self):
+        connection = sqlite3.connect(self.path, timeout=5)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        return connection
+
+    def _stage_documents(self, inputs_dir, doc_ids):
+        staged = []
+        if not doc_ids:
+            return staged
+        docs_db = self.data_root / "documents" / "library.sqlite3"
+        if not docs_db.is_file():
+            return staged
+        with closing(sqlite3.connect(f"file:{docs_db}?mode=ro", uri=True, timeout=3)) as doc_conn:
+            doc_conn.row_factory = sqlite3.Row
+            total_staged = 0
+            for doc_id in doc_ids:
+                row = doc_conn.execute(
+                    "SELECT id, name, content FROM documents WHERE id = ?", (doc_id,)
+                ).fetchone()
+                if not row:
+                    continue
+                payload = bytes(row["content"])
+                if total_staged + len(payload) > 48 * 1024 * 1024:
+                    raise AnalystError("Mounted documents exceed the 48 MiB sandbox input limit.")
+                total_staged += len(payload)
+                safe_name = re.sub(r"[^A-Za-z0-9._ -]+", "_", row["name"]).strip() or f"{doc_id}.bin"
+                target = inputs_dir / safe_name
+                if target.exists():
+                    target = inputs_dir / f"{doc_id[:6]}_{safe_name}"
+                target.write_bytes(payload)
+                staged.append({"id": row["id"], "name": target.name})
+        return staged
+
+    def run(self, code, title="", document_ids="", publish=False):
+        if not isinstance(code, str) or not code.strip():
+            raise AnalystError("Provide Python code to run.")
+        if len(code) > MAX_CODE_CHARS:
+            raise AnalystError(f"Code exceeds the {MAX_CODE_CHARS:,}-character limit.")
+        if "\0" in code:
+            raise AnalystError("Code must not contain null bytes.")
+
+        run_title = _clean_title(title, code)
+        doc_ids = _parse_doc_ids(document_ids)
+        started = time.perf_counter()
+
+        with tempfile.TemporaryDirectory(prefix="openlumara-analyst-") as tmp_dir:
+            work_path = Path(tmp_dir)
+            inputs_dir = work_path / "inputs"
+            inputs_dir.mkdir(exist_ok=True)
+            staged_docs = self._stage_documents(inputs_dir, doc_ids)
+
+            (work_path / "_script.py").write_text(code, encoding="utf-8")
+            (work_path / "_harness.py").write_text(CHILD_HARNESS, encoding="utf-8")
+
+            clean_env = {
+                "PATH": os.environ.get("PATH", ""),
+                "HOME": str(work_path),
+                "TMPDIR": str(work_path),
+                "TEMP": str(work_path),
+                "MPLCONFIGDIR": str(work_path / ".mpl"),
+                "MPLBACKEND": "Agg",
+                "OPENBLAS_NUM_THREADS": "2",
+                "OMP_NUM_THREADS": "2",
+                "PYTHONNOUSERSITE": "1",
+                "PYTHONUTF8": "1",
+            }
+            if os.name == "nt":
+                for key in ("SYSTEMROOT", "WINDIR"):
+                    if key in os.environ:
+                        clean_env[key] = os.environ[key]
+
+            ok = False
+            stdout_text = ""
+            stderr_text = ""
+            plot_blobs = []
+            file_blobs = []
+
+            try:
+                proc = subprocess.run(
+                    [sys.executable, "-I", str(work_path / "_harness.py"),
+                     str(work_path), str(self.timeout_sec), str(self.max_mem_mb)],
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout_sec + 2,
+                    env=clean_env,
+                    cwd=str(work_path),
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                result_file = work_path / "_result.json"
+                if result_file.is_file():
+                    payload = json.loads(result_file.read_text(encoding="utf-8"))
+                    ok = bool(payload.get("ok"))
+                    stdout_text = str(payload.get("stdout") or "")
+                    stderr_text = str(payload.get("stderr") or "")
+                    for plot_path_str in (payload.get("plots") or [])[:MAX_PLOTS_PER_RUN]:
+                        plot_path = Path(plot_path_str)
+                        if plot_path.is_file() and plot_path.stat().st_size <= MAX_PLOT_BYTES:
+                            raw = plot_path.read_bytes()
+                            if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+                                plot_blobs.append((plot_path.name, raw))
+                    for file_path_str in (payload.get("files") or [])[:MAX_FILES_PER_RUN]:
+                        file_path = Path(file_path_str)
+                        ext = file_path.suffix.lower().removeprefix(".")
+                        if ext in EXPORT_MIMES and file_path.is_file() and file_path.stat().st_size <= MAX_FILE_BYTES:
+                            file_blobs.append((file_path.name, ext, EXPORT_MIMES[ext], file_path.read_bytes()))
+                else:
+                    stderr_text = (proc.stderr or proc.stdout or f"Sandbox exited with code {proc.returncode}.").strip()
+            except subprocess.TimeoutExpired:
+                stderr_text = f"Execution timed out after {self.timeout_sec}s."
+            except OSError as error:
+                stderr_text = f"Sandbox failed to start: {error}"
+
+        duration_ms = max(1, int((time.perf_counter() - started) * 1000))
+        stdout_text = stdout_text[:MAX_OUTPUT_CHARS]
+        stderr_text = stderr_text[:MAX_OUTPUT_CHARS]
+
+        run_id = uuid4().hex
+        now = time.time()
+        saved_plots = []
+        saved_files = []
+        with closing(self.connect()) as connection, connection:
+            connection.execute(
+                "INSERT INTO runs (id, title, code, ok, duration_ms, stdout, stderr, attached_docs, created) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (run_id, run_title, code, 1 if ok else 0, duration_ms, stdout_text, stderr_text,
+                 json.dumps(staged_docs), now),
+            )
+            for plot_name, raw_png in plot_blobs:
+                plot_id = uuid4().hex
+                connection.execute(
+                    "INSERT INTO plots (id, run_id, name, content) VALUES (?, ?, ?, ?)",
+                    (plot_id, run_id, plot_name, raw_png),
+                )
+                saved_plots.append({
+                    "id": plot_id,
+                    "name": plot_name,
+                    "url": f"/api/ext/analyst/plot?id={plot_id}",
+                })
+            for fname, ext, mime, raw_bytes in file_blobs:
+                file_id = uuid4().hex
+                connection.execute(
+                    "INSERT INTO output_files (id, run_id, name, extension, mime, content) VALUES (?, ?, ?, ?, ?, ?)",
+                    (file_id, run_id, fname, ext, mime, raw_bytes),
+                )
+                saved_files.append({
+                    "id": file_id,
+                    "name": fname,
+                    "extension": ext,
+                    "size": len(raw_bytes),
+                    "can_save_doc": ext in DOC_IMPORTABLE_EXTS,
+                    "url": f"/api/ext/analyst/file?id={file_id}",
+                })
+            # Keep most recent 100 runs
+            connection.execute(
+                "DELETE FROM runs WHERE id NOT IN (SELECT id FROM runs ORDER BY created DESC LIMIT 100)"
+            )
+
+        return {
+            "id": run_id,
+            "title": run_title,
+            "ok": ok,
+            "duration_ms": duration_ms,
+            "stdout": stdout_text,
+            "stderr": stderr_text,
+            "attached_docs": staged_docs,
+            "plots": saved_plots,
+            "files": saved_files,
+            "link": f"#analyst/{run_id}",
+            "published": bool(publish),
+        }
+
+    def history(self, limit=25):
+        cap = max(1, min(100, int(limit or 25)))
+        with closing(self.connect()) as connection:
+            rows = connection.execute(
+                "SELECT r.id, r.title, r.ok, r.duration_ms, r.created, "
+                "(SELECT COUNT(*) FROM plots p WHERE p.run_id = r.id) AS plot_count "
+                "FROM runs r ORDER BY r.created DESC LIMIT ?",
+                (cap,),
+            ).fetchall()
+        return {
+            "runs": [
+                {
+                    "id": row["id"],
+                    "title": row["title"],
+                    "ok": bool(row["ok"]),
+                    "duration_ms": row["duration_ms"],
+                    "created": row["created"],
+                    "plot_count": row["plot_count"],
+                    "link": f"#analyst/{row['id']}",
+                }
+                for row in rows
+            ]
+        }
+
+    def get(self, run_id):
+        if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id):
+            raise AnalystError("Use a valid analysis run ID.")
+        with closing(self.connect()) as connection:
+            row = connection.execute(
+                "SELECT id, title, code, ok, duration_ms, stdout, stderr, attached_docs, created "
+                "FROM runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+            if row is None:
+                raise AnalystError("Analysis run not found.")
+            plot_rows = connection.execute(
+                "SELECT id, name FROM plots WHERE run_id = ? ORDER BY rowid", (run_id,)
+            ).fetchall()
+            file_rows = connection.execute(
+                "SELECT id, name, extension, length(content) AS size FROM output_files WHERE run_id = ? ORDER BY rowid",
+                (run_id,),
+            ).fetchall()
+        try:
+            attached = json.loads(row["attached_docs"] or "[]")
+        except ValueError:
+            attached = []
+        return {
+            "id": row["id"],
+            "title": row["title"],
+            "code": row["code"],
+            "ok": bool(row["ok"]),
+            "duration_ms": row["duration_ms"],
+            "stdout": row["stdout"],
+            "stderr": row["stderr"],
+            "attached_docs": attached,
+            "created": row["created"],
+            "plots": [
+                {"id": p["id"], "name": p["name"], "url": f"/api/ext/analyst/plot?id={p['id']}"}
+                for p in plot_rows
+            ],
+            "files": [
+                {
+                    "id": f["id"],
+                    "name": f["name"],
+                    "extension": f["extension"],
+                    "size": f["size"],
+                    "can_save_doc": f["extension"] in DOC_IMPORTABLE_EXTS,
+                    "url": f"/api/ext/analyst/file?id={f['id']}",
+                }
+                for f in file_rows
+            ],
+            "link": f"#analyst/{row['id']}",
+        }
+
+    def plot(self, plot_id):
+        if not isinstance(plot_id, str) or not re.fullmatch(r"[a-f0-9]{32}", plot_id):
+            raise AnalystError("Plot not found.")
+        with closing(self.connect()) as connection:
+            row = connection.execute("SELECT name, content FROM plots WHERE id = ?", (plot_id,)).fetchone()
+        if row is None:
+            raise AnalystError("Plot not found.")
+        return row["name"], bytes(row["content"])
+
+    def output_file(self, file_id):
+        if not isinstance(file_id, str) or not re.fullmatch(r"[a-f0-9]{32}", file_id):
+            raise AnalystError("Output file not found.")
+        with closing(self.connect()) as connection:
+            row = connection.execute(
+                "SELECT name, extension, mime, content FROM output_files WHERE id = ?", (file_id,)
+            ).fetchone()
+        if row is None:
+            raise AnalystError("Output file not found.")
+        return row["name"], row["mime"], bytes(row["content"])
+
+    def save_to_documents(self, file_id):
+        if not isinstance(file_id, str) or not re.fullmatch(r"[a-f0-9]{32}", file_id):
+            raise AnalystError("Output file not found.")
+        with closing(self.connect()) as connection:
+            row = connection.execute(
+                "SELECT name, extension, content FROM output_files WHERE id = ?", (file_id,)
+            ).fetchone()
+        if row is None:
+            raise AnalystError("Output file not found.")
+        ext = row["extension"]
+        if ext not in DOC_IMPORTABLE_EXTS:
+            raise AnalystError(f".{ext} files cannot be imported into Documents.")
+        docs_db = self.data_root / "documents" / "library.sqlite3"
+        if not docs_db.is_file():
+            raise AnalystError("Documents library is not initialized.")
+        payload = bytes(row["content"])
+        digest = hashlib.sha256(payload).hexdigest()
+        doc_id = uuid4().hex
+        with closing(sqlite3.connect(docs_db, timeout=5)) as doc_conn, doc_conn:
+            doc_conn.row_factory = sqlite3.Row
+            dup = doc_conn.execute(
+                "SELECT id, name FROM documents WHERE name = ? AND digest = ? LIMIT 1", (row["name"], digest)
+            ).fetchone()
+            if dup:
+                return {"id": dup["id"], "name": dup["name"], "link": f"#documents/{dup['id']}"}
+            doc_conn.execute(
+                "INSERT INTO documents (id, name, extension, revision, modified, digest, content) "
+                "VALUES (?, ?, ?, 1, ?, ?, ?)",
+                (doc_id, row["name"], ext, time.time(), digest, payload),
+            )
+        return {"id": doc_id, "name": row["name"], "link": f"#documents/{doc_id}"}
+
+    def remove(self, run_id):
+        if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id):
+            raise AnalystError("Use a valid analysis run ID.")
+        with closing(self.connect()) as connection, connection:
+            if connection.execute("DELETE FROM runs WHERE id = ?", (run_id,)).rowcount != 1:
+                raise AnalystError("Analysis run not found.")
+        return {"id": run_id}
+
+    def list_available_documents(self):
+        docs_db = self.data_root / "documents" / "library.sqlite3"
+        if not docs_db.is_file():
+            return []
+        try:
+            with closing(sqlite3.connect(f"file:{docs_db}?mode=ro", uri=True, timeout=3)) as doc_conn:
+                doc_conn.row_factory = sqlite3.Row
+                rows = doc_conn.execute(
+                    "SELECT id, name, extension FROM documents WHERE extension != 'png' ORDER BY modified DESC LIMIT 40"
+                ).fetchall()
+            return [dict(row) for row in rows]
+        except sqlite3.Error:
+            return []

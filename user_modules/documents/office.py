@@ -1,0 +1,1415 @@
+# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-11-30 07:49 +08:00 harness:Antigravity
+"""Read, create and edit Microsoft Excel (.xlsx) and PowerPoint (.pptx) documents."""
+
+import base64
+import csv
+import io
+import json
+import math
+import re
+from html import escape
+from zipfile import BadZipFile, ZipFile
+
+from . import charts, formats
+from .formats import DocumentError
+
+try:
+    import openpyxl
+    from openpyxl.chart import AreaChart, BarChart, LineChart, PieChart, Reference, ScatterChart, Series
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import column_index_from_string, get_column_letter
+    HAS_OPENPYXL = True
+except ImportError:
+    HAS_OPENPYXL = False
+
+try:
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor as PptxRGB
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.enum.text import PP_ALIGN
+    from pptx.util import Inches, Pt as PptxPt
+    HAS_PPTX = True
+except ImportError:
+    HAS_PPTX = False
+
+MAX_PREVIEW_ROWS = 400
+MAX_PREVIEW_COLS = 40
+CELL_REF_RE = re.compile(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]{0,5})")
+RANGE_REF_RE = re.compile(r"(?:'[^']+'!|[A-Za-z0-9_]+!)?\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?")
+TOKEN_RE = re.compile(
+    r'\s*(?:("(?:[^"]|"")*")|(\$?[A-Za-z]{1,3}\$?\d+:\$?[A-Za-z]{1,3}\$?\d+)|'
+    r'(\$?[A-Za-z_][A-Za-z0-9_.$]*)|(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|'
+    r'(<=|>=|<>|[+\-*/^(),=<>]))'
+)
+
+
+def _check_zip_package(content, label, max_bytes):
+    expanded_limit = max(96 * 1024 * 1024, max_bytes * 4)
+    try:
+        with ZipFile(io.BytesIO(content)) as package:
+            entries = package.infolist()
+            if len(entries) > 4096 or sum(entry.file_size for entry in entries) > expanded_limit:
+                raise DocumentError(f"This {label} file expands beyond the supported size.")
+    except DocumentError:
+        raise
+    except (BadZipFile, KeyError, RuntimeError, ValueError, OSError) as error:
+        raise DocumentError(f"This file could not be opened as a {label} document.") from error
+
+
+# ---------------------------------------------------------------------------
+# Safe sandboxed Excel formula evaluator (no eval())
+# ---------------------------------------------------------------------------
+
+def _col_letters_to_index(letters):
+    result = 0
+    for char in letters.upper():
+        result = result * 26 + (ord(char) - 64)
+    return result
+
+
+class _ExcelFormulaEvaluator:
+    def __init__(self, raw_grid, cached_grid):
+        self.raw_grid = raw_grid
+        self.cached_grid = cached_grid
+        self.memo = {}
+        self.visiting = set()
+
+    def cell_value(self, row_idx, col_idx):
+        key = (row_idx, col_idx)
+        if key in self.memo:
+            return self.memo[key]
+        if row_idx < 1 or col_idx < 1 or row_idx > len(self.raw_grid):
+            return 0.0
+        row = self.raw_grid[row_idx - 1]
+        if col_idx > len(row):
+            return 0.0
+        cached = self.cached_grid[row_idx - 1][col_idx - 1] if row_idx <= len(self.cached_grid) and col_idx <= len(self.cached_grid[row_idx - 1]) else None
+        if cached is not None:
+            self.memo[key] = cached
+            return cached
+        raw = row[col_idx - 1]
+        if not isinstance(raw, str) or not raw.startswith("="):
+            self.memo[key] = raw
+            return raw
+        if key in self.visiting:
+            return None
+        self.visiting.add(key)
+        try:
+            computed = self.evaluate(raw[1:])
+        except Exception:
+            computed = None
+        finally:
+            self.visiting.discard(key)
+        self.memo[key] = computed
+        return computed
+
+    def range_values(self, start_ref, end_ref):
+        m1 = CELL_REF_RE.fullmatch(start_ref)
+        m2 = CELL_REF_RE.fullmatch(end_ref)
+        if not m1 or not m2:
+            return []
+        c1, r1 = _col_letters_to_index(m1[1]), int(m1[2])
+        c2, r2 = _col_letters_to_index(m2[1]), int(m2[2])
+        r_lo, r_hi = min(r1, r2), min(max(r1, r2), len(self.raw_grid))
+        c_lo, c_hi = min(c1, c2), max(c1, c2)
+        values = []
+        for r_idx in range(r_lo, r_hi + 1):
+            for c_idx in range(c_lo, c_hi + 1):
+                values.append(self.cell_value(r_idx, c_idx))
+        return values
+
+    def evaluate(self, expression):
+        tokens = []
+        pos = 0
+        while pos < len(expression):
+            match = TOKEN_RE.match(expression, pos)
+            if not match:
+                return None
+            pos = match.end()
+            if match.group(1) is not None:
+                tokens.append(("STR", match.group(1)[1:-1].replace('""', '"')))
+            elif match.group(2) is not None:
+                tokens.append(("RANGE", match.group(2)))
+            elif match.group(3) is not None:
+                tokens.append(("IDENT", match.group(3)))
+            elif match.group(4) is not None:
+                tokens.append(("NUM", float(match.group(4))))
+            elif match.group(5) is not None:
+                tokens.append(("OP", match.group(5)))
+        if not tokens:
+            return None
+        cursor = [0]
+        value = self._parse_compare(tokens, cursor)
+        return value if cursor[0] == len(tokens) else None
+
+    @staticmethod
+    def _num(val):
+        if isinstance(val, bool):
+            return 1.0 if val else 0.0
+        if isinstance(val, (int, float)):
+            return float(val)
+        if val is None or val == "":
+            return 0.0
+        return float(val)
+
+    def _parse_compare(self, tokens, cursor):
+        left = self._parse_add(tokens, cursor)
+        while cursor[0] < len(tokens) and tokens[cursor[0]][0] == "OP" and tokens[cursor[0]][1] in {"=", "<>", "<", "<=", ">", ">="}:
+            op = tokens[cursor[0]][1]
+            cursor[0] += 1
+            right = self._parse_add(tokens, cursor)
+            if op == "=":
+                left = left == right
+            elif op == "<>":
+                left = left != right
+            elif op == "<":
+                left = self._num(left) < self._num(right)
+            elif op == "<=":
+                left = self._num(left) <= self._num(right)
+            elif op == ">":
+                left = self._num(left) > self._num(right)
+            elif op == ">=":
+                left = self._num(left) >= self._num(right)
+        return left
+
+    def _parse_add(self, tokens, cursor):
+        left = self._parse_mul(tokens, cursor)
+        while cursor[0] < len(tokens) and tokens[cursor[0]][0] == "OP" and tokens[cursor[0]][1] in {"+", "-"}:
+            op = tokens[cursor[0]][1]
+            cursor[0] += 1
+            right = self._parse_mul(tokens, cursor)
+            left = self._num(left) + self._num(right) if op == "+" else self._num(left) - self._num(right)
+        return left
+
+    def _parse_mul(self, tokens, cursor):
+        left = self._parse_pow(tokens, cursor)
+        while cursor[0] < len(tokens) and tokens[cursor[0]][0] == "OP" and tokens[cursor[0]][1] in {"*", "/"}:
+            op = tokens[cursor[0]][1]
+            cursor[0] += 1
+            right = self._parse_pow(tokens, cursor)
+            left = self._num(left) * self._num(right) if op == "*" else self._num(left) / self._num(right)
+        return left
+
+    def _parse_pow(self, tokens, cursor):
+        left = self._parse_unary(tokens, cursor)
+        if cursor[0] < len(tokens) and tokens[cursor[0]] == ("OP", "^"):
+            cursor[0] += 1
+            right = self._parse_pow(tokens, cursor)
+            return self._num(left) ** self._num(right)
+        return left
+
+    def _parse_unary(self, tokens, cursor):
+        if cursor[0] < len(tokens) and tokens[cursor[0]][0] == "OP" and tokens[cursor[0]][1] in {"+", "-"}:
+            op = tokens[cursor[0]][1]
+            cursor[0] += 1
+            val = self._parse_unary(tokens, cursor)
+            return -self._num(val) if op == "-" else self._num(val)
+        return self._parse_primary(tokens, cursor)
+
+    def _parse_primary(self, tokens, cursor):
+        if cursor[0] >= len(tokens):
+            raise ValueError("Unexpected end")
+        kind, value = tokens[cursor[0]]
+        if kind == "NUM":
+            cursor[0] += 1
+            return value
+        if kind == "STR":
+            cursor[0] += 1
+            return value
+        if kind == "RANGE":
+            cursor[0] += 1
+            start_ref, end_ref = value.split(":", 1)
+            return self.range_values(start_ref, end_ref)
+        if kind == "OP" and value == "(":
+            cursor[0] += 1
+            inner = self._parse_compare(tokens, cursor)
+            if cursor[0] >= len(tokens) or tokens[cursor[0]] != ("OP", ")"):
+                raise ValueError("Missing )")
+            cursor[0] += 1
+            return inner
+        if kind == "IDENT":
+            cursor[0] += 1
+            upper = value.upper()
+            if cursor[0] < len(tokens) and tokens[cursor[0]] == ("OP", "("):
+                cursor[0] += 1
+                args = []
+                if cursor[0] < len(tokens) and tokens[cursor[0]] != ("OP", ")"):
+                    while True:
+                        args.append(self._parse_compare(tokens, cursor))
+                        if cursor[0] < len(tokens) and tokens[cursor[0]] == ("OP", ","):
+                            cursor[0] += 1
+                        else:
+                            break
+                if cursor[0] >= len(tokens) or tokens[cursor[0]] != ("OP", ")"):
+                    raise ValueError("Missing )")
+                cursor[0] += 1
+                return self._call_func(upper, args)
+            if upper == "TRUE":
+                return True
+            if upper == "FALSE":
+                return False
+            cell_match = CELL_REF_RE.fullmatch(value)
+            if cell_match:
+                return self.cell_value(int(cell_match[2]), _col_letters_to_index(cell_match[1]))
+        raise ValueError(f"Unsupported token: {value}")
+
+    def _flatten_nums(self, args):
+        nums = []
+        for item in args:
+            if isinstance(item, list):
+                for sub in item:
+                    if isinstance(sub, (int, float)) and not isinstance(sub, bool):
+                        nums.append(float(sub))
+            elif isinstance(item, (int, float)) and not isinstance(item, bool):
+                nums.append(float(item))
+        return nums
+
+    def _call_func(self, name, args):
+        if name == "PI":
+            return math.pi
+        if name == "SIN":
+            return math.sin(self._num(args[0]))
+        if name == "COS":
+            return math.cos(self._num(args[0]))
+        if name == "TAN":
+            return math.tan(self._num(args[0]))
+        if name == "ASIN":
+            return math.asin(self._num(args[0]))
+        if name == "ACOS":
+            return math.acos(self._num(args[0]))
+        if name == "ATAN":
+            return math.atan(self._num(args[0]))
+        if name == "RADIANS":
+            return math.radians(self._num(args[0]))
+        if name == "DEGREES":
+            return math.degrees(self._num(args[0]))
+        if name == "SQRT":
+            return math.sqrt(self._num(args[0]))
+        if name == "ABS":
+            return abs(self._num(args[0]))
+        if name == "EXP":
+            return math.exp(self._num(args[0]))
+        if name == "LN":
+            return math.log(self._num(args[0]))
+        if name == "LOG10":
+            return math.log10(self._num(args[0]))
+        if name == "LOG":
+            return math.log(self._num(args[0]), self._num(args[1])) if len(args) > 1 else math.log10(self._num(args[0]))
+        if name == "POWER":
+            return self._num(args[0]) ** self._num(args[1])
+        if name == "MOD":
+            return self._num(args[0]) % self._num(args[1])
+        if name == "ROUND":
+            return round(self._num(args[0]), int(self._num(args[1])) if len(args) > 1 else 0)
+        if name == "FLOOR":
+            return math.floor(self._num(args[0]))
+        if name == "CEILING":
+            return math.ceil(self._num(args[0]))
+        if name == "INT":
+            return math.floor(self._num(args[0]))
+        if name == "SIGN":
+            num = self._num(args[0])
+            return 1.0 if num > 0 else (-1.0 if num < 0 else 0.0)
+        if name == "SUM":
+            return sum(self._flatten_nums(args))
+        if name in {"AVERAGE", "AVG"}:
+            nums = self._flatten_nums(args)
+            return sum(nums) / len(nums) if nums else 0.0
+        if name == "MIN":
+            nums = self._flatten_nums(args)
+            return min(nums) if nums else 0.0
+        if name == "MAX":
+            nums = self._flatten_nums(args)
+            return max(nums) if nums else 0.0
+        if name == "COUNT":
+            return float(len(self._flatten_nums(args)))
+        if name == "COUNTA":
+            count = 0
+            for item in args:
+                items = item if isinstance(item, list) else [item]
+                count += sum(1 for sub in items if sub not in (None, ""))
+            return float(count)
+        if name == "PRODUCT":
+            result = 1.0
+            for num in self._flatten_nums(args):
+                result *= num
+            return result
+        if name == "IF":
+            cond = bool(args[0])
+            return args[1] if cond else (args[2] if len(args) > 2 else False)
+        if name == "IFERROR":
+            return args[1] if args[0] is None and len(args) > 1 else args[0]
+        if name == "AND":
+            return all(bool(item) for item in args)
+        if name == "OR":
+            return any(bool(item) for item in args)
+        if name == "NOT":
+            return not bool(args[0])
+        raise ValueError(f"Unsupported Excel function: {name}")
+
+
+# ---------------------------------------------------------------------------
+# Excel (.xlsx)
+# ---------------------------------------------------------------------------
+
+def _require_openpyxl():
+    if not HAS_OPENPYXL:
+        raise DocumentError("openpyxl is not installed. Install openpyxl for Excel (.xlsx) support.")
+
+
+def open_xlsx(content, max_bytes=formats.MAX_BYTES, *, data_only=False, read_only=False):
+    _require_openpyxl()
+    _check_zip_package(content, "Excel .xlsx", max_bytes)
+    try:
+        return openpyxl.load_workbook(io.BytesIO(content), data_only=data_only, read_only=read_only)
+    except Exception as error:
+        raise DocumentError("This file could not be opened as an Excel .xlsx workbook.") from error
+
+
+def _format_cell_value(value, formula=None):
+    if value is None:
+        if isinstance(formula, str) and formula.startswith("="):
+            return formula
+        return ""
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return ""
+        if abs(value) < 1e-12:
+            return "0"
+        if abs(value - round(value)) < 1e-9:
+            return str(int(round(value)))
+        return f"{value:.4f}".rstrip("0").rstrip(".")
+    return str(value)
+
+
+def _extract_raw_grids(ws_values, ws_formulas, max_rows, max_cols):
+    raw_grid = []
+    cached_grid = []
+    for row_index, (val_row, form_row) in enumerate(
+        zip(ws_values.iter_rows(values_only=True), ws_formulas.iter_rows(values_only=True)), 1
+    ):
+        if row_index > max_rows:
+            break
+        raw_grid.append(list(form_row[:max_cols]))
+        cached_grid.append(list(val_row[:max_cols]))
+    return raw_grid, cached_grid
+
+
+def _sheet_rows_evaluated(ws_values, ws_formulas, max_rows, max_cols):
+    raw_grid, cached_grid = _extract_raw_grids(ws_values, ws_formulas, max_rows, max_cols)
+    evaluator = _ExcelFormulaEvaluator(raw_grid, cached_grid)
+    rows = []
+    formulas = {}
+    max_used_col = 0
+    for r_idx in range(1, len(raw_grid) + 1):
+        row_cells = []
+        row_len = max(len(raw_grid[r_idx - 1]), len(cached_grid[r_idx - 1]))
+        for c_idx in range(1, row_len + 1):
+            raw = raw_grid[r_idx - 1][c_idx - 1] if c_idx <= len(raw_grid[r_idx - 1]) else None
+            val = evaluator.cell_value(r_idx, c_idx)
+            if isinstance(raw, str) and raw.startswith("="):
+                formulas[f"{r_idx - 1},{c_idx - 1}"] = raw
+            row_cells.append(_format_cell_value(val, raw)[:300])
+        while row_cells and row_cells[-1] == "":
+            row_cells.pop()
+        if row_cells:
+            max_used_col = max(max_used_col, len(row_cells))
+        rows.append(row_cells)
+    while rows and not rows[-1]:
+        rows.pop()
+    for row in rows:
+        if len(row) < max_used_col:
+            row.extend([""] * (max_used_col - len(row)))
+    return rows, formulas, evaluator
+
+
+def _chart_title_text(chart, fallback):
+    title = getattr(chart, "title", None)
+    if title is None:
+        return fallback
+    if isinstance(title, str):
+        return title.strip() or fallback
+    tx = getattr(title, "tx", None)
+    if tx is not None:
+        rich = getattr(tx, "rich", None)
+        if rich and getattr(rich, "p", None):
+            parts = []
+            for para in rich.p:
+                for run in getattr(para, "r", None) or []:
+                    if getattr(run, "t", None):
+                        parts.append(run.t)
+            joined = "".join(parts).strip()
+            if joined:
+                return joined
+        str_ref = getattr(tx, "strRef", None)
+        if str_ref and getattr(str_ref, "strCache", None):
+            pts = getattr(str_ref.strCache, "pt", None) or []
+            joined = " ".join(pt.v for pt in pts if getattr(pt, "v", None)).strip()
+            if joined:
+                return joined
+    return fallback
+
+
+def _resolve_formula_ref(ref_string, evaluator):
+    if not ref_string:
+        return []
+    match = RANGE_REF_RE.search(str(ref_string))
+    if not match:
+        return []
+    c1 = _col_letters_to_index(match[1])
+    r1 = int(match[2])
+    c2 = _col_letters_to_index(match[3]) if match[3] else c1
+    r2 = int(match[4]) if match[4] else r1
+    values = []
+    for r_idx in range(min(r1, r2), max(r1, r2) + 1):
+        for c_idx in range(min(c1, c2), max(c1, c2) + 1):
+            values.append(evaluator.cell_value(r_idx, c_idx))
+    return values
+
+
+def _render_embedded_xlsx_charts(worksheet, evaluator):
+    if not charts.HAS_MATPLOTLIB or not getattr(worksheet, "_charts", None):
+        return []
+    rendered = []
+    for index, chart in enumerate(worksheet._charts[:4], 1):
+        try:
+            cls_name = type(chart).__name__.lower()
+            if "pie" in cls_name:
+                chart_type = "pie"
+            elif "scatter" in cls_name:
+                chart_type = "scatter"
+            elif "area" in cls_name:
+                chart_type = "area"
+            elif "line" in cls_name:
+                chart_type = "line"
+            elif "bar" in cls_name:
+                chart_type = "hbar" if getattr(chart, "type", "col") == "bar" else "bar"
+            else:
+                chart_type = "line"
+
+            title = _chart_title_text(chart, f"{worksheet.title} Chart {index}")
+            x_label = _chart_title_text(getattr(chart, "x_axis", None), "")
+            y_label = _chart_title_text(getattr(chart, "y_axis", None), "")
+            series_list = []
+            labels = None
+
+            for s_idx, ser in enumerate(getattr(chart, "series", None) or [], 1):
+                ser_name = f"Series {s_idx}"
+                ser_title = getattr(ser, "title", None)
+                if ser_title is not None:
+                    if getattr(ser_title, "v", None):
+                        ser_name = str(ser_title.v)
+                    elif getattr(ser_title, "strRef", None) and getattr(ser_title.strRef, "f", None):
+                        resolved = _resolve_formula_ref(ser_title.strRef.f, evaluator)
+                        if resolved and resolved[0]:
+                            ser_name = str(resolved[0])
+
+                val_obj = getattr(ser, "yVal", None) if chart_type == "scatter" else getattr(ser, "val", None)
+                val_ref = getattr(getattr(val_obj, "numRef", None), "f", None)
+                raw_vals = _resolve_formula_ref(val_ref, evaluator)
+                nums = [float(v) for v in raw_vals if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+                if not nums:
+                    continue
+
+                if chart_type == "scatter":
+                    x_obj = getattr(ser, "xVal", None)
+                    x_ref = getattr(getattr(x_obj, "numRef", None), "f", None)
+                    raw_x = _resolve_formula_ref(x_ref, evaluator)
+                    x_nums = [float(v) for v in raw_x if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+                    if len(x_nums) == len(nums):
+                        series_list.append({"name": ser_name, "x": x_nums, "y": nums})
+                else:
+                    if labels is None:
+                        cat_obj = getattr(ser, "cat", None)
+                        cat_ref = (
+                            getattr(getattr(cat_obj, "numRef", None), "f", None)
+                            or getattr(getattr(cat_obj, "strRef", None), "f", None)
+                        )
+                        if cat_ref:
+                            raw_cats = _resolve_formula_ref(cat_ref, evaluator)
+                            if len(raw_cats) == len(nums):
+                                labels = [_format_cell_value(v) for v in raw_cats]
+                    series_list.append({"name": ser_name, "values": nums})
+
+            if not series_list:
+                continue
+            payload = {"series": series_list}
+            if labels is not None:
+                payload["labels"] = labels
+            png_bytes = charts.render_chart(title, chart_type, payload, x_label=x_label, y_label=y_label)
+            encoded = base64.b64encode(png_bytes).decode("ascii")
+            rendered.append({"title": title, "data_url": f"data:image/png;base64,{encoded}"})
+        except Exception:
+            continue
+    return rendered
+
+
+def _rows_to_text(sheet_name, rows, formulas, total_rows, total_cols, *, include_formulas=True):
+    header = f"Sheet: {sheet_name} ({total_rows} rows x {total_cols} cols)"
+    if not rows:
+        return header + "\n[Empty sheet]"
+    lines = [header]
+    for row_idx, row in enumerate(rows):
+        rendered_cells = []
+        for col_idx, cell in enumerate(row):
+            formula = formulas.get(f"{row_idx},{col_idx}") if include_formulas else None
+            if formula and cell != formula:
+                rendered_cells.append(f"{cell} [{formula}]")
+            else:
+                rendered_cells.append(cell.replace("\n", " "))
+        lines.append(f"{row_idx + 1}\t" + "\t".join(rendered_cells))
+    return "\n".join(lines)
+
+
+def read_xlsx(content, start=1, limit=4, query="", offset=0, rich=False, max_bytes=formats.MAX_BYTES):
+    load_charts = rich and not query and len(content) <= 8 * 1024 * 1024
+    wb_values = open_xlsx(content, max_bytes=max_bytes, data_only=True, read_only=True)
+    wb_formulas = open_xlsx(content, max_bytes=max_bytes, data_only=False, read_only=not load_charts)
+    try:
+        sheet_names = list(wb_values.sheetnames)
+        total_sheets = len(sheet_names)
+        if not total_sheets:
+            raise DocumentError("This Excel workbook contains no sheets.")
+
+        if query:
+            pattern = re.compile(re.escape(query), re.IGNORECASE)
+            matches = []
+            for sheet_index in range(max(1, start), total_sheets + 1):
+                name = sheet_names[sheet_index - 1]
+                ws_val = wb_values[name]
+                ws_form = wb_formulas[name]
+                found_in_sheet = []
+                for row_index, (val_row, form_row) in enumerate(
+                    zip(ws_val.iter_rows(values_only=True), ws_form.iter_rows(values_only=True)), 1
+                ):
+                    if row_index > 5000:
+                        break
+                    for col_index, (val, form) in enumerate(zip(val_row, form_row), 1):
+                        text = _format_cell_value(val, form)
+                        if text and pattern.search(text):
+                            coord = f"{get_column_letter(col_index)}{row_index}"
+                            found_in_sheet.append(f"{coord}: {text[:120]}")
+                            if len(found_in_sheet) >= 5:
+                                break
+                    if len(found_in_sheet) >= 5:
+                        break
+                if found_in_sheet:
+                    matches.append({"location": sheet_index, "text": f"{name} — " + " | ".join(found_in_sheet)})
+                    if len(matches) >= limit:
+                        break
+            next_loc = (matches[-1]["location"] + 1) if len(matches) == limit and matches[-1]["location"] < total_sheets else None
+            return {
+                "units": matches,
+                "total": total_sheets,
+                "next": next_loc,
+                "location_name": "sheet",
+                "sheets": sheet_names,
+            }
+
+        clamped_start = max(1, min(total_sheets, start))
+        stop = min(total_sheets + 1, clamped_start + (1 if rich else min(limit, 4)))
+        units = []
+        active_rows = []
+        active_formulas = {}
+        active_dims = (0, 0)
+        embedded_charts = []
+
+        for sheet_index in range(clamped_start, stop):
+            name = sheet_names[sheet_index - 1]
+            ws_val = wb_values[name]
+            ws_form = wb_formulas[name]
+            row_cap = MAX_PREVIEW_ROWS if rich else 120
+            col_cap = MAX_PREVIEW_COLS if rich else 24
+            rows, formulas, evaluator = _sheet_rows_evaluated(ws_val, ws_form, row_cap, col_cap)
+            total_rows = ws_val.max_row or len(rows)
+            total_cols = ws_val.max_column or (len(rows[0]) if rows else 0)
+            if sheet_index == clamped_start:
+                active_rows = rows
+                active_formulas = formulas
+                active_dims = (total_rows, total_cols)
+                if load_charts:
+                    embedded_charts = _render_embedded_xlsx_charts(ws_form, evaluator)
+            full_text = _rows_to_text(name, rows, formulas, total_rows, total_cols, include_formulas=not rich)
+            first = offset if sheet_index == clamped_start else 0
+            end = first + (12000 if rich else 5000)
+            unit = {"location": sheet_index, "text": full_text[first:end]}
+            if end < len(full_text):
+                unit["next_offset"] = end
+            units.append(unit)
+
+        result = {
+            "units": units,
+            "total": total_sheets,
+            "next": stop if stop <= total_sheets else None,
+            "location_name": "sheet",
+            "sheets": sheet_names,
+            "outline": [{"location": idx, "title": name[:120]} for idx, name in enumerate(sheet_names, 1)],
+        }
+        if rich:
+            result["rows"] = active_rows
+            result["formulas"] = active_formulas
+            result["active_sheet"] = sheet_names[clamped_start - 1]
+            result["sheet_rows_total"] = active_dims[0]
+            result["sheet_cols_total"] = active_dims[1]
+            result["columns"] = [get_column_letter(idx) for idx in range(1, (len(active_rows[0]) if active_rows else 0) + 1)]
+            if embedded_charts:
+                result["embedded_charts"] = embedded_charts
+        return result
+    finally:
+        wb_values.close()
+        wb_formulas.close()
+
+
+def _coerce_excel_value(raw):
+    if isinstance(raw, (int, float, bool)) or raw is None:
+        return raw
+    text = str(raw).strip()
+    if not text:
+        return ""
+    if text.startswith("="):
+        return text
+    if re.fullmatch(r"-?\d+", text):
+        try:
+            return int(text)
+        except ValueError:
+            return text
+    if re.fullmatch(r"-?\d+\.\d+", text):
+        try:
+            return float(text)
+        except ValueError:
+            return text
+    return str(raw)
+
+
+def _safe_sheet_name(raw, existing):
+    cleaned = re.sub(r"[\[\]:*?/\\]", " ", str(raw or "Sheet")).strip()[:31] or "Sheet"
+    candidate = cleaned
+    suffix = 2
+    while candidate in existing:
+        tag = f" {suffix}"
+        candidate = cleaned[:31 - len(tag)] + tag
+        suffix += 1
+    existing.add(candidate)
+    return candidate
+
+
+def _style_worksheet(worksheet, row_count, col_count):
+    header_fill = PatternFill("solid", fgColor="1E3A5F")
+    zebra_fill = PatternFill("solid", fgColor="F8FAFC")
+    header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    body_font = Font(name="Calibri", size=11, color="1E293B")
+    thin = Side(style="thin", color="CBD5E1")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    for row_index in range(1, row_count + 1):
+        for col_index in range(1, col_count + 1):
+            cell = worksheet.cell(row=row_index, column=col_index)
+            cell.border = border
+            if row_index == 1:
+                cell.fill = header_fill
+                cell.font = header_font
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+            else:
+                cell.font = body_font
+                if row_index % 2 == 0:
+                    cell.fill = zebra_fill
+                cell.alignment = Alignment(vertical="center")
+
+    if row_count >= 2:
+        worksheet.freeze_panes = "A2"
+
+    for col_index in range(1, col_count + 1):
+        letter = get_column_letter(col_index)
+        longest = 10
+        for row_index in range(1, min(row_count, 200) + 1):
+            val = worksheet.cell(row=row_index, column=col_index).value
+            if val is not None:
+                text = str(val)
+                longest = max(longest, min(42, len(text) + 3))
+        worksheet.column_dimensions[letter].width = longest
+
+    worksheet.page_setup.orientation = worksheet.ORIENTATION_LANDSCAPE
+    worksheet.page_setup.fitToWidth = 1
+    worksheet.page_setup.fitToHeight = 0
+    worksheet.sheet_properties.pageSetUpPr.fitToPage = True
+
+
+def _parse_col_spec(value, default_col, col_count):
+    if isinstance(value, int):
+        return max(1, min(col_count, value))
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z]{1,3}", value.strip()):
+        return max(1, min(col_count, column_index_from_string(value.strip().upper())))
+    return default_col
+
+
+def _add_excel_chart(worksheet, spec, row_count, col_count):
+    if not isinstance(spec, dict) or row_count < 2 or col_count < 2:
+        return
+    kind = str(spec.get("type") or "bar").strip().lower()
+    chart_map = {
+        "bar": BarChart,
+        "hbar": BarChart,
+        "line": LineChart,
+        "pie": PieChart,
+        "area": AreaChart,
+        "scatter": ScatterChart,
+    }
+    chart_cls = chart_map.get(kind, BarChart)
+    chart = chart_cls()
+    if kind == "hbar":
+        chart.type = "bar"
+    chart.title = str(spec.get("title") or worksheet.title)[:80]
+    chart.style = 10
+    chart.width = 18
+    chart.height = 11
+
+    cat_col = _parse_col_spec(spec.get("x_column"), 1, col_count)
+    min_col = _parse_col_spec(spec.get("y_column") or spec.get("data_min_col"), 2 if cat_col == 1 else 1, col_count)
+    max_col = _parse_col_spec(spec.get("y_column") or spec.get("data_max_col"), col_count, col_count)
+    min_row = max(1, int(spec.get("data_min_row", 1)))
+    max_row = min(row_count, int(spec.get("data_max_row", row_count)))
+
+    if isinstance(spec.get("categories"), str):
+        cat_match = RANGE_REF_RE.search(spec["categories"])
+        if cat_match:
+            cat_col = max(1, min(col_count, _col_letters_to_index(cat_match[1])))
+            min_row = max(1, int(cat_match[2]) - 1)
+            max_row = min(row_count, int(cat_match[4] or cat_match[2]))
+    if isinstance(spec.get("data"), str):
+        data_match = RANGE_REF_RE.search(spec["data"])
+        if data_match:
+            min_col = max(1, min(col_count, _col_letters_to_index(data_match[1])))
+            max_col = max(min_col, min(col_count, _col_letters_to_index(data_match[3] or data_match[1])))
+            min_row = max(1, int(data_match[2]))
+            max_row = min(row_count, int(data_match[4] or data_match[2]))
+
+    if min_col > max_col or min_row >= max_row:
+        return
+
+    data_ref = Reference(worksheet, min_col=min_col, max_col=max_col, min_row=min_row, max_row=max_row)
+    cats_ref = Reference(worksheet, min_col=cat_col, min_row=min_row + 1, max_row=max_row)
+
+    if kind == "scatter":
+        chart.scatterStyle = "smooth" if spec.get("smooth", True) else "line"
+        for col in range(min_col, max_col + 1):
+            y_ref = Reference(worksheet, min_col=col, min_row=min_row, max_row=max_row)
+            chart.series.append(Series(y_ref, cats_ref, title_from_data=True))
+    else:
+        chart.add_data(data_ref, titles_from_data=True)
+        chart.set_categories(cats_ref)
+        if kind == "line":
+            for ser in chart.series:
+                ser.smooth = bool(spec.get("smooth", True))
+
+    if kind != "pie":
+        chart.x_axis.delete = False
+        chart.y_axis.delete = False
+        chart.x_axis.tickLblPos = "low"
+        chart.y_axis.tickLblPos = "nextTo"
+        x_header = worksheet.cell(row=min_row, column=cat_col).value
+        y_header = worksheet.cell(row=min_row, column=min_col).value if min_col == max_col else None
+        chart.x_axis.title = str(spec.get("x_label") or x_header or "")[:60] or None
+        chart.y_axis.title = str(spec.get("y_label") or y_header or "")[:60] or None
+        if min_col == max_col:
+            chart.legend = None
+        else:
+            chart.legend.position = "b"
+
+    anchor = spec.get("anchor") or f"{get_column_letter(col_count + 2)}2"
+    worksheet.add_chart(chart, anchor)
+
+
+def _parse_excel_spec(text):
+    stripped = str(text or "").strip()
+    if not stripped:
+        raise DocumentError("Provide spreadsheet JSON, Markdown tables, or CSV rows.")
+
+    if stripped.startswith(("{", "[")):
+        try:
+            parsed = json.loads(stripped)
+        except json.JSONDecodeError as error:
+            raise DocumentError(
+                f"Invalid JSON for Excel workbook: {error.msg} (line {error.lineno}, col {error.colno})."
+            ) from error
+        if isinstance(parsed, dict) and isinstance(parsed.get("sheets"), list) and parsed["sheets"]:
+            return parsed["sheets"]
+        if isinstance(parsed, dict) and parsed and all(isinstance(val, list) for val in parsed.values()):
+            return [{"name": key, "rows": val} for key, val in parsed.items()]
+        if isinstance(parsed, list) and parsed and isinstance(parsed[0], list):
+            return [{"name": "Sheet1", "rows": parsed}]
+        raise DocumentError("Excel JSON must be {\"sheets\": [{\"name\": \"...\", \"rows\": [[...]]}]} or a 2D array.")
+
+    blocks = formats.parse_markdown_blocks(stripped)
+    sheets = []
+    pending_title = None
+    for kind, payload in blocks:
+        if kind == "heading":
+            pending_title = payload[1]
+        elif kind == "table":
+            sheets.append({"name": pending_title or f"Sheet{len(sheets) + 1}", "rows": payload})
+            pending_title = None
+    if sheets:
+        return sheets
+
+    delimiter = "\t" if "\t" in stripped.splitlines()[0] and "," not in stripped.splitlines()[0] else ","
+    rows = [row for row in csv.reader(io.StringIO(stripped), delimiter=delimiter) if any(cell.strip() for cell in row)]
+    if not rows:
+        raise DocumentError("No rows found for the Excel workbook.")
+    return [{"name": "Sheet1", "rows": rows}]
+
+
+def _populate_sheet(worksheet, rows, chart_spec=None):
+    if not isinstance(rows, list):
+        raise DocumentError("Worksheet 'rows' must be a list of rows.")
+    max_cols = 0
+    for row in rows[:5000]:
+        if not isinstance(row, list):
+            row = [row]
+        values = [_coerce_excel_value(cell) for cell in row[:60]]
+        max_cols = max(max_cols, len(values))
+        worksheet.append(values)
+    if rows and max_cols:
+        _style_worksheet(worksheet, min(len(rows), 5000), max_cols)
+        if chart_spec:
+            _add_excel_chart(worksheet, chart_spec, min(len(rows), 5000), max_cols)
+
+
+def create_xlsx(text):
+    _require_openpyxl()
+    sheets_spec = _parse_excel_spec(text)
+    workbook = openpyxl.Workbook()
+    workbook.calculation.fullCalcOnLoad = True
+    used_names = set()
+    for index, sheet_spec in enumerate(sheets_spec[:24]):
+        if not isinstance(sheet_spec, dict):
+            raise DocumentError("Each Excel sheet specification must be an object.")
+        title = _safe_sheet_name(sheet_spec.get("name") or f"Sheet{index + 1}", used_names)
+        worksheet = workbook.active if index == 0 else workbook.create_sheet(title=title)
+        worksheet.title = title
+        _populate_sheet(worksheet, sheet_spec.get("rows") or [], sheet_spec.get("chart"))
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
+
+
+def edit_xlsx(content, action, location, find, text, max_bytes=formats.MAX_BYTES):
+    if action == "rewrite":
+        return create_xlsx(text)
+    workbook = open_xlsx(content, max_bytes=max_bytes, data_only=False, read_only=False)
+    try:
+        workbook.calculation.fullCalcOnLoad = True
+        sheet_names = list(workbook.sheetnames)
+        if not sheet_names:
+            raise DocumentError("This Excel workbook has no sheets.")
+        target_index = max(1, min(len(sheet_names), location or 1)) - 1
+        worksheet = workbook[sheet_names[target_index]]
+
+        if action == "set_cells":
+            try:
+                payload = json.loads(text)
+            except json.JSONDecodeError as error:
+                raise DocumentError("set_cells requires JSON mapping cell coordinates to values.") from error
+            if isinstance(payload, dict) and "cells" in payload and isinstance(payload["cells"], dict):
+                if payload.get("sheet") in workbook.sheetnames:
+                    worksheet = workbook[payload["sheet"]]
+                cells_map = payload["cells"]
+            elif isinstance(payload, dict):
+                cells_map = payload
+            else:
+                raise DocumentError("set_cells requires a JSON object like {\"B2\": 150, \"C2\": \"=B2*1.1\"}.")
+            if not cells_map:
+                raise DocumentError("Provide at least one cell coordinate to update.")
+            for coord, value in cells_map.items():
+                if not re.fullmatch(r"[A-Za-z]{1,3}[1-9][0-9]{0,5}", str(coord)):
+                    raise DocumentError(f"Invalid Excel cell coordinate: {coord!r}.")
+                worksheet[str(coord).upper()] = _coerce_excel_value(value)
+        elif action == "add_sheet":
+            specs = _parse_excel_spec(text)
+            used_names = set(workbook.sheetnames)
+            for spec in specs[:10]:
+                title = _safe_sheet_name(spec.get("name") or f"Sheet{len(workbook.sheetnames) + 1}", used_names)
+                new_sheet = workbook.create_sheet(title=title)
+                _populate_sheet(new_sheet, spec.get("rows") or [], spec.get("chart"))
+        elif action in {"append", "append_rows"}:
+            specs = _parse_excel_spec(text)
+            rows = specs[0].get("rows") or []
+            for row in rows[:2000]:
+                worksheet.append([_coerce_excel_value(cell) for cell in (row if isinstance(row, list) else [row])[:60]])
+        elif action == "delete_sheet":
+            if len(workbook.sheetnames) <= 1:
+                raise DocumentError("Cannot delete the only sheet in a workbook.")
+            del workbook[worksheet.title]
+        elif action == "delete":
+            spec = find.strip() or text.strip()
+            if re.fullmatch(r"\d+", spec):
+                row_num = int(spec)
+                if not 1 <= row_num <= max(1, worksheet.max_row):
+                    raise DocumentError("Choose a row number within the sheet.")
+                worksheet.delete_rows(row_num, 1)
+            elif re.fullmatch(r"\d+:\d+", spec):
+                start_row, end_row = (int(part) for part in spec.split(":", 1))
+                if start_row < 1 or end_row < start_row or end_row > max(1, worksheet.max_row):
+                    raise DocumentError("Choose a valid start:end row range.")
+                worksheet.delete_rows(start_row, end_row - start_row + 1)
+            else:
+                raise DocumentError("For Excel delete, pass row number (e.g. find='5') or range (e.g. find='5:8'), or use delete_sheet.")
+        elif action in {"replace", "replace_all"}:
+            if not find:
+                raise DocumentError("Enter the exact text to replace.")
+            target_sheets = [workbook[sheet_names[target_index]]] if location else [workbook[n] for n in sheet_names]
+            matches = []
+            for sheet in target_sheets:
+                for row in sheet.iter_rows():
+                    for cell in row:
+                        if isinstance(cell.value, str) and find in cell.value:
+                            matches.append(cell)
+            if not matches:
+                raise DocumentError("Text was not found in the Excel workbook.")
+            if action == "replace" and len(matches) > 1:
+                raise DocumentError("More than one cell matches. Specify sheet location or use replace_all.")
+            for cell in matches:
+                cell.value = _coerce_excel_value(cell.value.replace(find, text))
+        else:
+            raise DocumentError("Excel edit actions: set_cells, append, add_sheet, delete, delete_sheet, replace, replace_all, rewrite.")
+
+        output = io.BytesIO()
+        workbook.save(output)
+        return output.getvalue()
+    finally:
+        workbook.close()
+
+
+# ---------------------------------------------------------------------------
+# PowerPoint (.pptx)
+# ---------------------------------------------------------------------------
+
+def _require_pptx():
+    if not HAS_PPTX:
+        raise DocumentError("python-pptx is not installed. Install python-pptx for PowerPoint (.pptx) support.")
+
+
+def open_pptx(content, max_bytes=formats.MAX_BYTES):
+    _require_pptx()
+    _check_zip_package(content, "PowerPoint .pptx", max_bytes)
+    try:
+        return Presentation(io.BytesIO(content))
+    except Exception as error:
+        raise DocumentError("This file could not be opened as a PowerPoint .pptx presentation.") from error
+
+
+def _slide_extract(slide, index):
+    title = ""
+    if slide.shapes.title and slide.shapes.title.text.strip():
+        title = slide.shapes.title.text.strip()
+    lines = []
+    tables = []
+    for shape in slide.shapes:
+        if shape.has_text_frame:
+            text = "\n".join(p.text.strip() for p in shape.text_frame.paragraphs if p.text.strip())
+            if text:
+                if not title:
+                    title = text.splitlines()[0][:120]
+                if text != title:
+                    lines.append(text)
+        elif shape.has_table:
+            rows = [[cell.text.strip() for cell in row.cells] for row in shape.table.rows]
+            tables.append(rows)
+            lines.extend(" | ".join(row) for row in rows)
+    notes = ""
+    if slide.has_notes_slide and slide.notes_slide.notes_text_frame:
+        notes = slide.notes_slide.notes_text_frame.text.strip()
+    parts = [f"Slide {index}: {title or f'Slide {index}'}"]
+    if lines:
+        parts.extend(lines)
+    if notes:
+        parts.append(f"[Speaker Notes] {notes}")
+    return {
+        "title": title or f"Slide {index}",
+        "lines": lines,
+        "tables": tables,
+        "notes": notes,
+        "text": "\n".join(parts),
+    }
+
+
+def _slides_html(slide_entries):
+    blocks = []
+    for index, entry in slide_entries:
+        parts = [f'<section class="docs-slide-card"><h2>Slide {index}: {escape(entry["title"])}</h2>']
+        for line in entry["lines"]:
+            parts.append(f"<p>{escape(line)}</p>")
+        for rows in entry["tables"]:
+            if rows:
+                head = "<thead><tr>" + "".join(f"<th>{escape(cell)}</th>" for cell in rows[0]) + "</tr></thead>"
+                body = "<tbody>" + "".join(
+                    "<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in row) + "</tr>"
+                    for row in rows[1:]
+                ) + "</tbody>"
+                parts.append(f"<table>{head}{body}</table>")
+        if entry["notes"]:
+            parts.append(f'<blockquote><strong>Notes:</strong> {escape(entry["notes"])}</blockquote>')
+        parts.append("</section>")
+        blocks.append("".join(parts))
+    return "".join(blocks)
+
+
+def read_pptx(content, start=1, limit=6, query="", offset=0, rich=False, max_bytes=formats.MAX_BYTES):
+    prs = open_pptx(content, max_bytes=max_bytes)
+    slides = list(prs.slides)
+    total = len(slides)
+    if not total:
+        raise DocumentError("This PowerPoint presentation has no slides.")
+    extracted = [_slide_extract(slide, idx) for idx, slide in enumerate(slides, 1)]
+    result = formats.read_units(
+        total,
+        lambda index: extracted[index]["text"],
+        start,
+        limit,
+        query,
+        offset,
+        rich,
+        whole_document_search=True,
+    )
+    result["location_name"] = "slide"
+    if not query and start == 1:
+        result["outline"] = [
+            {"location": idx, "pdf_page": idx, "title": entry["title"][:120]}
+            for idx, entry in enumerate(extracted[:40], 1)
+        ]
+    if rich and not query:
+        chosen = [(unit["location"], extracted[unit["location"] - 1]) for unit in result["units"]]
+        result["html"] = _slides_html(chosen)
+    return result
+
+
+def _parse_pptx_slides(text):
+    stripped = str(text or "").strip()
+    if not stripped:
+        raise DocumentError("Provide slide content in Markdown (separated by ---) or JSON.")
+
+    if stripped.startswith(("{", "[")):
+        try:
+            parsed = json.loads(stripped)
+        except json.JSONDecodeError as error:
+            raise DocumentError(
+                f"Invalid JSON for PowerPoint deck: {error.msg} (line {error.lineno}, col {error.colno})."
+            ) from error
+        if isinstance(parsed, dict) and isinstance(parsed.get("slides"), list) and parsed["slides"]:
+            return parsed["slides"]
+        if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
+            return parsed
+        raise DocumentError("PowerPoint JSON must be {\"slides\": [{...}]} or a list of slide objects.")
+
+    raw_chunks = re.split(r"(?m)^\s*---+\s*$", stripped)
+    slides = []
+    for chunk_index, chunk in enumerate(raw_chunks):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        slide = {"title": "", "subtitle": "", "bullets": [], "paragraphs": [], "table": None, "image_id": "", "notes": ""}
+        for kind, payload in formats.parse_markdown_blocks(chunk):
+            if kind == "heading":
+                level, heading_text = payload
+                if not slide["title"]:
+                    slide["title"] = heading_text
+                    if chunk_index == 0 and level == 1:
+                        slide["layout"] = "title"
+                else:
+                    slide["bullets"].append(heading_text)
+            elif kind == "bullets" or kind == "numbered":
+                slide["bullets"].extend(payload)
+            elif kind == "table" and slide["table"] is None:
+                slide["table"] = payload
+            elif kind == "image" and not slide["image_id"]:
+                slide["image_id"] = payload[1]
+            elif kind == "quote":
+                note_text = re.sub(r"^notes?\s*:\s*", "", payload, flags=re.IGNORECASE)
+                slide["notes"] = (slide["notes"] + "\n" + note_text).strip()
+            elif kind == "paragraph":
+                sub_match = re.match(r"^subtitle\s*:\s*(.+)$", payload, flags=re.IGNORECASE)
+                if sub_match and not slide["subtitle"]:
+                    slide["subtitle"] = sub_match[1].strip()
+                elif slide.get("layout") == "title" and not slide["subtitle"] and not slide["bullets"]:
+                    slide["subtitle"] = payload
+                else:
+                    slide["paragraphs"].append(payload)
+        if not slide["title"] and slide["paragraphs"]:
+            slide["title"] = slide["paragraphs"].pop(0)[:100]
+        if slide["title"] or slide["bullets"] or slide["paragraphs"] or slide["table"] or slide["image_id"]:
+            slides.append(slide)
+    if not slides:
+        raise DocumentError("No slides could be parsed from the input.")
+    return slides
+
+
+def _add_styled_slide(prs, slide_spec, slide_number, image_resolver=None):
+    blank_layout = prs.slide_layouts[6] if len(prs.slide_layouts) > 6 else prs.slide_layouts[-1]
+    slide = prs.slides.add_slide(blank_layout)
+    is_cover = slide_spec.get("layout") == "title" or (
+        slide_number == 1 and not slide_spec.get("bullets") and not slide_spec.get("table") and not slide_spec.get("image_id")
+    )
+
+    bg_fill = slide.background.fill
+    bg_fill.solid()
+
+    if is_cover:
+        bg_fill.fore_color.rgb = PptxRGB(0x0F, 0x17, 0x2A)
+        accent = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.85), Inches(2.2), Inches(1.1), Inches(0.08))
+        accent.fill.solid()
+        accent.fill.fore_color.rgb = PptxRGB(0x3B, 0x82, 0xF6)
+        accent.line.fill.background()
+
+        title_box = slide.shapes.add_textbox(Inches(0.85), Inches(2.45), Inches(11.6), Inches(1.9))
+        title_frame = title_box.text_frame
+        title_frame.word_wrap = True
+        title_para = title_frame.paragraphs[0]
+        title_para.text = str(slide_spec.get("title") or "Presentation")
+        title_para.font.name = "Calibri"
+        title_para.font.size = PptxPt(40)
+        title_para.font.bold = True
+        title_para.font.color.rgb = PptxRGB(0xFF, 0xFF, 0xFF)
+
+        subtitle = str(slide_spec.get("subtitle") or "\n".join(slide_spec.get("paragraphs") or [])).strip()
+        if subtitle:
+            sub_box = slide.shapes.add_textbox(Inches(0.85), Inches(4.45), Inches(11.2), Inches(1.4))
+            sub_frame = sub_box.text_frame
+            sub_frame.word_wrap = True
+            sub_para = sub_frame.paragraphs[0]
+            sub_para.text = subtitle
+            sub_para.font.name = "Calibri"
+            sub_para.font.size = PptxPt(20)
+            sub_para.font.color.rgb = PptxRGB(0xCB, 0xD5, 0xE1)
+    else:
+        bg_fill.fore_color.rgb = PptxRGB(0xFF, 0xFF, 0xFF)
+        top_bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(0.1))
+        top_bar.fill.solid()
+        top_bar.fill.fore_color.rgb = PptxRGB(0x25, 0x63, 0xEB)
+        top_bar.line.fill.background()
+
+        title_box = slide.shapes.add_textbox(Inches(0.75), Inches(0.4), Inches(11.8), Inches(0.85))
+        title_frame = title_box.text_frame
+        title_frame.word_wrap = True
+        title_para = title_frame.paragraphs[0]
+        title_para.text = str(slide_spec.get("title") or f"Slide {slide_number}")
+        title_para.font.name = "Calibri"
+        title_para.font.size = PptxPt(28)
+        title_para.font.bold = True
+        title_para.font.color.rgb = PptxRGB(0x0F, 0x17, 0x2A)
+
+        divider = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.75), Inches(1.28), Inches(11.83), Inches(0.02))
+        divider.fill.solid()
+        divider.fill.fore_color.rgb = PptxRGB(0xE2, 0xE8, 0xF0)
+        divider.line.fill.background()
+
+        image_bytes = None
+        image_id = str(slide_spec.get("image_id") or "").strip()
+        if image_id and image_resolver:
+            image_bytes = image_resolver(image_id)
+
+        bullets = [str(item) for item in (slide_spec.get("bullets") or []) if str(item).strip()]
+        paragraphs = [str(item) for item in (slide_spec.get("paragraphs") or []) if str(item).strip()]
+        table_rows = slide_spec.get("table")
+        has_text = bool(bullets or paragraphs)
+
+        if has_text:
+            text_width = Inches(5.7) if image_bytes else Inches(11.8)
+            text_height = Inches(2.4) if table_rows else Inches(5.3)
+            body_box = slide.shapes.add_textbox(Inches(0.75), Inches(1.55), text_width, text_height)
+            body_frame = body_box.text_frame
+            body_frame.word_wrap = True
+            first_para = True
+            for para_text in paragraphs:
+                para = body_frame.paragraphs[0] if first_para else body_frame.add_paragraph()
+                first_para = False
+                para.space_after = PptxPt(10)
+                para.font.name = "Calibri"
+                para.font.size = PptxPt(18)
+                para.font.color.rgb = PptxRGB(0x1E, 0x29, 0x3B)
+                for kind, val in formats.parse_inline_runs(para_text):
+                    run = para.add_run()
+                    run.text = val
+                    if kind == "bold":
+                        run.font.bold = True
+                    elif kind == "italic":
+                        run.font.italic = True
+            for bullet_text in bullets:
+                para = body_frame.paragraphs[0] if first_para else body_frame.add_paragraph()
+                first_para = False
+                para.space_after = PptxPt(9)
+                para.font.name = "Calibri"
+                para.font.size = PptxPt(17 if len(bullets) <= 6 else 15)
+                para.font.color.rgb = PptxRGB(0x1E, 0x29, 0x3B)
+                lead = para.add_run()
+                lead.text = "•  "
+                lead.font.bold = True
+                lead.font.color.rgb = PptxRGB(0x25, 0x63, 0xEB)
+                for kind, val in formats.parse_inline_runs(bullet_text):
+                    run = para.add_run()
+                    run.text = val
+                    if kind == "bold":
+                        run.font.bold = True
+                    elif kind == "italic":
+                        run.font.italic = True
+
+        if table_rows and isinstance(table_rows, list) and table_rows[0]:
+            row_count = min(len(table_rows), 14)
+            col_count = min(len(table_rows[0]), 8)
+            top = Inches(4.15) if has_text else Inches(1.6)
+            tbl_width = Inches(5.7) if image_bytes else Inches(11.8)
+            tbl_height = Inches(min(4.8, 0.48 * row_count))
+            table = slide.shapes.add_table(row_count, col_count, Inches(0.75), top, tbl_width, tbl_height).table
+            for r_idx in range(row_count):
+                row_data = table_rows[r_idx]
+                for c_idx in range(col_count):
+                    cell = table.cell(r_idx, c_idx)
+                    cell.text = str(row_data[c_idx]) if c_idx < len(row_data) else ""
+                    cell.fill.solid()
+                    if r_idx == 0:
+                        cell.fill.fore_color.rgb = PptxRGB(0x1E, 0x3A, 0x5F)
+                        for p in cell.text_frame.paragraphs:
+                            p.font.bold = True
+                            p.font.size = PptxPt(13)
+                            p.font.color.rgb = PptxRGB(0xFF, 0xFF, 0xFF)
+                    else:
+                        cell.fill.fore_color.rgb = PptxRGB(0xF8, 0xFA, 0xFC) if r_idx % 2 == 0 else PptxRGB(0xFF, 0xFF, 0xFF)
+                        for p in cell.text_frame.paragraphs:
+                            p.font.size = PptxPt(12.5)
+                            p.font.color.rgb = PptxRGB(0x1E, 0x29, 0x3B)
+
+        if image_bytes:
+            left = Inches(6.75) if (has_text or table_rows) else Inches(1.65)
+            max_w = Inches(5.85) if (has_text or table_rows) else Inches(10.0)
+            max_h = Inches(5.2)
+            picture = slide.shapes.add_picture(io.BytesIO(image_bytes), left, Inches(1.55), width=max_w)
+            if picture.height > max_h:
+                scale = max_h / picture.height
+                picture.height = int(picture.height * scale)
+                picture.width = int(picture.width * scale)
+
+        footer = slide.shapes.add_textbox(Inches(11.6), Inches(7.05), Inches(1.0), Inches(0.32))
+        footer_para = footer.text_frame.paragraphs[0]
+        footer_para.alignment = PP_ALIGN.RIGHT
+        footer_para.text = str(slide_number)
+        footer_para.font.name = "Calibri"
+        footer_para.font.size = PptxPt(11)
+        footer_para.font.color.rgb = PptxRGB(0x64, 0x74, 0x8B)
+
+    notes_text = str(slide_spec.get("notes") or "").strip()
+    if notes_text:
+        slide.notes_slide.notes_text_frame.text = notes_text
+    return slide
+
+
+def create_pptx(text, image_resolver=None):
+    _require_pptx()
+    slides_spec = _parse_pptx_slides(text)
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    for idx, spec in enumerate(slides_spec[:60], 1):
+        _add_styled_slide(prs, spec, idx, image_resolver=image_resolver)
+    output = io.BytesIO()
+    prs.save(output)
+    return output.getvalue()
+
+
+def _replace_in_pptx_frame(text_frame, find, replacement, allow_multiple):
+    replaced = 0
+    for paragraph in text_frame.paragraphs:
+        if find not in paragraph.text:
+            continue
+        if not allow_multiple and (replaced > 0 or paragraph.text.count(find) > 1):
+            raise DocumentError("More than one match found. Specify slide location or use replace_all.")
+        for run in paragraph.runs:
+            if find in run.text:
+                run.text = run.text.replace(find, replacement)
+                replaced += 1
+        if find in paragraph.text:
+            new_text = paragraph.text.replace(find, replacement)
+            if paragraph.runs:
+                paragraph.runs[0].text = new_text
+                for extra in paragraph.runs[1:]:
+                    extra.text = ""
+            else:
+                paragraph.text = new_text
+            replaced += 1
+    return replaced
+
+
+def _delete_pptx_slide(prs, zero_index):
+    slide_id_list = prs.slides._sldIdLst
+    slide_entry = slide_id_list[zero_index]
+    rel_id = slide_entry.rId
+    prs.part.drop_rel(rel_id)
+    slide_id_list.remove(slide_entry)
+
+
+def edit_pptx(content, action, location, find, text, max_bytes=formats.MAX_BYTES, image_resolver=None):
+    if action == "rewrite":
+        return create_pptx(text, image_resolver=image_resolver)
+    prs = open_pptx(content, max_bytes=max_bytes)
+    slides = list(prs.slides)
+    if not slides:
+        raise DocumentError("This PowerPoint presentation has no slides.")
+
+    if action == "append":
+        new_specs = _parse_pptx_slides(text)
+        start_num = len(slides) + 1
+        for offset_idx, spec in enumerate(new_specs[:30]):
+            _add_styled_slide(prs, spec, start_num + offset_idx, image_resolver=image_resolver)
+    elif action == "insert_after":
+        if not 1 <= location <= len(slides):
+            raise DocumentError("Choose a slide number to insert after.")
+        new_specs = _parse_pptx_slides(text)
+        before_count = len(prs.slides)
+        for offset_idx, spec in enumerate(new_specs[:30]):
+            _add_styled_slide(prs, spec, location + 1 + offset_idx, image_resolver=image_resolver)
+        sld_list = prs.slides._sldIdLst
+        inserted_nodes = list(sld_list)[before_count:]
+        for node in inserted_nodes:
+            sld_list.remove(node)
+        insert_pos = location
+        for node in inserted_nodes:
+            sld_list.insert(insert_pos, node)
+            insert_pos += 1
+    elif action == "delete":
+        if len(slides) <= 1:
+            raise DocumentError("Cannot delete the only slide of a presentation.")
+        if not 1 <= location <= len(slides):
+            raise DocumentError("Choose a slide number to delete.")
+        _delete_pptx_slide(prs, location - 1)
+    elif action == "note":
+        if not 1 <= (location or 1) <= len(slides):
+            raise DocumentError("Choose a slide number for speaker notes.")
+        slides[(location or 1) - 1].notes_slide.notes_text_frame.text = text
+    elif action in {"replace", "replace_all"}:
+        if not find:
+            raise DocumentError("Enter the exact text to replace.")
+        target_slides = [slides[location - 1]] if 1 <= location <= len(slides) else slides
+        allow_multiple = action == "replace_all"
+        frames = []
+        for slide in target_slides:
+            for shape in slide.shapes:
+                if shape.has_text_frame:
+                    frames.append(shape.text_frame)
+                elif shape.has_table:
+                    for row in shape.table.rows:
+                        for cell in row.cells:
+                            frames.append(cell.text_frame)
+            if slide.has_notes_slide and slide.notes_slide.notes_text_frame:
+                frames.append(slide.notes_slide.notes_text_frame)
+        match_count = sum(paragraph.text.count(find) for frame in frames for paragraph in frame.paragraphs)
+        if not match_count:
+            raise DocumentError("Text was not found in the presentation.")
+        if not allow_multiple and match_count > 1:
+            raise DocumentError("More than one match found. Specify slide location or use replace_all.")
+        for frame in frames:
+            _replace_in_pptx_frame(frame, find, text, allow_multiple=True)
+    else:
+        raise DocumentError("PowerPoint edit actions: replace, replace_all, append, insert_after, delete, note, rewrite.")
+
+    output = io.BytesIO()
+    prs.save(output)
+    return output.getvalue()

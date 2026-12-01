@@ -1,0 +1,40 @@
+{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-11-29 19:35 +08:00 harness:Antigravity #}
+{% macro before_timestamp(ctx) %}
+{% if ctx.config.get("enable_admin_settings", true) %}
+<template x-for="file in $store.documents.outputs(turn)" :key="file.link">
+    <div class="docs-output-row">
+        <template x-if="file.extension === 'png'">
+            <figure class="docs-chat-chart" data-doc-ext="png">
+                <a class="docs-chat-chart-link" :href="file.link" :aria-label="'Open ' + file.name"
+                   @click.prevent="$store.documents.open(file.id, file.published_revision)">
+                    <img :src="$store.documents.imageUrl(file)" :alt="file.name" loading="lazy">
+                </a>
+                <figcaption class="docs-chat-chart-bar">
+                    <span class="docs-chip-badge" x-text="file.label"></span>
+                    <span class="docs-chat-chart-meta">
+                        <strong x-text="file.name"></strong>
+                        <small x-text="$store.documents.metaLabel(file)"></small>
+                    </span>
+                    <button type="button" class="docs-output-download" :aria-label="'Download ' + file.name"
+                            @click="$store.documents.downloadOutput(file)">Download</button>
+                </figcaption>
+            </figure>
+        </template>
+        <template x-if="file.extension !== 'png'">
+            <div class="docs-chat-output" :data-doc-ext="file.extension">
+                <a class="docs-output-open" :href="file.link" :aria-label="'Open ' + file.name"
+                   @click.prevent="$store.documents.open(file.id, file.published_revision)">
+                    <span class="docs-output-type" aria-hidden="true" x-text="file.label"></span>
+                    <span class="docs-output-info">
+                        <strong x-text="file.name"></strong>
+                        <small x-text="$store.documents.metaLabel(file)"></small>
+                    </span>
+                </a>
+                <button type="button" class="docs-output-download" :aria-label="'Download ' + file.name"
+                        @click="$store.documents.downloadOutput(file)">Download</button>
+            </div>
+        </template>
+    </div>
+</template>
+{% endif %}
+{% endmacro %}

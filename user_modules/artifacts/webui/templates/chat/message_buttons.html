@@ -1,0 +1,23 @@
+{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 13:45 +08:00 harness:Antigravity #}
+{% macro before_timestamp(ctx) %}
+{% if ctx.config.get("enable_admin_settings", true) %}
+<template x-for="item in $store.artifacts.outputs(turn)" :key="item.link">
+    <div class="art-output-row">
+        <div class="art-chat-card" :data-art-kind="item.kind">
+            <a class="art-chat-open" :href="item.link" :aria-label="'Open artifact ' + item.title"
+               @click.prevent="$store.artifacts.open(item.id, item.published_revision)">
+                <span class="art-kind-badge" aria-hidden="true" x-text="item.label"></span>
+                <span class="art-chat-info">
+                    <strong x-text="item.title"></strong>
+                    <small x-text="$store.artifacts.metaLabel(item)"></small>
+                </span>
+            </a>
+            <button type="button" class="art-chat-action" :aria-label="'Copy ' + item.title"
+                    @click="$store.artifacts.copyOutput(item)">Copy</button>
+            <button type="button" class="art-chat-action" :aria-label="'Download ' + item.title"
+                    @click="$store.artifacts.downloadOutput(item)">Download</button>
+        </div>
+    </div>
+</template>
+{% endif %}
+{% endmacro %}

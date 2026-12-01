@@ -1,0 +1,9 @@
+{# -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-26 09:06 +08:00 harness:Codex #}
+{% macro sidebar_bottom(ctx) %}
+{% if ctx.config.get("enable_admin_settings", true) %}
+<button type="button" class="sidebar-tab footer-btn" title="Documents" aria-label="Open Documents"
+        @click="$store.documents.open()">
+    {% include "svg/paperclip.svg" %}
+</button>
+{% endif %}
+{% endmacro %}
