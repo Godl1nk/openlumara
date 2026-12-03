@@ -28,7 +28,7 @@ GPU_FIELDS = (
 MEMORY_FIELDS = (
     "ram_used_mib", "ram_total_mib", "ram_available_mib", "ram_cached_mib",
     "ram_buffers_mib", "ram_free_mib", "ram_shared_mib", "ram_temp_c",
-    "swap_used_mib", "swap_total_mib", "cpu",
+    "ram_ecc_ce", "ram_ecc_ue", "swap_used_mib", "swap_total_mib", "cpu",
 )
 GPU_HWMON_DRIVERS = {"amdgpu", "radeon", "nouveau", "nvidia", "i915", "xe"}
 RAM_HWMON_DRIVERS = {"jc42", "spd5118", "ee1004", "imc_temp"}
@@ -190,6 +190,27 @@ def linux_ram_spec():
     return f"{size_part} {type_tag}".strip()[:60]
 
 
+def linux_ecc_counts():
+    """Read total correctable/uncorrectable ECC counts from Linux EDAC sysfs."""
+    mcs = sorted(Path("/sys/devices/system/edac/mc").glob("mc[0-9]*"))
+    if not mcs:
+        return None, None
+    ce_total = ue_total = 0
+    found = False
+    for mc_dir in mcs:
+        ce = sysfs_number(mc_dir / "ce_count")
+        ue = sysfs_number(mc_dir / "ue_count")
+        if ce is not None or ue is not None:
+            found = True
+            ce_total += int(ce or 0)
+            ue_total += int(ue or 0)
+    return (ce_total, ue_total) if found else (None, None)
+
+
+def _valid_ram_temp(value):
+    return value is not None and 5.0 <= value <= 120.0
+
+
 def ram_temperatures():
     sensors = []
     seen = set()
@@ -204,7 +225,7 @@ def ram_temperatures():
         if driver in RAM_HWMON_DRIVERS:
             for input_path in sorted(device.glob("temp*_input")):
                 temperature = sysfs_number(input_path, 1000)
-                if temperature is None:
+                if not _valid_ram_temp(temperature):
                     continue
                 label_path = input_path.with_name(input_path.name.replace("_input", "_label"))
                 try:
@@ -227,7 +248,7 @@ def ram_temperatures():
             low = label.lower()
             if any(keyword in low for keyword in RAM_TEMP_KEYWORDS) and "vram" not in low:
                 temperature = sysfs_number(label_path.with_name(label_path.name.replace("_label", "_input")), 1000)
-                if temperature is not None:
+                if _valid_ram_temp(temperature):
                     key = (label, round(temperature, 1))
                     if key not in seen:
                         seen.add(key)
@@ -243,7 +264,7 @@ def ram_temperatures():
                     if not (is_ram_chip or any(k in label.lower() for k in RAM_TEMP_KEYWORDS)):
                         continue
                     temp = number(entry.current)
-                    if temp is not None:
+                    if _valid_ram_temp(temp):
                         sensors.append({"name": (label or f"DIMM {idx}")[:40], "temperature": round(temp, 1)})
         except Exception:
             pass
@@ -269,6 +290,7 @@ class HostSampler:
                     name, _, value = line.partition(":")
                     if name in wanted:
                         memory[name] = int(value.split()[0]) / 1024
+            ecc_ce, ecc_ue = linux_ecc_counts()
             data = {
                 "ram_used_mib": memory["MemTotal"] - memory["MemAvailable"],
                 "ram_total_mib": memory["MemTotal"],
@@ -277,6 +299,8 @@ class HostSampler:
                 "ram_buffers_mib": memory.get("Buffers"),
                 "ram_cached_mib": memory.get("Cached", 0.0) + memory.get("SReclaimable", 0.0),
                 "ram_shared_mib": memory.get("Shmem"),
+                "ram_ecc_ce": ecc_ce,
+                "ram_ecc_ue": ecc_ue,
                 "swap_used_mib": memory["SwapTotal"] - memory["SwapFree"],
                 "swap_total_mib": memory["SwapTotal"],
                 "ram_spec": linux_ram_spec(),

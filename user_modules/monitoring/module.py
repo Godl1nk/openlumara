@@ -359,6 +359,8 @@ class Monitoring(core.module.Module):
         ram_used, ram_total = hardware.get("ram_used_mib"), hardware.get("ram_total_mib")
         if ram_used is not None and ram_total and ram_used / ram_total >= 0.95:
             alerts.append("System RAM ≥ 95%")
+        if (hardware.get("ram_ecc_ue") or 0) > 0:
+            alerts.append(f"RAM ECC uncorrectable ({int(hardware['ram_ecc_ue'])})")
         if last.get("ttft_ms", 0) >= 5000:
             alerts.append("Last request TTFT ≥ 5 s")
         summary = {"last": last, "gpu_temp": temp, "thermal": thermal, "alerts": alerts}

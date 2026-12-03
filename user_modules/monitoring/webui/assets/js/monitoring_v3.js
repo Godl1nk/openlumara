@@ -504,6 +504,12 @@
             ].filter(Boolean);
             detailRows.push(metricRow("Free / Shared", freeParts.join(" · ")));
         }
+        if (valid(hardware.ram_ecc_ce) || valid(hardware.ram_ecc_ue)) {
+            const ce = hardware.ram_ecc_ce || 0;
+            const ue = hardware.ram_ecc_ue || 0;
+            const eccSev = ue > 0 ? "hot" : ce > 0 ? "warm" : "";
+            detailRows.push(metricRow("ECC errors", `${integer.format(ce)} CE · ${integer.format(ue)} UE`, eccSev));
+        }
         get("ram-details")?.replaceChildren(...detailRows);
         plotSvg("ram", history.map(point => point.ram_pct), { maxVal: 100 });
 
