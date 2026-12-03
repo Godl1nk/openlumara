@@ -114,12 +114,16 @@ class _ExcelFormulaEvaluator:
             self.memo[key] = raw
             return raw
         if key in self.visiting:
-            return None
+            return "#REF!"
         self.visiting.add(key)
         try:
             computed = self.evaluate(raw[1:])
+        except ZeroDivisionError:
+            computed = "#DIV/0!"
+        except KeyError:
+            computed = "#NAME?"
         except Exception:
-            computed = None
+            computed = "#VALUE!"
         finally:
             self.visiting.discard(key)
         self.memo[key] = computed
