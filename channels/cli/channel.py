@@ -21,6 +21,7 @@ import prompt_toolkit.history
 import prompt_toolkit.formatted_text
 import prompt_toolkit.styles
 import prompt_toolkit.auto_suggest
+import prompt_toolkit.shortcuts
 
 # rich for pretty output and progress indicators
 import rich
@@ -616,6 +617,7 @@ class Cli(core.channel.Channel):
         if not sys.stdout.isatty():
             return
 
+        self.chat = None
         accent_color = self.config.get("accent_color") or "white"
 
         self.console = rich.console.Console()
@@ -647,7 +649,8 @@ class Cli(core.channel.Channel):
         # install rich's traceback handler
         rich.traceback.install(show_locals=True)
 
-        self._token_usage = await self.context.get_total_tokens()
+        chat = await self.chats.get_focused()
+        self._token_usage = await chat.context.get_total_tokens()
 
     async def on_system_prompt(self):
         return "This channel does not support markdown."
@@ -747,6 +750,225 @@ class Cli(core.channel.Channel):
             if paused:
                 live.start()
 
+    def _wizard_step_name(self, step, idx):
+        return step.get("title") or f"Step {idx + 1}"
+
+    def _wizard_text(self, question, field):
+        parts = [question, field.get("label") or field.get("name") or ""]
+        hint = field.get("description") or field.get("placeholder") or ""
+        if field.get("type") in ("number", "slider"):
+            bounds = ", ".join(f"{k}: {field[k]}" for k in ("min", "max", "step") if field.get(k) is not None)
+            if bounds:
+                hint = f"{hint} ({bounds})".strip()
+        if hint:
+            parts.append(hint)
+        return "\n\n".join(p for p in parts if p)
+
+    def _wizard_missing(self, field, value):
+        if not field.get("required"):
+            return False
+
+        ftype = field.get("type") or "text"
+        if ftype == "checkbox":
+            return not value
+        if ftype == "multiselect":
+            return not (isinstance(value, list) and len(value) > 0)
+
+        return value is None or value == ""
+
+    def _wizard_custom_input(self, title, text):
+        return prompt_toolkit.shortcuts.input_dialog(title=title, text=text, default="").run()
+
+    def _wizard_choice(self, title, text, opts, current, multi=False):
+        custom = object()
+        selected = current if isinstance(current, list) else ([] if not current else [current])
+        values = [(o, o) for o in list(opts) + [v for v in selected if v not in opts]]
+        values.append((custom, "Or type an answer.."))
+
+        if multi:
+            picked = prompt_toolkit.shortcuts.checkboxlist_dialog(
+                title=title, text=text, values=values,
+                default_values=selected).run()
+            if picked is None or custom not in picked:
+                return picked
+
+            own = self._wizard_custom_input(title, text)
+            if own is None:
+                return None
+            return list(dict.fromkeys([v for v in picked if v is not custom] + ([own] if own else [])))
+
+        keys = [v for v, _ in values]
+        sel = prompt_toolkit.shortcuts.radiolist_dialog(
+            title=title, text=text, values=values,
+            default=current if current in keys else None).run()
+        if sel is custom:
+            return self._wizard_custom_input(title, text)
+
+        return sel
+
+    def _wizard_field(self, step_name, question, field, current):
+        ftype = (field.get("type") or "text").lower()
+        opts = [str(o) for o in (field.get("options") or [])]
+        text = self._wizard_text(question, field)
+
+        if ftype in ("select", "radio") and opts:
+            return self._wizard_choice(step_name, text, opts, current)
+
+        if ftype == "multiselect" and opts:
+            return self._wizard_choice(step_name, text, opts, current, multi=True)
+
+        if ftype == "checkbox":
+            return prompt_toolkit.shortcuts.yes_no_dialog(title=step_name, text=text).run()
+
+        # shortcut: all remaining types (incl. textarea, date, time) are single-line prompts, upgrade to a TextArea dialog if multiline answers become needed
+        return prompt_toolkit.shortcuts.input_dialog(
+            title=step_name, text=text,
+            default="" if current is None else str(current)).run()
+
+    def _wizard_walk_step(self, idx, steps, answer):
+        step = steps[idx]
+        step_name = self._wizard_step_name(step, idx)
+        if len(steps) > 1:
+            step_name = f"{idx + 1}/{len(steps)} - {step_name}"
+
+        question = step.get("question") or ""
+
+        opts = [str(o) for o in (step.get("options") or [])]
+        if opts:
+            choice = self._wizard_choice(step_name, question, opts, answer["choice"])
+            if choice is None:
+                return False
+            answer["choice"] = choice
+
+        for field in step.get("fields") or []:
+            if not isinstance(field, dict) or not field.get("name"):
+                continue
+
+            while True:
+                value = self._wizard_field(step_name, question, field, answer["values"].get(field["name"]))
+                if value is None:
+                    return False
+                if not self._wizard_missing(field, value):
+                    answer["values"][field["name"]] = value
+                    break
+
+        return True
+
+    def _wizard_summary(self, step, answer):
+        parts = []
+        opts = step.get("options") or []
+        if answer.get("choice") is not None and opts:
+            parts.append(str(answer["choice"]))
+
+        for field in step.get("fields") or []:
+            name = field.get("name") if isinstance(field, dict) else None
+            if not name or name not in answer["values"]:
+                continue
+
+            value = answer["values"][name]
+            label = field.get("label") or name
+            if field.get("type") == "checkbox":
+                if value:
+                    parts.append(label)
+            elif isinstance(value, list):
+                if value:
+                    parts.append(f"{label}: {', '.join(str(v) for v in value)}")
+            elif value is not None and value != "":
+                parts.append(f"{label}: {value}")
+
+        return " - ".join(parts) if parts else "(no answer)"
+
+    def _wizard_review(self, title, steps, answers):
+        values = [(i, f"{self._wizard_step_name(step, i)}: {self._wizard_summary(step, answer)}") for i, (step, answer) in enumerate(zip(steps, answers))]
+        values.append((len(steps), "Finish"))
+
+        return prompt_toolkit.shortcuts.radiolist_dialog(
+            title=title, text="Pick a step to go back and edit, or finish.", values=values).run()
+
+    def _wizard_coerce(self, field, value):
+        ftype = (field.get("type") or "text").lower()
+
+        if ftype in ("number", "slider"):
+            if value is None or value == "":
+                return field.get("min", 0) if ftype == "slider" else None
+            try:
+                n = float(value)
+            except (TypeError, ValueError):
+                return value
+            if ftype == "slider":
+                if field.get("min") is not None:
+                    n = max(float(field["min"]), n)
+                if field.get("max") is not None:
+                    n = min(float(field["max"]), n)
+            return int(n) if n.is_integer() else n
+
+        if ftype == "multiselect":
+            return value if isinstance(value, list) else ([value] if value else [])
+        if ftype == "checkbox":
+            return bool(value)
+
+        return "" if value is None else value
+
+    def _wizard_result(self, steps, answers):
+        def step_result(step, answer):
+            entry = {}
+            opts = step.get("options") or []
+            if answer.get("choice") is not None and opts:
+                entry["choice"] = answer["choice"]
+            for field in step.get("fields") or []:
+                if isinstance(field, dict) and field.get("name"):
+                    entry[field["name"]] = self._wizard_coerce(field, answer["values"].get(field["name"]))
+            return entry
+
+        if len(steps) == 1:
+            return step_result(steps[0], answers[0])
+
+        return {self._wizard_step_name(step, i): step_result(step, answer) for i, (step, answer) in enumerate(zip(steps, answers))}
+
+    def _run_wizard(self, title, steps):
+        steps = [s for s in (steps or []) if isinstance(s, dict)]
+        answers = [{"choice": None, "values": {}} for _ in steps]
+
+        try:
+            for i in range(len(steps)):
+                if not self._wizard_walk_step(i, steps, answers[i]):
+                    return {"cancelled": True}
+
+            if len(steps) > 1:
+                while True:
+                    pick = self._wizard_review(title, steps, answers)
+                    if pick == len(steps):
+                        break
+                    if pick is None:
+                        return {"cancelled": True}
+                    if not self._wizard_walk_step(pick, steps, answers[pick]):
+                        return {"cancelled": True}
+        except KeyboardInterrupt:
+            return {"cancelled": True}
+
+        return self._wizard_result(steps, answers)
+
+    async def on_wizard(self, title: str, steps: list):
+        """
+        this hook is defined in the `ui` module.
+        it gets triggered by the `ui_wizard` tool that the AI can call if that module is enabled
+        """
+        loop = asyncio.get_running_loop()
+
+        live = getattr(self, "_ask_live", None)
+        paused = live is not None and live.is_started
+        if paused:
+            live.stop()
+
+        try:
+            with prompt_toolkit.patch_stdout.patch_stdout(raw=True):
+                answer = await loop.run_in_executor(None, self._run_wizard, title, steps)
+        finally:
+            if paused:
+                live.start()
+
+        return answer
+
     async def _get_input(self):
         loop = asyncio.get_event_loop()
         return await loop.run_in_executor(None, input, "user> ")
@@ -770,7 +992,10 @@ class Cli(core.channel.Channel):
         if not self.config.get("show_status_bar"):
             return None
 
-        chat_title = self.context.chat.get('title') or "New chat"
+        chat_title = "New chat"
+        if self.chat:
+            chat_title = self.chat.get('title') or "New chat"
+
         model = self.manager.API.get_model() or "model not set"
         max_tokens = self.manager.API.get_max_context() if hasattr(self.manager.API, 'get_max_context') else core.config.get('api', 'max_context')
         try:
@@ -791,7 +1016,7 @@ class Cli(core.channel.Channel):
         total_bar_str = " | ".join(total_bar)
         return prompt_toolkit.formatted_text.HTML(total_bar_str)
 
-    async def on_stream(self, stream):
+    async def on_stream(self, chat, stream):
         if self.config.get("show_steps"):
             return await self._on_stream_steps(stream)
         return await self._on_stream_classic(stream)
@@ -870,7 +1095,7 @@ class Cli(core.channel.Channel):
             if live is not None:
                 live.stop()
             self._ask_live = None
-            self._token_usage = await self.context.get_total_tokens()
+            self._token_usage = await self.chat.context.get_total_tokens()
 
         # permanent reprint: the settled step tree first,
         # then the answer itself
@@ -1035,7 +1260,7 @@ class Cli(core.channel.Channel):
             if not show_reasoning:
                 reasoning_indicator.stop()
 
-            self._token_usage = await self.context.get_total_tokens()
+            self._token_usage = await self.chat.context.get_total_tokens()
 
         self.console.print()
 
@@ -1089,26 +1314,31 @@ class Cli(core.channel.Channel):
             if not user_input:
                 continue
 
+            # CLI channel just uses the chat focusing system
+            # since we only have one chat active at a time
+            chat = await self.chats.get_focused()
+            self.chat = chat
+
             _, cmd, _ = await self.commands._extract_cmd(user_input)
             if cmd in ("quit", "exit"):
                 await self.manager.shutdown()
                 break
 
-            await self.push_stream(
-                self.send_stream(user_input, commands_authorized=True)
+            await chat.push_stream(
+                chat.send_stream(user_input, commands_authorized=True)
             )
 
     async def on_shutdown(self):
         # stop the input loop so that run() exits cleanly
         self.running = False
 
-    async def on_push(self, message: dict):
+    async def on_push(self, chat, message: dict):
         accent_color = self._get_accent_color()
         self.console.print("-"*40)
         self.console.print(f"[{accent_color} bold]{message.get('content')}")
         self.console.print("-"*40)
 
-        self._token_usage = await self.context.get_total_tokens()
+        self._token_usage = await self.chat.context.get_total_tokens()
 
     def on_log(self, category: str, message: str):
         if category == "toolcall":

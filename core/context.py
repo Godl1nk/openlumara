@@ -6,22 +6,14 @@ class Context:
     # will cause context.get() to cut off messages before this cutoff point
     SUMMARIZATION_CUTOFF = {"_metadata": {"signal": "SUMMARIZATION_CUTOFF"}}
 
-    def __init__(self, channel):
-        self.channel = channel
-        self.model_name = None
-        self.using_api_token_data = False
-        self.token_encoding = None
+    def __init__(self, chat):
+        self.channel = chat.channel
+        self.chat = chat
         self.compressing = False
         self._overflow_warned = False
 
         # prompt cache invalidation debugging
         self._prompt_cache_state = {}
-
-        # cached get_size() breakdown
-        self._size_cache = {"key": None, "size": None}
-
-        # UI-agnostic chat history system - save/load context windows from save file!
-        self.chat = core.chat.Chat(self.channel)
 
     async def get(self, system_prompt=True, end_prompt=True, history=True, prevent_recursion=False, trim=True):
         """
@@ -99,7 +91,7 @@ class Context:
                 # that name is ridiculous
 
                 # strip reasoning from tool calls prior to the current agentic loop
-                loop_idx = self.channel.agentic_loop_start
+                loop_idx = self.chat.agentic_loop_start
                 messages[:loop_idx] = [
                     {k: v for k, v in m.items() if k != "reasoning_content"}
                     if "tool_calls" in m else m
@@ -250,13 +242,13 @@ class Context:
         # Count tool tokens separately (tools are passed as a separate API parameter, not as messages)
         tool_tokens = 0
         if self.channel.manager.tools:
-            tool_tokens = await self.count_tokens(self.channel.manager.tools)
+            tool_tokens = core.tokens.estimate(self.channel.manager.tools)
 
         # then combine it all
         full_context = system_msg + messages + end_msg
         
         # Calculate current token count (includes tools + context)
-        current_tokens = await self.count_tokens(full_context) + tool_tokens
+        current_tokens = core.tokens.estimate(full_context) + tool_tokens
 
         # Leave a small buffer (5%) to avoid hitting exact limit
         effective_max_tokens = int(max_tokens * 0.95)
@@ -277,7 +269,7 @@ class Context:
             while lo <= hi:
                 mid = (lo + hi) // 2
                 candidate_context = system_msg + keep + rest[mid:] + end_msg
-                tokens = tool_tokens + await self.count_tokens(candidate_context)
+                tokens = tool_tokens + core.tokens.estimate(candidate_context)
 
                 if tokens <= effective_max_tokens:
                     best_trim = mid
@@ -287,7 +279,7 @@ class Context:
 
             messages = keep + rest[best_trim:]
             full_context = system_msg + messages + end_msg
-            current_tokens = tool_tokens + await self.count_tokens(full_context)
+            current_tokens = tool_tokens + core.tokens.estimate(full_context)
 
         # If we are STILL over the limit even with empty history,
         # the system prompt + end prompt alone exceed the limit, or a single message is too large.
@@ -295,18 +287,11 @@ class Context:
             if not self._overflow_warned:
                 self._overflow_warned = True
 
-                await self.channel.push(
+                await self.chat.push(
                     f"Your system prompt of {current_tokens} tokens somehow exceeds the maximum context size of {max_tokens}! Please set a larger context size. Or disable some modules, disable system prompt insertion across modules, do whatever you can to reduce token size."
                 )
 
             return None
-
-        if core.debug:
-            # prompt cache invalidation debug check
-            await self._debug_prompt_cache_check(
-                full_context,
-                (self.chat.current, system_prompt, end_prompt, history, prevent_recursion, trim)
-            )
 
         return full_context
 
@@ -403,7 +388,7 @@ Hard rules:
             compress_prompt += f'\n\nThe user\'s active request is the message below. Before the numbered sections, output a line "ACTIVE USER REQUEST:" followed by this message quoted verbatim. Do NOT paraphrase it.\n"""\n{active_request}\n"""'
 
         try:
-            compress_context = await self.channel.context.get(end_prompt=False)
+            compress_context = await self.chat.context.get(end_prompt=False)
             if compress_context is None:
                 return False
 
@@ -415,7 +400,7 @@ Hard rules:
             )
 
             # send the stream into the current channel
-            response = await self.channel.push_stream(stream)
+            response = await self.chat.push_stream(stream)
 
             # validate the result
             if not response or not isinstance(response.get("content"), str) or not response.get("content").strip():
@@ -429,18 +414,15 @@ Hard rules:
                     return False
 
             # add special cutoff message that gets handled by the context manager
-            await self.channel.context.chat.messages.add(self.channel.context.SUMMARIZATION_CUTOFF)
+            await self.chat.messages.add(self.chat.context.SUMMARIZATION_CUTOFF)
 
             # add AI's summarization
-            await self.channel.context.chat.messages.add(response)
+            await self.chat.messages.add(response)
 
             # the cached API measurement no longer reflects reality after
             # compression (context shrank), so invalidate it until the next one lands
-            if self.chat.current is not None:
-                self.chat.data[self.chat.current]["token_usage"] = 0
-                self.chat.data[self.chat.current]["token_usage_mark"] = 0
-                self.using_api_token_data = False
-            self.invalidate_size_cache()
+            self.chat.data["token_usage"] = 0
+            self.chat.data["token_usage_mark"] = 0
 
             return response
         except Exception as e:
@@ -449,34 +431,40 @@ Hard rules:
         finally:
             self.compressing = False
 
-    def invalidate_size_cache(self):
-        """drops the cached get_size() breakdown (model/tool/config changes)"""
-        self._size_cache = {"key": None, "size": None}
+    async def get_total_tokens(self):
+        """returns the total amount of tokens taken up by the prompt + the tools array.
+        the API's reported count is the single source of truth; estimation is only
+        used when no API figure exists, or for messages added after it was measured."""
+        api_base = int(self.chat.data.get("token_usage", 0))
+        mark = int(self.chat.data.get("token_usage_mark", 0))
+
+        if api_base > 0 and mark > 0:
+            messages = await self.chat.messages.get()
+            if mark <= len(messages):
+                # estimate only what came in after the API measured, on top of the real number
+                delta = 0
+                if len(messages) > mark:
+                    # strip _metadata since it's never sent to the API and would inflate the estimate
+                    delta = core.tokens.estimate([{k: v for k, v in m.items() if k != "_metadata"} for m in messages[mark:]])
+                return api_base + delta
+
+        # no API data available (fresh chat, or an API that doesn't report usage): estimate
+        context = await self.get()
+        if not context:
+            return 0
+        num_tokens = core.tokens.estimate(context)
+
+        # add the total token count of the tools array
+        if self.channel.manager.tools:
+            num_tokens += core.tokens.estimate(self.channel.manager.tools)
+
+        return num_tokens
 
     async def get_size(self):
         """basically just a fancy display of current token use, used by the `/status` command, and can optionally be used by other parts of the framework"""
 
         # measure all parts from a single trimmed context build so the breakdown sums to what is actually sent to the API.
         max_context = self.channel.manager.API.get_max_context() if (hasattr(self.channel, 'manager') and hasattr(self.channel.manager, 'API') and hasattr(self.channel.manager.API, 'get_max_context')) else int(core.config.get("api", "max_context", default=16768))
-
-        messages = self.chat.messages
-        try:
-            cache_key = (
-                messages,
-                messages.revision,
-                self.model_name,
-                len(self.channel.manager.tools or []),
-                max_context,
-            )
-        except AttributeError:
-            cache_key = None
-
-        if (
-            cache_key is not None
-            and self._size_cache["key"] == cache_key
-            and self._size_cache["size"] is not None
-        ):
-            return self._size_cache["size"]
 
         full = await self.get()
         if not isinstance(full, list):
@@ -495,23 +483,25 @@ Hard rules:
         hist_msgs = full[len(sys_msgs): len(full) - len(end_msgs)]
 
         # now we count the tokens for each part of the context
-        sysprompt_size_tokens, sysprompt_size_words = self._count_data(sys_msgs)
-        histend_size_tokens, histend_size_words = self._count_data(end_msgs) if end_msgs else (0, 0)
-        tool_array_size_tokens, tool_array_size_words = self._count_data(self.channel.manager.tools or [])
-        message_hist_size_words = self._count_data(hist_msgs)[1]
+        sysprompt_size_tokens = core.tokens.estimate(sys_msgs)
+        sysprompt_size_words = core.tokens.estimate(sys_msgs, count_words=True)
+        histend_size_tokens = core.tokens.estimate(end_msgs) if end_msgs else 0
+        histend_size_words = core.tokens.estimate(end_msgs, count_words=True) if end_msgs else 0
+        tool_array_size_tokens = core.tokens.estimate(self.channel.manager.tools or [])
+        tool_array_size_words = core.tokens.estimate(self.channel.manager.tools or [], count_words=True)
+        message_hist_size_words = core.tokens.estimate(hist_msgs, count_words=True)
 
         # get amount of tools active
         tools_amount = len(self.channel.manager.tools or [])
 
         combined_size_words = tool_array_size_words + sysprompt_size_words + message_hist_size_words + histend_size_words
 
-        chat_data = self.chat.data[self.chat.current] if self.chat.current is not None else {}
-        api_base = int(chat_data.get("token_usage", 0))
-        mark = int(chat_data.get("token_usage_mark", 0))
+        api_base = int(self.chat.data.get("token_usage", 0))
+        mark = int(self.chat.data.get("token_usage_mark", 0))
         if api_base > 0 and mark > 0:
             token_usage = await self.get_total_tokens()
         else:
-            token_usage = self._count_data(full)[0] + tool_array_size_tokens
+            token_usage = core.tokens.estimate(full) + tool_array_size_tokens
 
         pct_full = round((token_usage / max_context) * 100)
 
@@ -539,266 +529,5 @@ Hard rules:
             "end_prompt": {"tokens": histend_size_tokens, "words": histend_size_words}
         }
 
-        if cache_key is not None:
-            self._size_cache = {"key": cache_key, "size": size}
         return size
-
-    def _count_text_tokens(self, text: str) -> int:
-        """does the actual token-counting by counting characters"""
-
-        if not text:
-            return 0
-        
-        # 1 token is roughly 4 characters for most English text
-        return len(text) // 4
-
-    async def record_api_usage(self, num_tokens):
-        """caches the API's real prompt token count as the single source of truth,
-        along with a mark of how many messages were included in that measurement"""
-        if self.chat.current is None or num_tokens <= 0:
-            return
-
-        chat_data = self.chat.data[self.chat.current]
-        chat_data["token_usage"] = num_tokens
-        try:
-            chat_data["token_usage_mark"] = len(await self.chat.messages.get())
-        except Exception:
-            chat_data["token_usage_mark"] = 0
-
-        self.using_api_token_data = True
-        self.invalidate_size_cache()
-
-        await self.chat.save()
-
-    async def get_total_tokens(self):
-        """returns the total amount of tokens taken up by the prompt + the tools array.
-        the API's reported count is the single source of truth; estimation is only
-        used when no API figure exists, or for messages added after it was measured."""
-        if self.chat.current is not None:
-            chat_data = self.chat.data[self.chat.current]
-            api_base = int(chat_data.get("token_usage", 0))
-            mark = int(chat_data.get("token_usage_mark", 0))
-
-            # mark > 0 gate: only a real API measurement sets it (new() stores
-            # a raw estimate with mark 0, which must not be treated as a base)
-            if api_base > 0 and mark > 0:
-                messages = await self.chat.messages.get()
-                if mark <= len(messages):
-                    # estimate only what landed after the API measured, on top of the real number
-                    delta = 0
-                    if len(messages) > mark:
-                        # strip _metadata since it's never sent to the API and would inflate the estimate
-                        delta = await self.count_tokens([{k: v for k, v in m.items() if k != "_metadata"} for m in messages[mark:]])
-                    return api_base + delta
-
-        # no API data available (fresh chat, or an API that doesn't report usage): estimate
-        context = await self.get()
-        if not context:
-            return 0
-
-        num_tokens = await self.count_tokens(context)
-
-        # add the total token count of the tools array
-        if self.channel.manager.tools:
-            num_tokens += await self.count_tokens(self.channel.manager.tools)
-
-        return num_tokens
-
-    def _count_data(self, data):
-        try:
-            if isinstance(data, list):
-                # this is likely an array of messages
-                # count only the text tokens, since API's exempt multimodal content from token limits
-
-                # first i coded this function by hand using a for loop that copied each message and stripped it of any non-text content,
-                # then i asked my local AI for a more compact and performance friendly way to do it.
-                # now that's a good way to use AI coding, imho :)
-                # thanks Qwen3.6-35B!
-                cleaned_messages = [
-                    {**msg, "content": [item for item in (msg.get("content") or []) if isinstance(item, dict) and item.get("type") == "text"]}
-                    if isinstance(msg, dict) and isinstance(msg.get("content"), list)
-                    else msg
-                    for msg in data
-                ]
-                data_str = json.dumps(cleaned_messages)
-            else:
-                data_str = json.dumps(data)
-        except Exception as e:
-            raise Exception(f"Error while counting tokens: {core.detail_error(e)}")
-
-        return self._count_text_tokens(data_str), len(data_str.split())
-
-    async def count_tokens(self, data):
-        """
-        the function that gets called all over the framework to count the token usage of any data.
-        converts the data into a json string, then uses _count_text_tokens() to do the actual counting
-        """
-        if isinstance(data, core.api.APIError):
-            return 0
-
-        num_tokens, _words = self._count_data(data)
-        return num_tokens
-
-    def _fingerprint_context(self, context):
-        # per-message snapshots + sha256 fingerprints of the exact dicts sent to the API.
-        # snapshots are immutable JSON strings on purpose: the message dicts share nested
-        # structures (tool_calls lists etc.) with the chat storage via shallow copies, so
-        # holding dict references lets post-build mutations rewrite the "previous" state
-        # in-place and hide the real diff.
-        import hashlib
-
-        snaps = []
-        for msg in context:
-            snaps.append(json.dumps(msg, sort_keys=True, ensure_ascii=False, default=str))
-        hashes = [hashlib.sha256(s.encode("utf-8")).hexdigest() for s in snaps]
-        return hashes, snaps
-
-    def _diff_text(self, a, b):
-        """describe how two strings differ: lengths + first divergence + snippets"""
-        n = min(len(a), len(b))
-        i = 0
-        while i < n and a[i] == b[i]:
-            i += 1
-        if i == n and len(a) != len(b):
-            longer = b if len(b) > len(a) else a
-            action = "grew" if len(b) > len(a) else "shrank"
-            return f"{len(a)} -> {len(b)} chars ({action} by {abs(len(b) - len(a))}, common prefix intact) :: tail {longer[i:i+160]!r}"
-        return f"{len(a)} -> {len(b)} chars, first diff at {i} :: was {a[i:i+160]!r} | now {b[i:i+160]!r}"
-
-    def _diff_message_snaps(self, prev_snap, cur_snap):
-        """field-by-field diff between two immutable message snapshots.
-        logs each changed field and returns (changed_fields, reason)."""
-        try:
-            p = json.loads(prev_snap)
-            c = json.loads(cur_snap)
-        except Exception:
-            return [], "snapshot diff failed"
-
-        changed_fields = []
-        for key in sorted(set(p.keys()) | set(c.keys())):
-            pv, cv = p.get(key), c.get(key)
-            if pv == cv:
-                continue
-            changed_fields.append(key)
-            if isinstance(pv, str) and isinstance(cv, str):
-                self.channel.log("prompt-cache", f"    field {key!r}: {self._diff_text(pv, cv)}")
-            else:
-                ps = json.dumps(pv, ensure_ascii=False, default=str)
-                cs = json.dumps(cv, ensure_ascii=False, default=str)
-                if len(ps) > 200 or len(cs) > 200:
-                    self.channel.log("prompt-cache", f"    field {key!r}: {self._diff_text(ps, cs)}")
-                else:
-                    self.channel.log("prompt-cache", f"    field {key!r}: was {ps} | now {cs}")
-
-        reason = "message content mutated"
-        if changed_fields == ["reasoning_content"]:
-            reason = "reasoning_content text changed on a past message"
-        elif changed_fields and set(changed_fields) <= {"tool_calls"}:
-            reason = "tool_calls mutated in-place on a past message (shared nested reference!)"
-        elif changed_fields == ["content"]:
-            reason = "content text changed on a past message"
-
-        return changed_fields, reason
-
-    def _diff_system_prompt(self, prev_snap, cur_snap):
-        """line-level diff of two system prompt snapshots, so we can see exactly
-        what changed rather than a character offset into a huge string"""
-        import difflib
-
-        try:
-            p = json.loads(prev_snap).get("content") or ""
-            c = json.loads(cur_snap).get("content") or ""
-        except Exception:
-            return
-
-        if p == c:
-            return
-
-        # n=0: only the changed lines, no context padding
-        diff_lines = [l for l in difflib.unified_diff(p.splitlines(), c.splitlines(), lineterm="", n=0)][2:]
-
-        # collapse the @@ -x,y +a,b @@ hunk headers into the changed lines only
-        changed = [l for l in diff_lines if not l.startswith("@@")]
-        if not changed:
-            return
-
-        max_lines = 30
-        self.channel.log("prompt-cache", f"  system prompt diff ({len(changed)} changed lines):")
-        for line in changed[:max_lines]:
-            self.channel.log("prompt-cache", f"    | {line[:300]}")
-        if len(changed) > max_lines:
-            self.channel.log("prompt-cache", f"    | .. {len(changed) - max_lines} more changed lines not shown")
-
-    async def _debug_prompt_cache_check(self, context, flags):
-        """check if the context has changed in any way"""
-        if not core.debug:
-            return
-        
-        hashes, snaps = self._fingerprint_context(context)
-
-        # the end prompt sits at the very end and legitimately changes every turn,
-        # so it is excluded from the prefix comparison
-        if flags[2]:  # end_prompt
-            core_hashes = hashes[:-1]
-            core_snaps = snaps[:-1]
-        else:
-            core_hashes = hashes
-            core_snaps = snaps
-
-        prev = self._prompt_cache_state.get(flags)
-
-        if flags not in self._prompt_cache_state and len(self._prompt_cache_state) >= 8:
-            self._prompt_cache_state.pop(next(iter(self._prompt_cache_state)))
-        self._prompt_cache_state[flags] = {"hashes": hashes, "core": core_hashes, "snaps": core_snaps}
-
-        if prev is None:
-            return
-
-        first_diff = None
-        for i in range(min(len(prev["core"]), len(core_hashes))):
-            if prev["core"][i] != core_hashes[i]:
-                first_diff = i
-                break
-
-        if first_diff is None and len(core_hashes) >= len(prev["core"]):
-            # pure append: prompt cache intact
-            return
-
-        reason = None
-        expected = False
-
-        if len(core_hashes) < len(prev["core"]) and core_hashes == prev["core"][len(prev["core"]) - len(core_hashes):]:
-            reason = f"history trimmed from the front ({len(prev['core']) - len(core_hashes)} messages dropped)"
-        elif len(core_hashes) < len(prev["core"]):
-            # context shrank without a clean front-trim: almost certainly compression
-            reason = "context compressed (history rewritten into a summary)"
-            expected = True
-
-        if reason is None and first_diff is not None:
-            try:
-                p_role = json.loads(prev["snaps"][first_diff]).get("role")
-            except Exception:
-                p_role = None
-            if first_diff == 0 and p_role in ("system", "developer"):
-                reason = "system prompt changed"
-                expected = True
-                self._diff_system_prompt(prev["snaps"][0], core_snaps[0])
-
-        tag = "expected" if expected else "UNEXPECTED"
-
-        if reason is not None:
-            self.channel.log("prompt-cache", f"[{tag}] prompt cache invalidated :: {reason}")
-            self.channel.log("prompt-cache", f"  first divergence at message index {first_diff} (core messages: {len(prev['core'])} -> {len(core_hashes)})")
-            return
-
-        # a previously-sent message changed. diff it field by field from the
-        # immutable snapshots (immune to in-place mutation of the live dicts).
-        changed_fields, reason = [], "unknown"
-        if first_diff is not None and first_diff < len(prev["snaps"]) and first_diff < len(core_snaps):
-            changed_fields, reason = self._diff_message_snaps(prev["snaps"][first_diff], core_snaps[first_diff])
-
-        self.channel.log("prompt-cache", f"[UNEXPECTED] prompt cache invalidated :: {reason}")
-        self.channel.log("prompt-cache", f"  first divergence at message index {first_diff} (core messages: {len(prev['core'])} -> {len(core_hashes)})")
-        if changed_fields:
-            self.channel.log("prompt-cache", f"  changed fields: {', '.join(changed_fields)}")
 

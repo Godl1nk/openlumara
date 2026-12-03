@@ -12,13 +12,12 @@ class TokenThreshold(core.module.Module):
         }
     }
 
-    async def on_end_prompt(self):
-        # Check if we have a channel and context to avoid recursion
-        if not hasattr(self, 'channel') or not hasattr(self.channel, 'context'):
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:58 +08:00 harness:Antigravity
+    async def on_end_prompt(self, chat=None):
+        if chat is None or not hasattr(self, 'channel'):
             return None
-            
-        # Use prevent_recursion flag to avoid infinite recursion
-        current = self.channel.context.chat.get("token_usage", 0)
+
+        current = chat.get("token_usage", 0)
         max_tokens = self.channel.manager.API.get_max_context() if (hasattr(self.channel, 'manager') and hasattr(self.channel.manager, 'API') and hasattr(self.channel.manager.API, 'get_max_context')) else int(core.config.get("api", "max_context", default=16768))
         
         # Avoid division by zero

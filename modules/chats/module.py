@@ -58,14 +58,14 @@ class Chats(core.module.Module):
         if not self.config.get("insert_system_prompt"):
             self.disabled_tools.append("get_categories")
 
-    async def on_system_prompt(self):
+    async def on_system_prompt(self, chat):
         output = []
         
         if self.config.get("insert_chat_id"):
-            output.append("current chat ID: "+self.channel.context.chat.get("id"))
+            output.append("current chat ID: "+chat.get("id"))
 
         if self.config.get("insert_categories"):
-            cats = await self._get_categories()
+            cats = await self._get_categories(chat)
             if len(cats) > 1:
                 output.append(f"Available categories to categorise chat into: {', '.join(cats)}")
                 
@@ -74,20 +74,20 @@ class Chats(core.module.Module):
                 
         return "\n\n".join(output)
 
-    async def _get_categories(self):
-        cats = [c for c in self.channel.context.chat.get_categories() if len(c.split(":")) == 1 and c]
+    async def _get_categories(self, chat):
+        cats = [c for c in chat.channel.chats.get_categories() if len(c.split(":")) == 1 and c]
         return cats
 
     @core.module.tool
-    async def get_categories(self):
-        cats = await self._get_categories()
+    async def get_categories(self, chat):
+        cats = await self._get_categories(chat)
         if not cats:
             return self.result("There are no categories yet. Create one!")
 
         return self.result(cats)
 
     @core.module.tool
-    async def organize(self, new_name: str, category: str, tags: list = None):
+    async def organize(self, new_name: str, category: str, tags: list = None, chat=None):
         """Lets you rename, categorize, and tag the current chat. If the chat fits within an existing category (defined in your system prompt), use that one. If a fitting category does not exist, create a new one."""
         if not new_name:
             return self.result("name must not be blank", False)
@@ -95,15 +95,15 @@ class Chats(core.module.Module):
         if tags is None:
             tags = []
 
-        await self.channel.context.chat.set("title", new_name)
-        await self.channel.context.chat.set("category", category)
-        await self.channel.context.chat.set("tags", tags)
+        await chat.set("title", new_name)
+        await chat.set("category", category)
+        await chat.set("tags", tags)
         return self.result(f"chat organised!")
 
     @core.module.tool
     async def search(self, query: str):
         """Searches within all previous chats the user ever had with you. Very useful for recalling information from the past! Use only if user explicitly requests it, or if you can't find a past event the user is referring to within your current context!"""
-        chat_list = self.channel.context.chat
+        chat_list = self.channel.chats
 
         entries = []
         for meta in chat_list.get_all():

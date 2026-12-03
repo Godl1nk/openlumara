@@ -92,8 +92,8 @@ class ToolcallManager:
 
         return toolcall_request
 
-    # -- AI GENERATED CODE (GPT-6) :: 2026-11-21 18:18:00 +08:00 harness:Codex
-    async def process(self, assistant_message, context=None, push=False, tools=None):
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:48 +08:00 harness:Antigravity
+    async def process(self, assistant_message, chat=None, context=None, push=False, tools=None):
         """
         process tool calls from an API response..
         assistant_content is the "normal" non-toolcall content, the text that the AI wants to say that's not toolcalls
@@ -114,7 +114,10 @@ class ToolcallManager:
 
         # target either the channel's context or a custom context array
         if context is None:
-            raw_add = self.channel.context.chat.messages.add
+            if chat is None:
+                raise Exception("what do you think you're doing")
+
+            raw_add = chat.messages.add
         else:
             raw_add = context.append
 
@@ -130,7 +133,7 @@ class ToolcallManager:
         # push if needed
         if push:
             # dont defer, so that it shows up mid-toolcall-chain
-            await self.channel.push(assistant_message, defer=False)
+            await chat.push(assistant_message, defer=False)
 
         timeout_val = float(core.config.get("core", "tool_timeout", default=10.0))
         tool_loader = self.channel.tool_loader
@@ -144,7 +147,7 @@ class ToolcallManager:
 
             tool_name = tool_call_dict["function"]["name"]
             options = {"tools": tools}
-            fixed = self.channel._apply_request_tool_policy(options)
+            fixed = self.channel._apply_request_tool_policy(options, chat=chat)
             allowed_names = {tool["function"]["name"] for tool in options["tools"]}
             if tool_name not in allowed_names:
                 rejected_msg = json.dumps({"status": "error", "content": f"Tool {tool_name} unavailable for this request."})
@@ -161,6 +164,18 @@ class ToolcallManager:
             # check for meta tools (like tools_load) if dynamic tool loading is enabled
             dynamic_loading = core.config.get("model", "dynamic_tool_loading", default=True)
             if tool_name in tool_loader.meta_tool_names:
+                if getattr(chat, "override_tools", None) and dynamic_loading:
+                    rejected_msg = json.dumps({
+                        "content": "Tool loading is unavailable right now: only a fixed set of tools is accessible.",
+                        "status": "error"
+                    })
+                    await ctx_add({
+                        "role": "tool",
+                        "tool_call_id": tool_call_dict['id'],
+                        "content": rejected_msg
+                    })
+                    yield {"type": "tool", "tool_call_id": tool_call_dict['id'], "content": rejected_msg}
+                    continue
                 if not dynamic_loading:
                     rejected_msg = json.dumps({
                         "content": "Dynamic tool loading is disabled. The meta tool (tools_load) is not available. You have access to all available tools without needing to load them.",
@@ -221,6 +236,32 @@ class ToolcallManager:
                     yield {"type": "tool", "tool_call_id": tool_call_dict['id'], "content": rejected_msg}
                     continue
 
+                # check if tool is loaded
+                if getattr(chat, "override_tools", None):
+                    loaded_names = [t["function"]["name"] for t in chat.override_tools]
+                else:
+                    loaded_names = self.channel.manager.tool_names
+                if tool_name not in loaded_names:
+                    if not dynamic_loading:
+                        rejected_msg = json.dumps({
+                            "content": f"Tool {tool_name} is not available. This tool may be disabled or unavailable.",
+                            "status": "error"
+                        })
+                    else:
+                        rejected_msg = json.dumps({
+                            "content": f"Tool {tool_name} is not loaded. Load it first by calling tools_load with module_names=[\"{tool_name.split('_')[0]}\"], then call it again.",
+                            "status": "error"
+                        })
+
+                    await ctx_add({
+                        "role": "tool",
+                        "tool_call_id": tool_call_dict['id'],
+                        "content": rejected_msg
+                    })
+
+                    yield {"type": "tool", "tool_call_id": tool_call_dict['id'], "content": rejected_msg}
+                    continue
+
                 func_callable = getattr(module_instance, method_name)
 
             # execute the tool function/method
@@ -229,10 +270,16 @@ class ToolcallManager:
 
             func_response = None
             try:
+                accepts_chat = "chat" in inspect.signature(func_callable).parameters
+                if accepts_chat:
+                    tool_args.pop("chat", None)
+
                 async def _run_tool():
                     # Each tool runs in its own task. Its children inherit the channel.
                     core.module.current_tool_channel.set(self.channel)
                     with core.tool_loader.limit_tools(allowed_names if fixed is not None else None):
+                        if accepts_chat:
+                            return await func_callable(chat=chat, **tool_args)
                         return await func_callable(**tool_args)
 
                 tool_task = asyncio.create_task(_run_tool())
@@ -283,16 +330,8 @@ class ToolcallManager:
             await ctx_add(tool_response)
 
         if self.channel.manager.API.cancel_request:
-            await self.channel.push("toolcalling chain cancelled", defer=False)
+            await chat.push("toolcalling chain cancelled", defer=False)
             return
-
-        if self.channel.queued_message is not None:
-            flushed = await self.channel.drain_queued_message()
-            if flushed:
-                # let channels know that the steering message was sent
-                # mid-chain. content is a list of {"content": str,
-                # "is_cmd": bool} dicts
-                yield {"type": "queue_flushed", "content": flushed}
 
         final_content = []
         final_reasoning = []
@@ -301,15 +340,18 @@ class ToolcallManager:
         reasoning_push_buffer = ""
 
         # this is the point where it's safe to auto-compact
-        if await self.channel.context.is_over_threshold():
-            await self.channel.context.compress()
+        if await chat.context.is_over_threshold():
+            await chat.context.compress()
 
         try:
-            request_context = context if context is not None else await self.channel.context.get(
+            request_context = context if context is not None else await chat.context.get(
                 system_prompt=True, end_prompt=False
             )
-            tool_options = {"tools": tools}
-            fixed = self.channel._apply_request_tool_policy(tool_options)
+            tool_options = {
+                "use_tools": not getattr(chat, "force_disable_tools", False),
+                "tools": tools if tools is not None else getattr(chat, "override_tools", None),
+            }
+            fixed = self.channel._apply_request_tool_policy(tool_options, chat=chat)
             async for token in self.channel.manager.API.send_stream(request_context, **tool_options):
                 token_type = token.get("type")
 
@@ -325,20 +367,22 @@ class ToolcallManager:
                     # report token usage during recursive toolcalls
                     usage = token.get("content")
                     if token.get("source") == "API" and usage > 0:
-                        await self.channel.context.record_api_usage(usage)
+                        await chat.record_api_usage(usage)
                     yield token
 
                 if token_type == "tool_calls":
                     # re-calculate current token use and yield it
-                    yield {"type": "token_usage", "content": await self.channel.context.get_total_tokens(), "source": "estimation"}
+                    yield {"type": "token_usage", "content": await chat.context.get_total_tokens(), "source": "estimation"}
 
                     had_recursive_call = True
                     toolcall_request = await self._build_recursive_request(token, final_content, final_reasoning)
 
                     async for sub_token in self.process(
                         toolcall_request,
+                        chat=chat,
                         push=push,
-                        context=context, tools=fixed
+                        context=context,
+                        tools=fixed
                     ):
                         yield sub_token
 
@@ -361,7 +405,7 @@ class ToolcallManager:
                 await ctx_add(final_msg)
         except Exception as e:
             self.channel.log_error(f"Error while handling tool calls", e)
-            await self.channel.push(
+            await chat.push(
                 f"Error while handling tool calls: {e}",
                 defer=False
             )

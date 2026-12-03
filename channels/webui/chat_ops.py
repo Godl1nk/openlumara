@@ -2,51 +2,66 @@
 functions/operations that affect chats
 """
 
-async def op_chat_switch(channel, chat_id):
-    """loads a chat, cancels any stream, notifies all clients"""
+async def op_chat_switch(channel, chat_id, set_focus=True):
     ws_mgr = channel.websocket_manager
-    if ws_mgr.active_stream_task and not ws_mgr.active_stream_task.done():
-        ws_mgr.active_stream_task.cancel()
 
-    try:
-        success = await channel.context.chat.load(chat_id)
-    except Exception as e:
+    chat = await channel.chats.get(chat_id)
+    if chat is None:
         return False
 
-    if success:
-        ws_mgr.active_chat_id = chat_id
-        await ws_mgr.broadcast({"type": "chat_switched", "id": chat_id})
+    if set_focus:
+        await channel.chats.set_focus(chat_id)
+
+    ws_mgr.set_active_chat(chat_id)
+    await ws_mgr.broadcast({
+        "type": "chat_switched",
+        "id": chat_id,
+        "streaming_chat_ids": list(ws_mgr.streaming_chat_ids),
+    })
 
     return True
 
 async def op_chat_new(channel, category="general", title=None, tags=None):
-    """creates a chat, switches to it, notifies all clients."""
     ws_mgr = channel.websocket_manager
-    if ws_mgr.active_stream_task and not ws_mgr.active_stream_task.done():
-        ws_mgr.active_stream_task.cancel()
 
     kwargs = {"category": category}
     if title:
         kwargs["title"] = title
 
-    new_id = await channel.context.chat.new(**kwargs)
+    chat = await channel.chats.new(**kwargs)
+    new_id = chat.get("id")
 
     if tags:
-        await channel.context.chat.set("tags", list(tags))
-        channel.context.chat.data.save()
+        chat.data["tags"] = list(tags)
+        await chat.save()
 
-    ws_mgr.active_chat_id = new_id
+    await channel.chats.set_focus(new_id)
 
-    await ws_mgr.broadcast({"type": "chat_switched", "id": new_id})
+    ws_mgr.set_active_chat(new_id)
+
+    await ws_mgr.broadcast({
+        "type": "chat_switched",
+        "id": new_id,
+        "streaming_chat_ids": list(ws_mgr.streaming_chat_ids),
+    })
     return new_id
 
 async def op_chat_delete(channel, chat_id):
-    """deletes a chat and points all clients at whatever is loaded now"""
-    await channel.context.chat.delete(chat_id)
+    await channel.chats.delete(chat_id)
+    await channel.websocket_manager.unregister_stream(chat_id)
+    channel.websocket_manager.reset_streams(chat_id)
+    channel.websocket_manager.stream_states.pop(chat_id, None)
+
+    focused = await channel.chats.get_focused()
+    new_id = focused.get("id")
+    channel.websocket_manager.set_active_chat(new_id)
+
     await channel.websocket_manager.broadcast({
         "type": "chat_switched",
-        "id": channel.context.chat.get("id"),
+        "id": new_id,
+        "streaming_chat_ids": list(channel.websocket_manager.streaming_chat_ids),
     })
+    return True
 
 def validate_category_format(name):
     name = (name or "").strip()
@@ -75,19 +90,16 @@ def validate_category_name(name, chat_store):
 
 async def op_chat_rename(channel, title, chat_id=None):
     """renames a chat (current chat when no id given), saves, notifies"""
-    chat_store = channel.context.chat
-
     if chat_id:
-        index = chat_store._find_index(chat_id)
-        if index is None:
+        chat = await channel.chats.get(chat_id)
+        if chat is None:
             return False
-        await chat_store.set("title", title, index=index)
-        tags = chat_store.data[index].get("tags") or []
     else:
-        await chat_store.set("title", title)
-        tags = chat_store.get("tags") or []
+        chat = await channel.chats.get_focused()
 
-    chat_store.data.save()
+    chat.data["title"] = title
+    await chat.save()
+    tags = chat.get("tags") or []
 
     await channel.websocket_manager.broadcast({
         "type": "chat_metadata_updated",

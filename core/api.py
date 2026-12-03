@@ -207,13 +207,10 @@ class APIClient():
         headers["X-OpenLumara"] = "true"
 
         # add the chat ID to the request
-        # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-25 07:32 +08:00 harness:Codex
-        channel = core.module.current_tool_channel.get() or getattr(self.manager, "channel", None)
-        chat = channel.context.chat if channel else None
-        if chat is not None and chat.current is not None:
-            chat_id = chat.get("id")
-            if chat_id:
-                headers["X-OpenLumara-Chat-ID"] = str(chat_id)
+        # if hasattr(self.manager, "channel") and self.manager.channel:
+        #     chat_id = self.manager.channel.context.chat.get("id") or None
+        #     if chat_id:
+        #         headers["X-OpenLumara-Chat-ID"] = str(chat_id)
 
         return headers
 

@@ -1,441 +1,563 @@
 import core
-import ulid
 import datetime
-import os
+import inspect
+import asyncio
+import traceback
 
 class Chat:
-    def __init__(self, channel):
-        self.path = os.path.join("chats", channel.name)
+    def __init__(self, channel, chat_data, temporary=False):
         self.channel = channel
+        self.data = chat_data
+        self.messages = core.messages.Messages(channel, self, temporary=temporary)
 
-        # Auto-migrate if old format detected
-        old_chats_file = core.get_data_path(f"{channel.name}_chats.json")
-        if os.path.exists(old_chats_file):
-            self._migrate_if_needed()
+        # each chat has its own Context instance
+        self.context = core.context.Context(self)
 
-        self.data = core.storage.StorageList(os.path.join(self.path, "index"), "msgpack")
-        self.messages = None # initialized by autoload()
-
-        # cache system prompt so that it never changes during the course of a chat
+        # -- caches
         self._cached_system_prompt = None
 
-        # store currently loaded chat index
-        self.current = None
-        self.current_save_path = core.get_data_path(os.path.join(self.path, f"current"))
+        # -- state flags
+        # temporary chats dont save to disk
+        self.temporary = temporary
 
-        # -- AI GENERATED CODE (Qwen3.8-Flash-Next-Gufo) :: (2026-11-24) harness:openlumara
-        # (sort key, sorted list) cache for get_all()
-        self._get_all_cache = None
+        self.sending_message = False
+        self.force_disable_tools = False
+        self.override_tools = None
+        self._chain_idle = asyncio.Event()
+        self._chain_idle.set()
 
-    async def autoload(self):
-        """loads the last used chat if applicable, otherwise it creates a new chat. basically the class's async constructor"""
-        # chat autoresume
-        if os.path.exists(self.current_save_path) and core.config.get("core", {}).get("auto_resume_chats"):
-            try:
-                with open(self.current_save_path, "r") as f:
-                    target_index = int(f.read())
+        # start the "push queue" which handles messages that are pushed to chats without
+        # the user first sending a message. this is what powers announcements and the like
+        self.push_queue = asyncio.Queue()
+        self._queue_task = None
 
-                if target_index < len(self.data):
-                    await self._set_current(target_index)
-                    return
-            except Exception as e:
-                self.channel.log_error("couldn't autoresume chat", e)
+        # used to track whether to preserve reasoning
+        # for only the current "agentic turn"
+        # (so that reasoning from older toolcalls can be discarded)
+        self.agentic_loop_start = -1
 
-        # create a new chat if one wasn't found
-        await self.new()
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:53 +08:00 harness:Antigravity
+    @property
+    def name(self):
+        return self.channel.name
 
-    # ------------------
-    # helper functions
-    # ------------------
-    async def get_system_prompt(self):
-        if self._cached_system_prompt:
-            # freeze system prompt on chat start,
-            # so that the system prompt can never be modified by toolcalls
-            # and the changed system prompt will only apply in a new chat
-            return self._cached_system_prompt
-        
-        # only run on_system_prompt if the manager has a channel reference
-        if not self.channel:
-            return ""
+    def log(self, *args, **kwargs):
+        return self.channel.log(*args, **kwargs)
 
-        if self.channel.manager.pure_mode:
-            return ""
+    def log_error(self, *args, **kwargs):
+        return self.channel.log_error(*args, **kwargs)
 
-        system_prompt = []
+    # --------------
+    # Getters/Setters
+    def get(self, key = None, default = None):
+        if key is None:
+            return self.data
 
-        active_character = None
-        if self.channel:
-            active_character = self.get("metadata").get("character")
-
-        # automatically insert system prompts returned by modules (such as memory)
-        sysprompt_top = []
-        sysprompt_middle = []
-        sysprompt_bottom = []
-
-        chan_prompt = await self.channel.on_system_prompt()
-        if chan_prompt:
-            sysprompt_top.append(f"# Current channel: {self.channel.name}\n{chan_prompt}")
-
-        for module_name, module in self.channel.manager.modules.items():
-            if not core.config.get("model").get("use_tools", False) and module_name not in core.modules.nonagentic:
-                # skip most prompts if tools are turned off
-                continue
-
-            if module_name in self.channel.manager.broken_modules:
-                continue
-
-            char_modules_exempt = ["characters"]
-            if (
-                self.channel.manager.modules.get("writing_style") and
-                self.channel.manager.modules.get("characters") and
-                self.channel.manager.modules["characters"].config.get("use_writing_style")
-            ):
-                char_modules_exempt.append("writing_style")
-
-            characters_mod = self.channel.manager.modules.get("characters")
-            if characters_mod:
-                for enabled_module in (characters_mod.config.get("enabled_modules") or []):
-                    enabled_name = str(enabled_module).strip().lower()
-                    if enabled_name and enabled_name not in char_modules_exempt:
-                        char_modules_exempt.append(enabled_name)
-
-            if active_character and module_name not in char_modules_exempt and "characters" in self.channel.manager.modules.keys():
-                # if a character is currently active, display ONLY the character system prompt
-                char_mode = self.channel.manager.modules["characters"].character_mode(active_character)
-
-                if char_mode != "Assistant":
-                    continue
-
-            try:
-                module_sysprompt = await module.on_system_prompt()
-            except Exception as e:
-                self.channel.log("module error", f"{module_name}: in on_system_prompt(): {core.detail_error(e)}")
-                self.channel.manager.broken_modules.append(module_name)
-                continue
-
-            if module_sysprompt and (module_name not in core.config.get("modules").get("disabled_prompts", [])):
-                # default to module name
-                sysprompt_header = ' '.join(module_name.split('_')).capitalize()
-                if hasattr(module, "header") and module.header:
-                    # but allow overriding the header
-                    sysprompt_header = module.header
-                prompt_chunk = f"# {sysprompt_header}\n{str(module_sysprompt).strip()}"
-
-                if module_name in ("agent_framework_awareness", "identity", "memory", "writing_style"):
-                    sysprompt_top.append(prompt_chunk)
-                elif module_name in ("time", "system"):
-                    sysprompt_bottom.append(prompt_chunk)
-                else:
-                    sysprompt_middle.append(prompt_chunk)
-
-        system_prompt = sysprompt_top+sysprompt_middle+sysprompt_bottom
-
-        if system_prompt:
-            sysprompt_str = "\n\n".join(system_prompt)
-            self._cached_system_prompt = sysprompt_str
-            
-            return sysprompt_str
+        # get the chat's requested value
+        if key in self.data.keys():
+            return self.data[key]
         else:
-            return ""
-
-    async def get_end_prompt(self, prevent_recursion=False):
-        # only run if the manager has a channel reference
-        if not self.channel:
-            return None
+            return default
+    async def set(self, key, value, index = None):
+        if key in self.data.keys():
+            self.data[key] = value
+            return True
         
-        # don't return endprompt if characters module is active
-        active_character = None
-        if self.channel:
-            active_character = self.get("metadata").get("character")
+        raise Exception(f"{key} is not a valid chat property")
+    # --------------
 
-        # automatically insert system prompts returned by modules (such as memory)
-        histend_prompt = []
-        for module_name, module in self.channel.manager.modules.items():
-            if module_name in self.channel.manager.broken_modules:
-                continue
-
-            # if a character is active, use only the character module's endprompt
-            if active_character and module_name != "characters":
-                continue
-
-            if prevent_recursion and module_name == "token_threshold":
-                # if we try to count the system prompt's tokens from the function that counts tokens.. we get recursion
-                continue
-
-            if not core.config.get("model").get("use_tools", False) and module_name not in core.modules.nonagentic:
-                # skip most prompts if tools are turned off
-                continue
-
-            try:
-                module_sysprompt = await module.on_end_prompt()
-            except Exception as e:
-                self.channel.log("module error", f"{module_name}: in on_end_prompt(): {core.detail_error(e)}")
-                self.channel.manager.broken_modules.append(module_name)
-                continue
-
-            if module_sysprompt:
-                sysprompt_header = ' '.join(module_name.split('_')).capitalize()
-                if hasattr(module, "header") and module.header:
-                    # but allow overriding the header
-                    sysprompt_header = module.header
-                prompt_chunk = f"# {sysprompt_header}\n{str(module_sysprompt).strip()}"
-                histend_prompt.append(prompt_chunk)
-
-        if histend_prompt:
-            return "\n\n".join(histend_prompt)
-        else:
-            return ""
-        
-    async def _set_current(self, index: int):
-        """load a chat and its messages by index"""
-        self.current = index
-
-        # store current index into a simple file, for chat autoloading later
-        with open(self.current_save_path, "w") as f:
-            f.write(str(index))
-
-        # load this chat's Messages object
-        self.messages = core.messages.Messages(self.channel, self)
-
-        # let the system prompt be generated anew
-        self._cached_system_prompt = None
-
-    def _find_index(self, id: str):
-        """find index of the chat with that ID"""
-        for index, chat in enumerate(self.data):
-            if chat.get("id", "").upper() == id.upper():
-                return index
-
-        return None
-
-    def _migrate_if_needed(self):
-        """Automatically migrate old format chat files if detected."""
-        import json
-        import msgpack
-        import shutil
-        import sys
-        from pathlib import Path
-        
-        old_chats_file = core.get_data_path(f"{self.channel.name}_chats.json")
-        
-        if not os.path.exists(old_chats_file):
-            return  # No old format detected
-        
-        print(f"[MIGRATE] Old format detected for '{self.channel.name}', migrating...")
-
-        backup_dir = core.get_data_path("chat_migration_backups")
-        os.makedirs(backup_dir, exist_ok=True)
-        
-        # copy the old chat file to the backup folder
-        # but if it fails for ANY reason, inform the user and abort openlumara
-        backup_name = f"{self.channel.name}_chats.json.bak"
-        backup_path = os.path.join(backup_dir, backup_name)
-        
-        try:
-            shutil.copy2(old_chats_file, backup_path)
-            if not os.path.exists(backup_path):
-                raise Exception("Backup file not created")
-            print(f"[MIGRATE] Backed up old file to {backup_name}")
-        except Exception as e:
-            self.channel.log("core", f"FATAL ERROR: Could not back up chats file for channel {self.channel.name}. Aborting: {core.detail_error(e)}")
-            sys.exit(1)
-        
-        # Read old chats
-        with open(old_chats_file, 'r', encoding='utf-8') as f:
-            old_chats = json.load(f)
-        
-        if not isinstance(old_chats, list):
-            print(f"[MIGRATE] Invalid old format, skipping")
-            return
-        
-        # Create new directory structure
-        new_channel_dir = core.get_data_path(os.path.join("chats", self.channel.name))
-        os.makedirs(new_channel_dir, exist_ok=True)
-        os.makedirs(os.path.join(new_channel_dir, "history"), exist_ok=True)
-        
-        # Migrate each chat
-        new_chats = []
-        for old_chat in old_chats:
-            chat_id = old_chat.get('id', '')
-            if not chat_id:
-                print(f"skipping {chat_id}")
-                continue
-            
-            # Save messages to separate file
-            messages = old_chat.get('messages', [])
-            messages_path = os.path.join(new_channel_dir, "history", f"{chat_id}.json")
-            with open(messages_path, 'w', encoding='utf-8') as f:
-                f.write(json.dumps(messages, indent=2, ensure_ascii=False))
-            
-            # Build new metadata
-            new_chats.append({
-                "id": chat_id,
-                "title": old_chat.get("title", ""),
-                "category": old_chat.get("category", "general"),
-                "tags": old_chat.get("tags", []),
-                "token_usage": old_chat.get("token_usage", 0),
-                "token_usage_mark": old_chat.get("token_usage_mark", 0),
-                "metadata": old_chat.get("custom_data", {}),
-                "created": old_chat.get("created", ""),
-                "updated": old_chat.get("updated", ""),
-            })
-        
-        # Save new index
-        index_path = os.path.join(new_channel_dir, "index.mp")
-        with open(index_path, 'wb') as f:
-            f.write(msgpack.packb(new_chats))
-        
-        # Handle current chat
-        old_current_file = core.get_data_path(f"{self.channel.name}_current_chat")
-        if os.path.exists(old_current_file):
-            try:
-                with open(old_current_file, 'r') as f:
-                    current_index = int(f.read().strip())
-                safe_index = min(current_index, len(new_chats) - 1) if new_chats else 0
-                current_path = os.path.join(new_channel_dir, "current")
-                with open(current_path, 'w', encoding='utf-8') as f:
-                    f.write(str(safe_index))
-            except:
-                pass
-
-        # and finally, once everything is confirmed safe, remove the old file
-        os.remove(old_chats_file)
-
-        print(f"[MIGRATE] Migrated {len(new_chats)} chats for '{self.channel.name}'")
-
+    # ---------------
+    # Cache shenamanigans
     async def update_timestamp(self):
-        if self.current is None:
-            raise Exception("No chat is currently loaded!")
-
         now = datetime.datetime.utcnow().isoformat()
-        self.data[self.current]["updated"] = now
+        self.data["updated"] = now
         await self.save()
+    async def record_api_usage(self, num_tokens):
+        """caches the API's real prompt token count as the single source of truth,
+        along with a mark of how many messages were included in that measurement"""
+        self.data["token_usage"] = num_tokens
+        try:
+            self.data["token_usage_mark"] = len(await self.messages.get())
+        except Exception:
+            self.data["token_usage_mark"] = 0
 
-    # ------------------
-    # Chat Manipulation
-    # ------------------
-    async def new(self, category: str = "general", title: str = "New chat", metadata = None):
-        """create a new chat"""
-        now = datetime.datetime.utcnow().isoformat()
+        await self.save()
+    # ----------------
 
-        if metadata is None:
-            metadata = {}
-
-        new_id = str(ulid.ULID())[-8:] # so it turns out truncating the ULID from the front can lead to identical id's.. yikes
-        self.data.append({
-            "id":  new_id,
-            "title": title,
-            "category": category,
-            "tags": [],
-            "token_usage": 0,
-            "token_usage_mark": 0,
-            "metadata": metadata,
-            "created": now,
-            "updated": now
-        })
-
-        index = len(self.data) - 1
-        await self._set_current(index)
-
-        # initialize token usage count using estimated count from the context class
-        await self.set("token_usage", await self.channel.context.get_total_tokens())
-
-        self.data.save()
-
-        # start a system prompt warmup so that the response is instant (if the user types slowly... lol)
-        #await self.channel.manager.API.start_prompt_warmup(notify=core.debug)
-
-        return new_id
-
+    # ----------------
+    # Mutations
+    async def save(self):
+        if self.temporary:
+            return False
+        return self.channel.chats.data.save()
     async def clear(self):
-        if self.current is None:
-            raise Exception("No chat is currently loaded!")
-
         await self.messages.clear()
-        
+
         # reset stored token usage data
         await self.set("token_usage", 0)
-        if self.current is not None:
-            self.data[self.current]["token_usage_mark"] = 0
+        self.data["token_usage_mark"] = 0
 
         await self.save()
 
         for name, module in self.channel.manager.modules.items():
-            await module.on_chat_clear()
+            await module.on_chat_clear(self)
 
         return True
 
-    async def delete(self, id: str):
-        """delete an entire chat"""
+    async def group_history(self):
+        return await self.channel.turncollector.group_history(await self.messages.get())
+    # -----------------
 
-        index = self._find_index(id)
-        if index is None:
-            return False
+    # -----------------
+    # Sending and streaming logic
+    async def throw_stream_error(self, error):
+        """
+        helper method to make throwing errors during a stream consistent
+        since it's easy to forget to add an error to context in addition to yielding it..
+        """
+        # add the error message to context
+        await self.messages.add({"role": "assistant", "content": f"Error: {error}"})
 
-        # remove the chat history file
-        messages_path = core.get_data_path(os.path.join(
-            "chats",
-            self.channel.name,
-            "history",
-            f"{id}.json"
-        ))
-        try:
-            os.remove(messages_path)
-        except FileNotFoundError:
-            pass
+        # and pass it on to yield
+        return {"type": "error", "content": error}
 
-        # and remove it from the index file
-        self.data.pop(index)
-        self.data.save()
+    def _build_final_assistant_message(self, final_content = None, final_reasoning = None):
+        # python has a bug where, if you pass a default value in the function definition,
+        # all calls to the function then share the reference to that value,
+        # which, well, pollutes future calls...
 
-        # Adjust current index if needed
-        if self.current is not None:
-            if self.current == index:
-                if self.data:
-                    # that means we've deleted the current chat
-                    await self._set_current(min(index, len(self.data) - 1))
+        if final_content is None:
+            final_content = []
+        if final_reasoning is None:
+            final_reasoning = []
+
+        assistant_message = {
+            "role": "assistant",
+            "content": "".join(final_content)
+        }
+
+        if final_reasoning:
+            assistant_message["reasoning_content"] = "".join(final_reasoning)
+
+        return assistant_message
+
+    async def _send_preprocess(self, message: str, files: list = None, commands_authorized = False, prepare_only: bool = False):
+        """
+        internal helper function so that send() and send_stream()
+        both use many of the same code paths and i don't have to keep maintaining each one individually
+        """
+        await self.channel._set_as_active_channel()
+        user_message = message
+
+        self.context._overflow_warned = False
+
+        # sometimes legacy parts of the openlumara framework still send dicts.
+        # that is not supposed to happen, and i need to find the code that does it
+        # so, TODO: find the legacy code that calls channel.send()/send_stream() with dicts
+        # but for now.. to avoid breaking everything, i'll convert
+        if isinstance(user_message, dict):
+            user_message = user_message.get("content", "")
+
+        if isinstance(user_message, str):
+            # process any commands
+            is_cmd = user_message.strip().lower().startswith(
+                core.config.get("core", "cmd_prefix").strip().lower()
+            )
+
+            if is_cmd:
+                try:
+                    cmd_response = await self.channel.commands.process_input(self, user_message, authorized=commands_authorized)
+                except Exception as e:
+                    self.log(self.channel.name, f"Error while executing command: {core.detail_error(e)}")
+                    # no need to add a message to context here, as process_input() already does that
+                    return {"type": "error", "content": str(core.detail_error(e))}
+
+                if cmd_response:
+                    # process_input already adds to context
+                    return {"type": "cmd_response", "content": str(cmd_response), "is_cmd": True}
                 else:
-                    # we've ended up with blank data.. so autocreate a new one!
-                    await self.autoload()
-            elif self.current > index:
-                # Current was after deleted item, shift down
-                await self._set_current(self.current-1)
+                    return {"type": "blank"}
 
-        return self.current
+            # apply any on_user_message() hooks
+            for module_name, module in self.channel.manager.modules.items():
+                if hasattr(module, "on_user_message"):
+                    try:
+                        if asyncio.iscoroutinefunction(module.on_user_message):
+                            usr_msg_result = await module.on_user_message(user_message)
+                        else:
+                            usr_msg_result = module.on_user_message(user_message)
+                    except Exception as e:
+                        self.log("module error", f"{module_name}: in on_user_message(): {core.detail_error(e)}")
 
-    async def save(self):
-        if self.current is None:
-            await self.new()
+                    if usr_msg_result is False:
+                        await self.messages.add({"role": "user", "content": user_message})
+                        return {"type": "module_intercept"}
+                    elif usr_msg_result is not None:
+                        user_message = usr_msg_result
 
-        return self.data.save()
+        # apply multimodal content if applicable
+        user_message_processed = await core.processors.process_multimodal(self, message=user_message, files=files)
 
-    async def load(self, id: str):
-        index = self._find_index(id)
+        # and add the user's message to context
+        add_success = await self.messages.add(user_message_processed)
+        if not add_success:
+            return {"type": "error", "content": "Unknown error while adding user message to context"}
 
-        if index is None:
-            raise Exception("tried to load a blank chat id!")
+        # mark the start of the current agentic loop
+        self.agentic_loop_start = len(await self.messages.get()) - 1
 
-        if self.current == index:
-            # silently allow it
-            return False
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:53 +08:00 harness:Antigravity
+        # stream callers announce the message before paying for the connection
+        if prepare_only:
+            return {"type": "prepared", "user_message": user_message_processed.get("content")}
 
-        await self._set_current(index)
+        finished = await self._send_finish_preprocess()
+        if finished["type"] == "error":
+            return finished
 
-        return True
+        # and return the results for use in send() and send_stream()
+        return {"type": "ready", "user_message": user_message_processed.get("content"), "context": finished["context"]}
 
-    # ----------------
-    # Data Retrieval
-    # ----------------
+    async def _send_finish_preprocess(self):
+        """Connect to the API and build the context window (can block on a model swap)."""
+        # reconnect if needed
+        try:
+            await self.channel.manager.API.attempt_connect()
+        except core.api.APIError as e:
+            return {"type": "error", "content": str(e)}
+
+        # build the context window
+        context = await self.context.get(system_prompt=True, end_prompt=True)
+        return {"type": "ready", "context": context}
+
+    async def _send_postprocess(self, assistant_message, add_to_context=True):
+        if add_to_context:
+            await self.messages.add(assistant_message)
+
+        # run module event hooks
+        for module_name, module in self.channel.manager.modules.items():
+            if hasattr(module, "on_assistant_message"):
+                try:
+                    if asyncio.iscoroutinefunction(module.on_assistant_message):
+                        await module.on_assistant_message(assistant_message.get("content", ""))
+                    else:
+                        module.on_assistant_message(assistant_message.get("content", ""))
+                except Exception as e:
+                    self.log("module error", f"{module_name}: in on_assistant_message(): {core.detail_error(e)}")
+
+    async def send(self, message: str, files: list = None, commands_authorized=False, add_to_context=True, **kwargs):
+        """sends a message to the AI from within the current channel"""
+        if self.sending_message:
+            # TODO: replace with queue / concurrency
+            self.channel.log(self.channel.name, "a message is already being sent")
+            return
+
+        self._chain_idle.clear()
+        self.sending_message = True
+        try:
+            return await self._send_inner(message, files=files, commands_authorized=commands_authorized, add_to_context=add_to_context, **kwargs)
+        finally:
+            self._chain_idle.set()
+            self.sending_message = False
+        
+
+    async def _send_inner(self, message: str, files: list = None, commands_authorized=False, add_to_context=True, **kwargs):
+        # preprocessing (API connection logic, command processing, user message module hooks, etc)
+        processed = await self._send_preprocess(message, files, commands_authorized)
+        match processed["type"]:
+            case "cmd_response":
+                return self.channel.format_message({"role": "assistant", "content": processed["content"]})
+            case "blank":
+                return
+            case "module_intercept":
+                return
+            case "error":
+                return {"role": "assistant", "content": processed["content"]}
+
+        # request the AI response and add it to context
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:53 +08:00 harness:Antigravity
+        fixed_tools = self.channel._apply_request_tool_policy(kwargs, chat=self)
+        try:
+            response = await self.channel.manager.API.send(processed["context"], **kwargs)
+        # handle any errors
+        except core.api.APIError as e:
+            self.log("api", e)
+            return {"role": "assistant", "content": str(e)}
+
+        # make a copy of the response message and edit it
+        assistant_message = dict(response)
+        assistant_message["role"] = "assistant"
+
+        tool_calls = assistant_message.get("tool_calls")
+        if tool_calls:
+            # process() does all the toolcalling, but it also returns the raw toolcall stream for our own use
+            final_message = None
+
+            async for sub_token in self.channel.tc_manager.process(
+                assistant_message,
+                chat=self,
+                push=True,
+                tools=fixed_tools
+            ):
+                if sub_token.get("type") == "final":
+                    final_message = sub_token.get("content")
+
+            if final_message:
+                await self._send_postprocess(final_message)
+                return self.channel.format_message(final_message)
+            return None
+
+        # postprocessing ( mainly assistant message module hooks, but this can be extended later :) )
+        await self._send_postprocess(assistant_message, add_to_context=add_to_context)
+        return self.channel.format_message(assistant_message)
+
+    async def send_stream(self, message: str, files: list = None, commands_authorized=False, add_to_context=True, **kwargs):
+        """sends a message to the AI from within the current channel, streaming version"""
+
+        if self.sending_message:
+            # TODO: replace with queue / concurrency
+            self.channel.log(self.channel.name, "a message is already being sent")
+            return
+
+        # reset push defer flag
+        self._chain_idle.clear()
+        
+        # set send flag
+        self.sending_message = True
+        
+        try:
+            async for token in self._send_stream_inner(message, files=files, commands_authorized=commands_authorized, add_to_context=add_to_context, **kwargs):
+                yield token
+        finally:
+            self.sending_message = False
+            self._chain_idle.set()
+
+    async def _send_stream_inner(self, message: str, files: list = None, commands_authorized=False, add_to_context=True, emit_user_message=True, **kwargs):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:53 +08:00 harness:Antigravity
+        # preprocess in two stages so user bubble displays before API connect/model swap
+        processed = await self._send_preprocess(message, files, commands_authorized, prepare_only=True)
+
+        match processed["type"]:
+            case "cmd_response":
+                # immediately yield both the user message and the command response, so that they both display
+                yield {"type": "user_message", "content": message, "is_cmd": True}
+                yield {"type": "content", "content": processed["content"], "is_cmd": True}
+                return
+            case "blank":
+                yield {"type": "content", "content": "BLANK"}
+                return
+            case "module_intercept":
+                # let modules intercept messages, stopping the rest of the chain and doing whatever with the contents of the message
+                # in on_user_message()
+                return
+            case "error":
+                # immediately yield the user message
+                yield {"type": "user_message", "content": message, "is_cmd": True}
+                yield await self.throw_stream_error(processed["content"])
+                return
+
+        user_message = processed.get("user_message") #alias for readability
+
+        # yield user message as a special token for display in UI's (because user message can be modified by module hooks)
+        if emit_user_message:
+            yield {"type": "user_message", "content": user_message}
+
+        finished = await self._send_finish_preprocess()
+        if finished["type"] == "error":
+            yield await self.throw_stream_error(finished["content"])
+            return
+        processed = {**processed, **finished}
+        
+        # estimate tokens used for user message
+        user_message_token_estimation = 0
+        try:
+            user_message_token_estimation = await self.context.get_total_tokens()
+        except Exception as e:
+            self.log_error("Error while trying to estimate token use", e)
+            yield await self.throw_stream_error(f"Error while trying to estimate token use: {core.detail_error(e)}")
+            return
+
+        # yield so it updates throughout all channels that display token count
+        yield {"type": "token_usage", "content": user_message_token_estimation, "source": "estimation"}
+
+        final_content = []
+        final_reasoning = []
+        tc_response = None
+        tool_calls_occurred = False
+        fetched_token_usage = False
+
+        # and stream the response to the caller of this method
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:53 +08:00 harness:Antigravity
+        fixed_tools = self.channel._apply_request_tool_policy(kwargs, chat=self)
+        try:
+            stream = self.channel.manager.API.send_stream(processed.get("context"), **kwargs)
+        except Exception as e:
+            yield await self.throw_stream_error(f"Error while starting stream: {core.detail_error(e)}")
+            return
+
+        try:
+            async for token in stream:
+                token_type = token.get("type")
+
+                # handle any errors
+                if token_type == "error":
+                    self.log(self.channel.name, f"Error: {token.get('content')}")
+
+                    # add the content that has been accumulated so far, so that we don't lose incomplete messages
+                    assistant_message = self._build_final_assistant_message(final_content, final_reasoning)
+                    await self.messages.add(assistant_message)
+
+                    yield await self.throw_stream_error(token.get("content"))
+                    return
+
+                # always yield the token to the caller
+                yield token
+
+                if token_type == "content":
+                    # this is a normal piece of streamed text
+                    final_content.append(token.get("content"))
+                elif token_type == "reasoning":
+                    final_reasoning.append(token.get("content"))
+                elif token_type == "tool_call_delta":
+                    # yay toolcall arg streaming!
+                    pass
+                elif token_type == "tool_calls":
+                    tool_calls_occurred = True
+                    toolcall_request = await self.channel.tc_manager._build_recursive_request(token, final_content, final_reasoning)
+
+                    # the AI has decided to call a tool, so now we start the recursive toolcall loop (aka agentic loop)
+                    # AI calls tool -> gets response -> decides whether it needs to call more tools -> does so if needed -> gets response -> rinse and repeat
+                    async for sub_token in self.channel.tc_manager.process(toolcall_request, chat=self, tools=fixed_tools):
+                        if sub_token.get("type") == "final":
+                            # this is the final message in the recursive toolcalling loop, so we add it to context
+                            await self.messages.add(sub_token.get("content"))
+
+                        yield sub_token
+                elif token_type == "tool":
+                    # this is a toolcall response.. we only need to yield it
+                    pass
+                elif token_type == "token_usage":
+                    # this is the final token usage count, usually emitted at the end of the stream
+                    token_usage = token.get("content")
+                    if isinstance(token_usage, int):
+                        if token_usage > 0:
+                            # cache the API's reported token usage
+                            # all context measurement methods will then use it from this point on
+                            await self.record_api_usage(token_usage)
+
+                            fetched_token_usage = True
+        except asyncio.CancelledError:
+            # if the stream is cancelled at this level, we need to handle the accumulated content in a special way
+
+            if tool_calls_occurred:
+                # since at this point, tc_manager.process() has added a bunch of messages with content, reasoning, and toolcalls and their responses to context
+                # tc_manager.process() takes care of it, finalizing the last message and adding it to context
+                # so we just abort
+                return
+            else:
+                # otherwise, we actually want the normal assistant message adding path to be taken
+                pass
+        except Exception as e:
+            yield await self.throw_stream_error(core.detail_error(e))
+
+        if tool_calls_occurred:
+            # if tool calls occurred, tc_manager has already added the final
+            # message to context, so we can publish and abort early here
+            yield {
+                "type": "token_usage",
+                "content": await self.context.get_total_tokens(),
+                "source": "API" if fetched_token_usage else "estimation",
+            }
+            return
+
+        assistant_message = self._build_final_assistant_message(final_content, final_reasoning)
+        await self._send_postprocess(assistant_message, add_to_context=add_to_context)
+
+        yield {
+            "type": "token_usage",
+            "content": await self.context.get_total_tokens(),
+            "source": "API" if fetched_token_usage else "estimation",
+        }
+    # -----------------
+
+    # -----------------
+    async def _push_consumer(self):
+        """Consumes messages from the queue and triggers on_push sequentially"""
+        while not getattr(self, "_shutting_down", False):
+            try:
+                # wait with pushing messages into the channel until the turn is complete
+                message, defer, add_to_context = await self.push_queue.get()
+                if defer:
+                    await self._chain_idle.wait()
+                    # add to context only after the gate opens, so the message
+                    # lands strictly after the assistant's final message
+                    if add_to_context:
+                        await self.messages.add(message)
+
+                await self.channel.on_push(self, self.channel.format_message(message))
+                self.push_queue.task_done()
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                # Always log full traceback for easier debugging
+                self.log(self.name, traceback.format_exc())
+                self.log(self.name, f"error in message consumer: {str(e)}")
+                await asyncio.sleep(0.5)
+
+    # Pushing / announcements / notifications
+    async def push(self, message, defer=True, add_to_context=True):
+        """push a message to the push queue, which will instantly display it in the current chat"""
+
+        # message can be either a str or a dict.
+        # if dict, just use it as-is
+        # otherwise, turn it into an openAI message dict
+        if not isinstance(message, dict):
+            message = {"role": "assistant", "content": str(message)}
+
+        # start the push queue if not already started
+        if self._queue_task is None or self._queue_task.done():
+            self._queue_task = asyncio.create_task(self._push_consumer())
+
+        # deferred messages are added to context by _push_consumer() once the
+        # turn is done, so they can't end up between the toolcall chain and
+        # the final message
+        if not defer and add_to_context:
+            await self.messages.add(message)
+
+        await self.push_queue.put((message, defer, add_to_context))
+    async def push_stream(self, stream):
+        """
+        call this from any channel in order to send a stream into the channel without needing the user's input
+        for example: self.push_stream(self.send_stream('blah'))
+
+        the channel's overridable on_stream() method will then take the pushed stream and loop through its tokens
+        (if it is defined)
+
+        returns the final message as a chat completions message object that
+        can be used however you wish
+        """
+        content = []
+        reasoning = []
+
+        # this is just a wrapper that accumulates the tokens,
+        # so call the real event callback
+        await self.channel.on_stream(self, self.channel.accumulate_stream(stream, content, reasoning))
+
+        msg = {"role": "assistant"}
+        if reasoning:
+            msg["reasoning_content"] = "".join(reasoning)
+        if content:
+            msg["content"] = "".join(content)
+
+        return msg
+    # -----------------------------------
+
+    # -----------------
+    # Data stuff
     async def export(self):
         """exports the current chat to a file"""
 
-        if self.current is None:
-            raise Exception("No chat is currently loaded!")
-
-        # -- AI GENERATED CODE (Qwen3.8-Flash-Next-Gufo) :: (2026-11-24) harness:openlumara
-        # route through the channel's cached grouping: export is read-only
-        # over the turns, so it can share the snapshot
-        turns = await self.channel.group_history()
+        turns = await self.group_history()
 
         turn_export = []
         for turn in turns:
@@ -488,151 +610,4 @@ class Chat:
             turn_export.append("\n".join(turn_lines))
 
         return "\n\n".join(turn_export)
-
-
-    def get(self, key = None, default = None, index = None):
-        if self.current is None and not index:
-            raise Exception("No chat is currently loaded!")
-
-        if index is None:
-            index = self.current
-
-        # return the chat itself if chat.get() is called without a key
-        if key is None:
-            return self.data[index]
-
-        # otherwise, get the chat's requested value
-        if key in self.data[index].keys():
-            return self.data[index][key]
-        else:
-            return default
-
-    def _history_text(self, chat_id):
-        # reads a chat history file and flattens its message contents into one searchable string,
-        # cached per-file by mtime so unchanged histories skip re-reading.
-        import json
-
-        path = core.get_data_path(os.path.join(self.path, "history", f"{chat_id}.json"))
-        try:
-            mtime = os.path.getmtime(path)
-        except OSError:
-            return ""
-
-        cached = getattr(self, "_search_history_cache", None)
-        if cached is None:
-            cached = {}
-            self._search_history_cache = cached
-        if path in cached and cached[path][0] == mtime:
-            return cached[path][1]
-
-        try:
-            with open(path, 'r', encoding='utf-8') as f:
-                messages = json.load(f)
-        except Exception:
-            return ""
-
-        parts = []
-        for message in messages:
-            if message.get("role") == "tool":
-                continue
-
-            content = message.get("content", "")
-            if isinstance(content, list):
-                content = " ".join(
-                    part.get("text", "")
-                    for part in content
-                    if isinstance(part, dict) and part.get("type") == "text"
-                )
-
-            if isinstance(content, str) and content.strip():
-                parts.append(content)
-
-        text = "\n".join(parts)
-        cached[path] = (mtime, text)
-        return text
-
-    async def search(self, query: str, max_results: int = 100, search_in_content: bool = True):
-        """search across all chats for messages matching the query, ranked by core.search (BM25)"""
-        if not query or not str(query).strip():
-            return []
-
-        entries = []
-        metas = {}
-        for chat_meta in self.data:
-            chat_id = chat_meta.get("id")
-            if not chat_id:
-                continue
-
-            title = chat_meta.get("title") or ""
-            category = chat_meta.get("category") or ""
-            text = self._history_text(chat_id) if search_in_content else ""
-
-            if not title and not text:
-                continue
-
-            metas[chat_id] = chat_meta
-            entries.append({"id": chat_id, "title": title, "category": category, "text": text})
-
-        weights = {"title": 2.0, "category": 1.0}
-        if search_in_content:
-            weights["text"] = 1.0
-
-        ranked = await core.search.search(entries, query, field_weights=weights, top_n=max_results)
-
-        if not ranked:
-            return []
-
-        query_lower = query.strip().lower()
-        found_chats = []
-        for hit in ranked:
-            entry = hit["entry"]
-            found = dict(metas[entry["id"]])
-
-            if query_lower and query_lower in (entry.get("title") or "").lower():
-                found["title_match"] = True
-
-            if entry.get("text"):
-                snippets = core.search.make_snippets(entry["text"], query, max_snippets=3)
-                if snippets:
-                    found["messages_found"] = len(snippets)
-                    found["message_snippets"] = snippets
-
-            found_chats.append(found)
-
-        return found_chats
-
-    async def set(self, key, value, index = None):
-        if self.current is None and not index:
-            raise Exception("No chat is currently loaded!")
-
-        if index is None:
-            index = self.current
-
-        if key in self.data[index].keys():
-            self.data[index][key] = value
-            return True
-        
-        raise Exception(f"{key} is not a valid chat property")
-
-    def get_all(self):
-        """returns all chats in the storage, sorted by updated date (most recent first)"""
-        # -- AI GENERATED CODE (Qwen3.8-Flash-Next-Gufo) :: (2026-11-24) harness:openlumara
-        # cache the sorted order: only the count and the newest "updated"
-        # stamp feed into the sort, so re-sort only when those change.
-        # renames/category edits mutate the dicts in place, which the cached
-        # list reflects automatically since it holds the same references.
-        key = (len(self.data), max((c.get("updated") or "" for c in self.data), default=""))
-        cache = self._get_all_cache
-        if cache is not None and cache[0] == key:
-            return cache[1]
-
-        sorted_chats = sorted(self.data, key=lambda c: c.get("updated", ""), reverse=True)
-        self._get_all_cache = (key, sorted_chats)
-        return sorted_chats
-
-    def get_categories(self):
-        collected_categories = []
-        for chat in self.data:
-            if chat.get("category") not in collected_categories:
-                collected_categories.append(chat.get("category"))
-        return collected_categories
+    # -----------------

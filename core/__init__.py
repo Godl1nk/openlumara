@@ -29,11 +29,22 @@ import core.storage
 import core.search
 import core.module
 import core.commands
+import core.tokens
 import core.context
+import core.context_debug
 import core.tool_loader
 import core.toolcalls
 import core.messages
+import core.chats
+
 import core.chat
+# the sysprompt.py file contains the system prompt-related methods
+# they get auto bound on import
+# they were so huge that i wanted to split them into a seperate file because
+# it made the code a pain to navigate through
+import core.sysprompt
+
+import core.processors
 import core.turns
 import core.channel
 

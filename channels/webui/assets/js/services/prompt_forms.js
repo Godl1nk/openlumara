@@ -1,5 +1,11 @@
 let pfGraphemeSegmenter = null;
 
+let pfDraftCache = {};
+
+function pfClearDraft(id) {
+    delete pfDraftCache[id];
+}
+
 function pfOptParts(opt) {
     if (typeof Intl !== 'undefined' && Intl.Segmenter) {
         if (!pfGraphemeSegmenter) pfGraphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -36,10 +42,9 @@ function fieldMissing(field, value) {
     return value === '' || value === null || value === undefined;
 }
 
-// -- AI GENERATED CODE (GPT-6) :: 2026-11-30 19:01 +08:00 harness:Codex
-function promptForm(prompt) {
+function promptForm() {
     return {
-        prompt,
+        promptId: null,
         stepIndex: 0,
         maxSeen: 0,
         slide: 'fwd',
@@ -47,8 +52,29 @@ function promptForm(prompt) {
         expandedReview: {},
         reviewOverflow: {},
 
+        get prompt() {
+            return this.$store.stream.pendingWizard;
+        },
+
+        init() {
+            this.$watch('stepIndex', () => this.saveDraft());
+            this.$watch('answers', () => this.saveDraft());
+        },
+
+        saveDraft() {
+            if (!this.promptId) return;
+            pfDraftCache[this.promptId] = {
+                stepIndex: this.stepIndex,
+                maxSeen: this.maxSeen,
+                answers: this.answers
+            };
+        },
+
         get steps() {
-            return this.prompt.steps;
+            const p = this.prompt;
+            if (!p) return [];
+            if (p.steps) return p.steps;
+            return [{ title: null, question: null, fields: p.fields ?? [] }];
         },
 
         get isMulti() { return this.steps.length > 1 },
@@ -82,7 +108,25 @@ function promptForm(prompt) {
             return (step && step.title) ? step.title : ('Step ' + (index + 1));
         },
 
-        init() {
+        reset() {
+            const p = this.prompt;
+            if (!p) return;
+
+            this.promptId = p.id;
+            this.slide = 'fwd';
+            this.expandedReview = {};
+            this.reviewOverflow = {};
+
+            const cached = pfDraftCache[p.id];
+            if (cached && Array.isArray(cached.answers) && cached.answers.length === this.steps.length) {
+                this.answers = cached.answers;
+                this.stepIndex = Math.min(Math.max(cached.stepIndex ?? 0, 0), this.steps.length);
+                this.maxSeen = cached.maxSeen ?? 0;
+                return;
+            }
+
+            this.stepIndex = 0;
+            this.maxSeen = 0;
             this.answers = this.steps.map(step => {
                 const entry = { choice: null, custom: '', customs: {}, values: {} };
                 for (const field of step.fields ?? []) {
@@ -252,6 +296,8 @@ function promptForm(prompt) {
             if (!p) return;
 
             simpleSocketSend({ type: 'ask_answer', id: p.id, answer });
+            pfClearDraft(p.id);
+            this.$store.stream.pendingWizard = null;
         },
 
         handleKey(event) {

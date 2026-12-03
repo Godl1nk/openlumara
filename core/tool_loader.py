@@ -119,6 +119,8 @@ class ToolLoader:
         properties = {}
         required = []
         for name, param in inspect.signature(func).parameters.items():
+            if name == "chat": continue
+
             prop = {"type": _TYPE_MAP.get(param.annotation, "string")}
             desc = param_descriptions.get(name)
             if desc:
@@ -483,6 +485,8 @@ class ToolLoader:
         """Render 'name: type (required)' for each parameter of a signature."""
         parts = []
         for name, param in sig.parameters.items():
+            if name == "chat": continue
+
             target = self._simple_annotation(param.annotation)
             label = _TYPE_MAP[target] if target else "any"
             marker = "" if param.default is not inspect.Parameter.empty else " (required)"

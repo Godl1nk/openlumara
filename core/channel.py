@@ -44,47 +44,31 @@ class Channel:
     category = ""
 
     def __init__(self, manager, is_user_channel=False):
+        # instances
         self.manager = manager
         self.name = core.modules.get_name(self) # shorthand alias
-        self.commands = core.commands.Commands(self)
-        self._last_cmd_was_temporary = False
-
-        # cache group_history() results
-        self._grouped_history_cache = {"key": None, "turns": None, "count": 0}
-
-        self.queued_message = None # mid-stream steering for the next agentic round
-        self.sending_message = False
-
-        self.context = core.context.Context(self) # each channel has its own context window
-        # the path to a channel's chat is: channel -> context -> chat
-
-        self.console_buffer = [] # used to log system messages
-
         self.tc_manager = core.toolcalls.ToolcallManager(self)
         self.turncollector = core.turns.TurnCollector(self)
         self.tool_loader = core.tool_loader.ToolLoader(self)
         self.tool_loader.register_meta_tools()
-        self.force_disable_tools = False
-        self.override_tools = None
+        self.commands = core.commands.Commands(self)
 
-        # used to track whether to preserve reasoning
-        # for only the current "agentic turn"
-        # (so that reasoning from older toolcalls can be discarded)
-        self.agentic_loop_start: int = -1
+        # UI-agnostic chat history system - save/load context windows from save file!
+        self.chats = core.chats.Chats(self)
+
+        # properties
+        self.focused_chat_id = core.storage.StorageText(os.path.join("chats", self.name, "last_used"))
+        
+        # buffers and caches
+        self.console_buffer = [] # used to log system messages
+
+        # flags
+        self._last_cmd_was_temporary = False
 
         # load channel config
         self.config = core.config.ConfigManager(core.config.config, ["channels" if not is_user_channel else "user_channels", "settings", self.name])
 
         self._shutting_down = False
-
-        # start the "push queue" which handles messages that are pushed to channels without
-        # the user first sending a message. this is what powers announcements and the like
-        self.push_queue = asyncio.Queue()
-        self._queue_task = None
-
-        # gate that holds deferred pushes while a toolcall chain is running.
-        self._chain_idle = asyncio.Event()
-        self._chain_idle.set()
 
         # Persistent state for the tool renderer
         self._tool_state = {
@@ -95,11 +79,13 @@ class Channel:
 
     async def init(self):
         """async class constructor. gets called by manager._load_channels()"""
-        await self.context.chat.autoload()
+        # create a new chat if there are none yet
+        if not self.chats.data:
+            chat = await self.chats.new()
+            await self.chats.set_focus(chat.get("id"))
 
     # ------------------
     # Events
-    # ------------------
     async def run(self):
         # stub, meant for derivative channels to override
         pass
@@ -119,38 +105,17 @@ class Channel:
         """internal shutdown function. gets called by the manager before on_shutdown()"""
 
         self._shutting_down = True
-        if self._queue_task:
-            self._queue_task.cancel()
-            try:
-                await self._queue_task
-            except asyncio.CancelledError:
-                pass
+        for chat in self.chats._instance_cache.values():
+            if chat._queue_task:
+                chat._queue_task.cancel()
+                try:
+                    await chat._queue_task
+                except asyncio.CancelledError:
+                    pass
 
     async def on_shutdown(self):
         """overridable method that runs on the channel's shutdown"""
         pass
-
-    async def _push_consumer(self):
-        """Consumes messages from the queue and triggers on_push sequentially"""
-        while not getattr(self, "_shutting_down", False):
-            try:
-                # wait with pushing messages into the channel until the turn is complete
-                message, defer = await self.push_queue.get()
-                if defer:
-                    await self._chain_idle.wait()
-                    # add to context only after the gate opens, so the message
-                    # lands strictly after the assistant's final message
-                    await self.context.chat.messages.add(message)
-
-                await self.on_push(self.format_message(message))
-                self.push_queue.task_done()
-            except asyncio.CancelledError:
-                break
-            except Exception as e:
-                # Always log full traceback for easier debugging
-                self.log(self.name, traceback.format_exc())
-                self.log(self.name, f"error in message consumer: {str(e)}")
-                await asyncio.sleep(0.5)
 
     def log(self, category: str, message: str):
         """
@@ -179,12 +144,7 @@ class Channel:
         """
         pass
 
-    async def _start_push_queue(self):
-        if not hasattr(self, "on_push"):
-            return
-        self._queue_task = asyncio.create_task(self._push_consumer())
-
-    async def on_push(self, message: dict):
+    async def on_push(self, chat, message: dict):
         """
         overridable method that should immediately display a message in your channel.
         used by modules all over the framework, such as the scheduler, calendar, and so on,
@@ -200,10 +160,11 @@ class Channel:
         """Overridable method that triggers when the auto-installer uninstalls the dependencies for a channel"""
         pass
 
-    # -- AI GENERATED CODE (GPT-6) :: 2026-12-02 07:46 +08:00 harness:Codex
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:52 +08:00 harness:Antigravity
     # Modules detect optional UI hooks by checking whether the channel implements them.
     if TYPE_CHECKING:
-        async def on_ask(self, question: str, options: list, multiple_choice: bool = False): ...
+        async def on_ask(self, question: str, options: list = ..., multiple_choice: bool = False): ...
+        async def on_form(self, title: str, fields: list, description: str): ...
         async def on_wizard(self, title: str, steps: list): ...
         async def on_confirm(self, message: str) -> bool: ...
 
@@ -217,33 +178,7 @@ class Channel:
                 reasoning.append(token.get("content"))
             yield token
 
-    async def push_stream(self, stream):
-        """
-        call this from any channel in order to send a stream into the channel without needing the user's input
-        for example: self.push_stream(self.send_stream('blah'))
-
-        the channel's overridable on_stream() method will then take the pushed stream and loop through its tokens
-        (if it is defined)
-
-        returns the final message as a chat completions message object that
-        can be used however you wish
-        """
-        content = []
-        reasoning = []
-
-        # this is just a wrapper that accumulates the tokens,
-        # so call the real event callback
-        await self.on_stream(self.accumulate_stream(stream, content, reasoning))
-
-        msg = {"role": "assistant"}
-        if reasoning:
-            msg["reasoning_content"] = "".join(reasoning)
-        if content:
-            msg["content"] = "".join(content)
-
-        return msg
-
-    async def on_stream(self, stream):
+    async def on_stream(self, chat, stream):
         """
         overridable method that takes a stream object and lets you loop through the tokens in it in order to render them
 
@@ -255,37 +190,58 @@ class Channel:
         async for token in stream:
             pass
 
-    async def push(self, message, defer=True, add_to_context=True):
-        """push a message to the push queue, which will instantly display it in all channels"""
+    # -------------------------
 
-        if not hasattr(self, "push_queue"):
-            return False
+    # -------------------------
+    # Shortcuts and backwards compat
+    async def send(self, message, chat=None, **kwargs):
+        chat = chat or await self.chats.get_focused()
+        return await chat.send(message, **kwargs)
 
-        # message can be either a str or a dict.
-        # if dict, just use it as-is
-        # otherwise, turn it into an openAI message dict
-        if not isinstance(message, dict):
-            message = {"role": "assistant", "content": str(message)}
+    async def send_stream(self, message, chat=None, **kwargs):
+        chat = chat or await self.chats.get_focused()
+        async for token in chat.send_stream(message, **kwargs):
+            yield token
+    async def push(self, message, chat=None, defer=True, add_to_context=True):
+        chat = chat or await self.chats.get_focused()
+        return await chat.push(message, defer=defer, add_to_context=add_to_context)
 
-        # deferred messages are added to context by _push_consumer() once the
-        # turn is done, so they can't end up between the toolcall chain and
-        # the final message. non-persisted pushes (add_to_context=False) are
-        # display-only; used for UI notices that must not become history.
-        if not defer and add_to_context:
-            await self.context.chat.messages.add(message)
+    @property
+    def context(self):
+        """this one is purely just for backwards compatibility with modules
+        from before i refactored chats to support concurrent design"""
+        loop = asyncio.get_running_loop()
+        chat = loop.run_until_complete(None, self.chats.get_focused)
+        return chat.context
+    # -------------------------
 
-        await self.push_queue.put((message, defer))
-
-    def _queued_descriptor(self, queued_message):
-        """converts a queued steering message to plaintext"""
-        text = self._extract_content(queued_message)
-        if not text:
-            filenames = [f for f in (queued_message.get("_metadata") or {}).get("filenames", []) if f]
-            text = ", ".join(filenames) if filenames else "[attachment]"
-        return {"content": text, "is_cmd": False}
+    # --------------------
+    # Helper methods
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:48 +08:00 harness:Antigravity
+    def _apply_request_tool_policy(self, options, chat=None):
+        fixed = options.get("tools")
+        force_disable = getattr(chat, "force_disable_tools", False) or getattr(self, "force_disable_tools", False)
+        override = getattr(chat, "override_tools", None)
+        if override is None:
+            override = getattr(self, "override_tools", None)
+        if force_disable or not options.get("use_tools", True) or not core.config.get("model", "use_tools"):
+            fixed = []
+        elif override is not None:
+            if fixed is None:
+                fixed = override
+            else:
+                allowed = {tool["function"]["name"] for tool in override}
+                fixed = [tool for tool in fixed if tool["function"]["name"] in allowed]
+        if fixed is not None:
+            fixed = [tool for tool in fixed if tool["function"]["name"] not in self.tool_loader.meta_tool_names]
+        options["tools"] = self.tool_loader.tools_for_request(fixed)
+        return fixed
 
     def _merge_user_messages(self, existing, new_message):
-        """Merge two user messages, combining text or multimodal blocks."""
+        """
+        merge two chat completions user messages into one.
+        text merges with a newline, multimodal content merges as blocks.
+        """
         if not existing:
             return new_message
 
@@ -306,6 +262,7 @@ class Channel:
                 + to_blocks(new_content)
             )
 
+        # merge attachment metadata so previews keep working
         new_meta = new_message.get("_metadata")
         if new_meta:
             meta = existing.setdefault("_metadata", {"filenames": []})
@@ -313,46 +270,6 @@ class Channel:
 
         return existing
 
-    async def queue_steering_message(self, message, files=None, commands_authorized=False):
-        """Queue a mid-stream message for the next safe agentic round boundary."""
-        if isinstance(message, dict):
-            message = message.get("content", "")
-
-        cmd_prefix = core.config.get("core", "cmd_prefix").strip().lower()
-        if isinstance(message, str) and message.strip().lower().startswith(cmd_prefix):
-            try:
-                await self.commands.process_input(message, authorized=commands_authorized)
-            except Exception as e:
-                self.log(self.name, f"Error while executing steering command: {core.detail_error(e)}")
-            return None
-
-        new_message = await self._process_multimodal(message=message, files=files)
-        if new_message is None:
-            return None
-
-        # no await between read and write, so concurrent steering can't clobber
-        self.queued_message = self._merge_user_messages(self.queued_message, new_message)
-        return self._queued_descriptor(self.queued_message)
-
-    async def drain_queued_message(self):
-        """Inject the queued steering message at a tool-call round boundary."""
-        if self.queued_message is None:
-            return []
-
-        queued = self.queued_message
-        self.queued_message = None
-
-        # mark it so web UI push handling knows this was already surfaced
-        # through the steering queue instead of a regular user message
-        queued.setdefault("_metadata", {})["steering"] = True
-
-        # defer=False inserts it into context before the next request is built
-        await self.push(queued, defer=False)
-        return [self._queued_descriptor(queued)]
-
-    # --------------------
-    # Helper methods
-    # --------------------
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
 
@@ -388,180 +305,11 @@ class Channel:
 
         # fallback
         return ""
+    # ---------------------
+
 
     # ---------------------
-    # Content Processors
-    # ---------------------
-    @staticmethod
-    def _sniff_mime(data: bytes) -> str:
-        """Guess mime type from magic bytes"""
-        if not data:
-            return "application/octet-stream"
-        if data.startswith(b"\x89PNG\r\n\x1a\n"):
-            return "image/png"
-        if data.startswith(b"\xff\xd8\xff"):
-            return "image/jpeg"
-        if data.startswith(b"GIF87a") or data.startswith(b"GIF89a"):
-            return "image/gif"
-        if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-            return "image/webp"
-        if data.startswith(b"BM"):
-            return "image/bmp"
-        if data[:4] in (b"II*\x00", b"MM\x00*"):
-            return "image/tiff"
-        if data.startswith(b"%PDF-"):
-            return "application/pdf"
-        if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
-            return "audio/wav"
-        if data[:4] == b"\x1a\x45\xdf\xa3":
-            return "audio/webm"  # matroska/webm EBML header
-        if data[4:8] == b"ftyp":
-            brand = data[8:12]
-            if brand in (b"M4A ", b"M4B ", b"M4P ", b"mp42", b"isom", b"iso2"):
-                return "audio/mp4"
-        if data[0] == 0xFF and len(data) > 1 and (data[1] & 0xF6) == 0xF0:
-            return "audio/aac"  # ADTS frame sync
-        if data.startswith(b"OggS"):
-            return "audio/ogg"  # opus/vorbis/speex all share this container
-        if data.startswith(b"fLaC"):
-            return "audio/flac"
-        if data[4:8] == b"ID3\x0a" or (len(data) > 1 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0):
-            return "audio/mpeg"
-        return "application/octet-stream"
-
-    async def _process_multimodal(self, message: str = None, files: list = None) -> list:
-        """
-        Converts a list of file handler objects into an openAI API multimodal message object,
-        allowing the AI to process images, audio, etc.
-
-        For sending through send() and send_stream()
-
-        Structure is:
-        {
-            "my_file.png": (file handler object),
-            "my_audio.mp3": (file handler object),
-            and so on
-        }
-        """
-        content_blocks = []
-
-        # if the message was a list... this was already multimodal, so dont modify
-        if isinstance(message, list):
-            return {"role": "user", "content": message}
-
-        if not message and not files:
-            # wtf why would you do that
-            return None
-
-        # if no files were provided, just return the content unmodified
-        if not files:
-            return {"role": "user", "content": message}
-
-        filenames = []
-
-        # otherwise add the text message as a text block
-        if message:
-            content_blocks.append({"type": "text", "text": message})
-            filenames.append("") # so that indexes match
-
-        format_map = {
-            "audio/wav": "wav", "audio/mp3": "mp3", "audio/mpeg": "mp3",
-            "audio/ogg": "ogg", "audio/flac": "flac",
-            "audio/webm": "webm", "audio/mp4": "mp4", "audio/aac": "mp4",
-        }
-
-        message_dict = {"role": "user"}
-
-        for filename, file_data in files.items():
-            if not file_data:
-                continue
-
-            # let module hooks process files in their own way
-            blocks = await self._module_process_upload(filename, file_data)
-            if blocks:
-                for module_name, block in blocks:
-                    content_blocks.append(block)
-                    filenames.append(f"{filename} (processed by {module_name})")
-                continue
-
-            mime_type = self._sniff_mime(file_data)
-
-            if mime_type.startswith("image/"):
-                b64 = base64.b64encode(file_data).decode("utf-8")
-                content_blocks.append({
-                    "type": "image_url",
-                    "image_url": {"url": f"data:{mime_type};base64,{b64}"}
-                })
-
-            elif mime_type.startswith("audio/"):
-                b64 = base64.b64encode(file_data).decode("utf-8")
-                content_blocks.append({
-                    "type": "input_audio",
-                    "input_audio": {
-                        "data": b64,
-                        "format": format_map.get(mime_type, "wav")
-                    }
-                })
-
-            elif mime_type == "application/pdf":
-                try:
-                    from pypdf import PdfReader
-                    reader = PdfReader(io.BytesIO(file_data))
-                    text_parts = []
-                    for page in reader.pages:
-                        page_text = page.extract_text()
-                        if page_text:
-                            text_parts.append(page_text)
-                    combined = "\n\n".join(text_parts)
-                    content_blocks.append({
-                        "type": "text",
-                        "text": f"File: {filename}\n\n```pdf\n{combined}\n```"
-                    })
-                except Exception as e:
-                    content_blocks.append({
-                        "type": "text",
-                        "text": f"[Error extracting PDF '{filename}': {e}]"
-                    })
-
-            else:
-                try:
-                    content_blocks.append({
-                        "type": "text",
-                        "text": f"File: {filename}\n\n```{file_data.decode('utf-8')}```"
-                    })
-                except UnicodeDecodeError:
-                    content_blocks.append({
-                        "type": "text",
-                        "text": f"[Binary file: {filename}]"
-                    })
-
-            filenames.append(filename)
-
-        if content_blocks:
-            message_dict["content"] = content_blocks
-            message_dict["_metadata"] = {"filenames": filenames}
-            return message_dict
-
-        return {"role": "user", "content": message}
-
-    async def _module_process_upload(self, filename: str, file_data: bytes):
-        """let modules replace multimodal content blocks with their own processed versions"""
-        block_mods = []
-
-        for module_name, module in self.manager.modules.items():
-            try:
-                # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-25 07:38 +08:00 harness:Codex
-                hook = getattr(module, "on_upload", None)
-                if hook is None:
-                    continue
-                block = await hook(filename, file_data) if asyncio.iscoroutinefunction(hook) else hook(filename, file_data)
-                if isinstance(block, dict) and block.get("type"):
-                    block_mods.append((module_name, block))
-            except Exception as error:
-                self.log("module error", f"{module_name}: in on_upload(): {core.detail_error(error)}")
-
-        return block_mods
-
+    # Formatters
     def format_message(self, orig_message: dict):
         formatted = ""
 
@@ -632,423 +380,6 @@ class Channel:
 
         self._tool_state["raw_args"] = args_str
         return delta
-
-    # -------------------------
-    # The actual sending logic
-    # -------------------------
-    async def _send_preprocess(self, message: str, files: list = None, commands_authorized = False, prepare_only: bool = False):
-        """
-        internal helper function so that send() and send_stream()
-        both use many of the same code paths and i don't have to keep maintaining each one individually
-        """
-        await self._set_as_active_channel()
-        user_message = message
-
-        self.context._overflow_warned = False
-
-        # sometimes legacy parts of the openlumara framework still send dicts.
-        # that is not supposed to happen, and i need to find the code that does it
-        # so, TODO: find the legacy code that calls channel.send()/send_stream() with dicts
-        # but for now.. to avoid breaking everything, i'll convert
-        if isinstance(user_message, dict):
-            user_message = user_message.get("content", "")
-
-        if isinstance(user_message, str):
-            # process any commands
-            is_cmd = user_message.strip().lower().startswith(
-                core.config.get("core", "cmd_prefix").strip().lower()
-            )
-
-            if is_cmd:
-                try:
-                    cmd_response = await self.commands.process_input(user_message, authorized=commands_authorized)
-                except Exception as e:
-                    self.log(self.name, f"Error while executing command: {core.detail_error(e)}")
-                    # no need to add a message to context here, as process_input() already does that
-                    return {"type": "error", "content": str(core.detail_error(e))}
-
-                if cmd_response:
-                    # process_input already adds to context
-                    return {"type": "cmd_response", "content": str(cmd_response), "is_cmd": True}
-                else:
-                    return {"type": "blank"}
-
-            # apply any on_user_message() hooks
-            for module_name, module in self.manager.modules.items():
-                if hasattr(module, "on_user_message"):
-                    try:
-                        if asyncio.iscoroutinefunction(module.on_user_message):
-                            usr_msg_result = await module.on_user_message(user_message)
-                        else:
-                            usr_msg_result = module.on_user_message(user_message)
-                    except Exception as e:
-                        self.log("module error", f"{module_name}: in on_user_message(): {core.detail_error(e)}")
-
-                    if usr_msg_result is False:
-                        await self.context.chat.messages.add({"role": "user", "content": user_message})
-                        return {"type": "module_intercept"}
-                    elif usr_msg_result is not None:
-                        user_message = usr_msg_result
-
-        # apply multimodal content if applicable
-        user_message_processed = await self._process_multimodal(message=user_message, files=files)
-
-        # and add the user's message to context
-        add_success = await self.context.chat.messages.add(user_message_processed)
-        if not add_success:
-            return {"type": "error", "content": "Unknown error while adding user message to context"}
-
-        # mark the start of the current agentic loop
-        self.agentic_loop_start = len(await self.context.chat.messages.get()) - 1
-
-        # stream callers announce the message before paying for the connection
-        if prepare_only:
-            return {"type": "prepared", "user_message": user_message_processed.get("content")}
-
-        finished = await self._send_finish_preprocess()
-        if finished["type"] == "error":
-            return finished
-
-        # and return the results for use in send() and send_stream()
-        return {"type": "ready", "user_message": user_message_processed.get("content"), "context": finished["context"]}
-
-    async def _send_finish_preprocess(self):
-        """Connect to the API and build the context window (can block on a model swap)."""
-        # reconnect if needed
-        try:
-            await self.manager.API.attempt_connect()
-        except core.api.APIError as e:
-            return {"type": "error", "content": str(e)}
-
-        # build the context window
-        context = await self.context.get(system_prompt=True, end_prompt=True)
-        return {"type": "ready", "context": context}
-
-    async def _send_postprocess(self, assistant_message, add_to_context=True):
-        if add_to_context:
-            await self.context.chat.messages.add(assistant_message)
-
-        # run module event hooks
-        for module_name, module in self.manager.modules.items():
-            if hasattr(module, "on_assistant_message"):
-                try:
-                    if asyncio.iscoroutinefunction(module.on_assistant_message):
-                        await module.on_assistant_message(assistant_message.get("content", ""))
-                    else:
-                        module.on_assistant_message(assistant_message.get("content", ""))
-                except Exception as e:
-                    self.log("module error", f"{module_name}: in on_assistant_message(): {core.detail_error(e)}")
-
-    def _build_final_assistant_message(self, final_content = None, final_reasoning = None):
-        # python has a bug where, if you pass a default value in the function definition,
-        # all calls to the function then share the reference to that value,
-        # which, well, pollutes future calls...
-
-        if final_content is None:
-            final_content = []
-        if final_reasoning is None:
-            final_reasoning = []
-
-        assistant_message = {
-            "role": "assistant",
-            "content": "".join(final_content)
-        }
-
-        if final_reasoning:
-            assistant_message["reasoning_content"] = "".join(final_reasoning)
-
-        return assistant_message
-
-    async def throw_stream_error(self, error):
-        """
-        helper method to make throwing errors during a stream consistent
-        since it's easy to forget to add an error to context in addition to yielding it..
-        """
-        # add the error message to context
-        await self.context.chat.messages.add({"role": "assistant", "content": f"Error: {error}"})
-
-        # and pass it on to yield
-        return {"type": "error", "content": error}
-
-    async def send(self, message: str, files: list = None, commands_authorized=False, add_to_context=True, **kwargs):
-        """sends a message to the AI from within the current channel"""
-
-        if self.sending_message:
-            await self.queue_steering_message(message, files=files, commands_authorized=commands_authorized)
-            return
-
-        # reset push defer flag
-        self._chain_idle.clear()
-        self.sending_message = True
-        try:
-            result = await self._send_inner(message, files=files, commands_authorized=commands_authorized, add_to_context=add_to_context, **kwargs)
-
-            while self.queued_message is not None:
-                queued = self.queued_message
-                self.queued_message = None
-                result = await self._send_inner(
-                    queued.get("content"),
-                    files=None,
-                    commands_authorized=commands_authorized,
-                    add_to_context=add_to_context,
-                    **kwargs
-                )
-            return result
-        finally:
-            self._chain_idle.set()
-            self.sending_message = False
-            if self.queued_message is not None:
-                await self.drain_queued_message()
-
-    # -- AI GENERATED CODE (GPT-6) :: 2026-11-21 18:18:00 +08:00 harness:Codex
-    def _apply_request_tool_policy(self, options):
-        fixed = options.get("tools")
-        if self.force_disable_tools or not options.get("use_tools", True) or not core.config.get("model", "use_tools"):
-            fixed = []
-        elif self.override_tools is not None:
-            if fixed is None:
-                fixed = self.override_tools
-            else:
-                allowed = {tool["function"]["name"] for tool in self.override_tools}
-                fixed = [tool for tool in fixed if tool["function"]["name"] in allowed]
-        if fixed is not None:
-            fixed = [tool for tool in fixed if tool["function"]["name"] not in self.tool_loader.meta_tool_names]
-        options["tools"] = self.tool_loader.tools_for_request(fixed)
-        return fixed
-
-    async def _send_inner(self, message: str, files: list = None, commands_authorized=False, add_to_context=True, **kwargs):
-        # preprocessing (API connection logic, command processing, user message module hooks, etc)
-        processed = await self._send_preprocess(message, files, commands_authorized)
-        match processed["type"]:
-            case "cmd_response":
-                return self.format_message({"role": "assistant", "content": processed["content"]})
-            case "blank":
-                return
-            case "module_intercept":
-                return
-            case "error":
-                return {"role": "assistant", "content": processed["content"]}
-
-        # request the AI response and add it to context
-        fixed_tools = self._apply_request_tool_policy(kwargs)
-        try:
-            response = await self.manager.API.send(processed["context"], **kwargs)
-        # handle any errors
-        except core.api.APIError as e:
-            self.log("api", e)
-            return {"role": "assistant", "content": str(e)}
-
-        # make a copy of the response message and edit it
-        assistant_message = dict(response)
-        assistant_message["role"] = "assistant"
-
-        tool_calls = assistant_message.get("tool_calls")
-        if tool_calls:
-            # process() does all the toolcalling, but it also returns the raw toolcall stream for our own use
-            final_message = None
-
-            async for sub_token in self.tc_manager.process(
-                assistant_message,
-                push=True, tools=fixed_tools
-            ):
-                if sub_token.get("type") == "final":
-                    final_message = sub_token.get("content")
-
-            if final_message:
-                await self._send_postprocess(final_message)
-                return self.format_message(final_message)
-            return None
-
-        # postprocessing ( mainly assistant message module hooks, but this can be extended later :) )
-        await self._send_postprocess(assistant_message, add_to_context=add_to_context)
-        return self.format_message(assistant_message)
-
-    async def send_stream(self, message: str, files: list = None, commands_authorized=False, add_to_context=True, **kwargs):
-        """sends a message to the AI from within the current channel, streaming version"""
-
-        if self.sending_message:
-            await self.queue_steering_message(message, files=files, commands_authorized=commands_authorized)
-            return
-
-        # reset push defer flag
-        self._chain_idle.clear()
-        self.sending_message = True
-        try:
-            async for token in self._send_stream_inner(message, files=files, commands_authorized=commands_authorized, add_to_context=add_to_context, **kwargs):
-                yield token
-
-            while self.queued_message is not None:
-                queued = self.queued_message
-                self.queued_message = None
-
-                async for token in self._send_stream_inner(
-                    queued.get("content"),
-                    files=None,
-                    commands_authorized=commands_authorized,
-                    add_to_context=add_to_context,
-                    emit_user_message=False,
-                    steering_descriptor=self._queued_descriptor(queued),
-                    **kwargs
-                ):
-                    yield token
-        finally:
-            self._chain_idle.set()
-            self.sending_message = False
-            if self.queued_message is not None:
-                await self.drain_queued_message()
-
-    async def _send_stream_inner(self, message: str, files: list = None, commands_authorized=False, add_to_context=True, emit_user_message=True, steering_descriptor=None, **kwargs):
-        # preprocess in two stages: commands/hooks/persist first, then connect.
-        # the user's message is announced between them so the bubble doesn't
-        # wait on the API connection (which can block on a model swap)
-        processed = await self._send_preprocess(message, files, commands_authorized, prepare_only=True)
-
-        match processed["type"]:
-            case "cmd_response":
-                # immediately yield both the user message and the command response, so that they both display
-                yield {"type": "user_message", "content": message, "is_cmd": True}
-                yield {"type": "content", "content": processed["content"], "is_cmd": True}
-                return
-            case "blank":
-                yield {"type": "content", "content": "BLANK"}
-                return
-            case "module_intercept":
-                # let modules intercept messages, stopping the rest of the chain and doing whatever with the contents of the message
-                # in on_user_message()
-                return
-            case "error":
-                # immediately yield the user message
-                yield {"type": "user_message", "content": message, "is_cmd": True}
-                yield await self.throw_stream_error(processed["content"])
-                return
-
-        user_message = processed.get("user_message") #alias for readability
-
-        # yield user message as a special token for display in UI's (because user message can be modified by module hooks).
-        # it is already persisted at this point, so UI reloads see it too;
-        # connecting to the API happens afterwards on purpose
-        if emit_user_message:
-            yield {"type": "user_message", "content": user_message}
-
-        finished = await self._send_finish_preprocess()
-        if finished["type"] == "error":
-            yield await self.throw_stream_error(finished["content"])
-            return
-        processed = {**processed, **finished}
-
-        if steering_descriptor is not None:
-            # the merged steering message is now in context; UI can pop its queue
-            yield {"type": "queue_flushed", "content": [steering_descriptor], "end_of_chain": True}
-
-        # estimate tokens used for user message
-        user_message_token_estimation = 0
-        try:
-            user_message_token_estimation = await self.context.get_total_tokens()
-        except Exception as e:
-            self.log_error("Error while trying to estimate token use", e)
-            yield await self.throw_stream_error(f"Error while trying to estimate token use: {core.detail_error(e)}")
-            return
-
-        # yield so it updates throughout all channels that display token count
-        yield {"type": "token_usage", "content": user_message_token_estimation, "source": "estimation"}
-
-        final_content = []
-        final_reasoning = []
-        tc_response = None
-        tool_calls_occurred = False
-        fetched_token_usage = False
-
-        # and stream the response to the caller of this method
-        fixed_tools = self._apply_request_tool_policy(kwargs)
-        try:
-            stream = self.manager.API.send_stream(processed.get("context"), **kwargs)
-        except Exception as e:
-            yield await self.throw_stream_error(f"Error while starting stream: {core.detail_error(e)}")
-            return
-
-        try:
-            async for token in stream:
-                token_type = token.get("type")
-
-                # handle any errors
-                if token_type == "error":
-                    self.log(self.name, f"Error: {token.get('content')}")
-
-                    # add the content that has been accumulated so far, so that we don't lose incomplete messages
-                    assistant_message = self._build_final_assistant_message(final_content, final_reasoning)
-                    await self.context.chat.messages.add(assistant_message)
-
-                    yield await self.throw_stream_error(token.get("content"))
-                    return
-
-                # always yield the token to the caller
-                yield token
-
-                if token_type == "content":
-                    # this is a normal piece of streamed text
-                    final_content.append(token.get("content"))
-                elif token_type == "reasoning":
-                    final_reasoning.append(token.get("content"))
-                elif token_type == "tool_call_delta":
-                    # yay toolcall arg streaming!
-                    pass
-                elif token_type == "tool_calls":
-                    tool_calls_occurred = True
-                    toolcall_request = await self.tc_manager._build_recursive_request(token, final_content, final_reasoning)
-
-                    # the AI has decided to call a tool, so now we start the recursive toolcall loop (aka agentic loop)
-                    # AI calls tool -> gets response -> decides whether it needs to call more tools -> does so if needed -> gets response -> rinse and repeat
-                    async for sub_token in self.tc_manager.process(toolcall_request, tools=fixed_tools):
-                        if sub_token.get("type") == "final":
-                            # this is the final message in the recursive toolcalling loop, so we add it to context
-                            await self.context.chat.messages.add(sub_token.get("content"))
-
-                        yield sub_token
-                elif token_type == "tool":
-                    # this is a toolcall response.. we only need to yield it
-                    pass
-                elif token_type == "token_usage":
-                    # this is the final token usage count, usually emitted at the end of the stream
-                    token_usage = token.get("content")
-                    if isinstance(token_usage, int):
-                        if token_usage > 0:
-                            # cache the API's reported token usage
-                            # all context measurement methods will then use it from this point on
-                            await self.context.record_api_usage(token_usage)
-
-                            fetched_token_usage = True
-        except asyncio.CancelledError:
-            # if the stream is cancelled at this level, we need to handle the accumulated content in a special way
-
-            if tool_calls_occurred:
-                # since at this point, tc_manager.process() has added a bunch of messages with content, reasoning, and toolcalls and their responses to context
-                # tc_manager.process() takes care of it, finalizing the last message and adding it to context
-                # so we just abort
-                return
-            else:
-                # otherwise, we actually want the normal assistant message adding path to be taken
-                pass
-        except Exception as e:
-            yield await self.throw_stream_error(str(e))
-
-        if tool_calls_occurred:
-            # if tool calls occurred, tc_manager has already added the final
-            # message to context, so we can publish and abort early here
-            yield {
-                "type": "token_usage",
-                "content": await self.context.get_total_tokens(),
-                "source": "API" if fetched_token_usage else "estimation",
-            }
-            return
-
-        assistant_message = self._build_final_assistant_message(final_content, final_reasoning)
-        await self._send_postprocess(assistant_message, add_to_context=add_to_context)
-
-        yield {
-            "type": "token_usage",
-            "content": await self.context.get_total_tokens(),
-            "source": "API" if fetched_token_usage else "estimation",
-        }
 
     async def format_stream_for_text(self, stream, chunk_size=None, use_markdown=True, strings: dict = None, show_indicators=True):
         """
@@ -1329,8 +660,7 @@ class Channel:
                         step_obj = {"step": sn, "content": "", "reasoning_content": ""}
                     async for out in emit_step_text(step_obj):
                         yield out
-
-
+    # -------------------------
 
     async def group_stream(self, stream):
         """
@@ -1346,42 +676,3 @@ class Channel:
         """
         async for partial_turn in self.turncollector.group_stream(stream):
             yield partial_turn
-
-    async def group_history(self):
-        """
-        takes a list of messages and turns it into turns that are identical to the ones shown by get_turns_stream()
-        for displaying message history in the same grouped turns format
-        """
-        messages = self.context.chat.messages
-        # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-25 07:38 +08:00 harness:Codex
-        key = (messages, messages.revision, messages.last_edit_revision)
-        cache = self._grouped_history_cache
-
-        if cache["key"] == key:
-            return cache["turns"]
-
-        data = await messages.get()
-        turns = None
-
-        if (cache["key"] is not None and cache["key"][0] is messages
-                and cache["key"][2] == messages.last_edit_revision and len(data) >= cache["count"]):
-            if cache["turns"] and cache["turns"][-1]["role"] == "assistant":
-                boundary = cache["turns"][-1]["first_message_index"]
-                prefix = cache["turns"][:-1]
-            else:
-                boundary = cache["count"]
-                prefix = cache["turns"]
-
-            tail = await self.turncollector.group_history(data[boundary:], offset=boundary)
-            turns = prefix + tail
-
-        if turns is None:
-            # no usable cache, a chat switch, or a mid-history mutation
-            turns = await self.turncollector.group_history(data)
-
-        self._grouped_history_cache = {
-            "key": key,
-            "turns": turns,
-            "count": len(data),
-        }
-        return turns

@@ -35,7 +35,7 @@ def _storage_open(path: str = None, mode: str = "r", base: str = None, rel: str 
 
 class StorageList(list):
     """subclassed list that handles storage of data. supports a variety of storage formats."""
-    def __init__(self, name: str, type: str, manager=None, path=None, autoload=True, *args):
+    def __init__(self, name: str, type: str, manager=None, path=None, autoload=True, temporary=False, *args):
         super().__init__(*args)
 
         # default to openlumara data folder if no path specified
@@ -45,6 +45,11 @@ class StorageList(list):
         self.path = core.sandbox_path(path, name)
         self.name = name
         self.binary = False
+
+        # global temporary flag overrides the instance one
+        self.temporary = temporary
+        if TEMPORARY:
+            self.temporary = True
 
         # create path if it doesnt exist
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
@@ -84,7 +89,7 @@ class StorageList(list):
             self.manager = manager
 
         if os.path.exists(self.path):
-            if autoload and not TEMPORARY:
+            if autoload and not self.temporary:
                 self.load()
         else:
             self.save()
@@ -128,7 +133,7 @@ class StorageList(list):
 
     def save(self):
         """save content to file"""
-        if TEMPORARY:
+        if self.temporary:
             return True
 
         match self.type:
@@ -178,7 +183,7 @@ class StorageList(list):
         self._update_mtime()
 
     def get(self, *args, **kwargs):
-        if not TEMPORARY:
+        if not self.temporary:
             self.load()
 
         return super().__getitem__(args[0])
@@ -189,7 +194,7 @@ class StorageList(list):
 
 class StorageDict(dict):
     """subclassed dict that handles storage of data. supports a variety of storage formats."""
-    def __init__(self, name: str, type: str, manager=None, path=None, autoload=True, override_temporary=False, file_mode: int = None, *args):
+    def __init__(self, name: str, type: str, manager=None, path=None, autoload=True, temporary=False, file_mode: int = None, *args):
         super().__init__(*args)
         self.file_mode = file_mode
 
@@ -199,15 +204,22 @@ class StorageDict(dict):
 
         self.path = core.sandbox_path(path, name)
 
+        # global temporary flag overrides the instance one
+        self.temporary = temporary
+        if TEMPORARY:
+            self.temporary = True
+
         self.name = name
         self.binary = False
 
         # create path if it doesnt exist
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
 
+        # allow force-disabling temporary mode even when the global flag is on
         # this is mainly for the config, so that we can still make changes in temporary mode
         # but who knows what it might be needed for in the future
-        self.override_temporary = override_temporary
+        if TEMPORARY and temporary is False:
+            self.temporary = False
 
         # -- AI GENERATED CODE (Qwen3.8-Flash-Next-Gufo) :: (2026-11-24) harness:openlumara
         # when False, json is dumped compact (no indent). see StorageList.
@@ -249,7 +261,7 @@ class StorageDict(dict):
             self.manager = manager
 
         if os.path.exists(self.path):
-            if autoload and not (TEMPORARY and not self.override_temporary):
+            if autoload and not self.temporary:
                 self.load()
         else:
             self.save()
@@ -356,7 +368,7 @@ class StorageDict(dict):
 
     def save(self):
         """save content to file"""
-        if TEMPORARY and not self.override_temporary:
+        if self.temporary:
             return True
 
         match self.type:
@@ -523,7 +535,7 @@ class StorageDict(dict):
         return True
 
     def get(self, *args, **kwargs):
-        if not TEMPORARY and not self.override_temporary:
+        if not self.temporary:
             self.load()
 
         return super().get(*args)
@@ -546,7 +558,7 @@ def _flatten_text(value):
 
 class StorageText:
     """simple class that saves its content to a text file"""
-    def __init__(self, name: str, manager=None, path=None, autoload=True, *args):
+    def __init__(self, name: str, manager=None, path=None, autoload=True, temporary=False, *args):
         super().__init__(*args)
 
         # default to openlumara data folder if no path specified
@@ -554,6 +566,11 @@ class StorageText:
             path = core.get_data_path()
 
         self.path = core.sandbox_path(path, name)
+
+        # global temporary flag overrides the instance one
+        self.temporary = temporary
+        if TEMPORARY:
+            self.temporary = True
 
         # create path if it doesnt exist
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
@@ -564,7 +581,7 @@ class StorageText:
         self._last_modified = 0.0
 
         if os.path.exists(self.path):
-            if autoload and not TEMPORARY:
+            if autoload and not self.temporary:
                 self.load()
         else:
             self.save()
@@ -576,7 +593,7 @@ class StorageText:
         self._data = str(new_data)
         self.save()
     def get(self):
-        if not TEMPORARY:
+        if not self.temporary:
             self.load()
         return str(self._data)
 
@@ -597,7 +614,7 @@ class StorageText:
         return self
 
     def save(self):
-        if TEMPORARY:
+        if self.temporary:
             return self
 
         with _storage_open(self.path, "w") as f:

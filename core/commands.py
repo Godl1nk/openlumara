@@ -4,6 +4,7 @@ import asyncio
 import datetime
 import json
 import shlex
+import inspect
 
 def _convert_type(value: str):
     """
@@ -184,7 +185,7 @@ class Commands:
         except ValueError as e:
             return None, None, []
 
-    async def process_input(self, content: str, authorized=False):
+    async def process_input(self, chat, content: str, authorized=False):
         """wrapper around the real _process_input, handles insertion of context"""
         cmd_prefix, cmd, args = await self._extract_cmd(content)
 
@@ -198,11 +199,10 @@ class Commands:
         if args:
             args_display += " "
             args_display += " ".join(args)
-
         # /new switches to a fresh chat, so recording the command in the current
         # one would leave a dangling user turn behind with no reply
         if cmd.lower().strip() != "new":
-            await self.channel.context.chat.messages.add({"role": "user", "content": f"{cmd_prefix}{cmd}{args_display}"}, cmd=True, ghost=use_temporary)
+            await chat.messages.add({"role": "user", "content": f"{cmd_prefix}{cmd}{args_display}"}, cmd=True, ghost=use_temporary)
 
         if len(cmd) <= 0:
             raise core.exceptions.UnauthorizedException("Command was somehow zero length. Aborting for security reasons.")
@@ -214,14 +214,14 @@ class Commands:
         if cmd is None or not content.startswith(cmd_prefix):
             return False
 
-        result = await self._process_input(content)
+        result = await self._process_input(chat, content)
 
         # insert command result into context, flagging as temporary if needed
-        await self.channel.context.chat.messages.add({"role": "assistant", "content": f"{result}"}, cmd=True, ghost=use_temporary)
+        await chat.messages.add({"role": "assistant", "content": f"{result}"}, cmd=True, ghost=use_temporary)
 
         return result
 
-    async def _process_input(self, content: str):
+    async def _process_input(self, chat, content: str):
         """processes user input and delegates to self or module commands"""
 
         cmd_prefix, cmd, args = await self._extract_cmd(content)
@@ -231,6 +231,10 @@ class Commands:
         if hasattr(self, f"cmd_{cmd_lookup}"):
             method = getattr(self, f"cmd_{cmd_lookup}")
             try:
+                # support a chat arg for the few commands that need it
+                # (such as /chat and /clear)
+                if "chat" in inspect.signature(method).parameters:
+                    return await method(args, chat=chat)
                 return await method(args)
             except Exception as e:
                 self.channel.log_error(f"error executing {cmd_lookup}", e)
@@ -239,6 +243,8 @@ class Commands:
         _, method = _module_command(cmd_lookup, self.channel.manager.modules)
         if method is not None:
             try:
+                if "chat" in inspect.signature(method).parameters:
+                    return await method(args, chat=chat)
                 return await method(args)
             except Exception as error:
                 self.channel.log_error("error while executing command", error)
@@ -276,19 +282,25 @@ class Commands:
         return "pong!"
     
     async def cmd_new(self, args: list):
-        result = await self.channel.context.chat.new()
+        chat = await self.channel.chats.new()
+        result = await self.channel.chats.set_focus(chat.get("id"))
         if result:
             return "New session started."
         return "Failed to start new session"
     
     async def cmd_clear(self, args: list):
-        result = await self.channel.context.chat.clear()
+        chat = await self.channel.chats.get_focused()
+        if not chat:
+            return "Somehow couldn't fetch the current chat"
+
+        result = await chat.clear()
         if result:
             return "Chat history wiped."
+
         return "Failed to wipe chat history"
     
     async def cmd_chats(self, args: list):
-        chats = self.channel.context.chat.get_all()
+        chats = self.channel.chats.get_all()
         if not chats:
             return "No saved chats found."
         
@@ -332,7 +344,7 @@ class Commands:
     async def cmd_search(self, args: list):
         """Searches within your chat history"""
         query = " ".join(args)
-        found = await self.channel.context.chat.search(query, 20)
+        found = await self.channel.chats.search(query, 20)
         if not found:
             return "no results found"
 
@@ -343,10 +355,9 @@ class Commands:
 
         return output
     
-    async def cmd_chat(self, args: list):
+    async def cmd_chat(self, args: list, chat):
         """load or manage a chat"""
         if not args:
-            chat = self.channel.context.chat
             chat_tags_str = "None"
             if chat.get('tags'):
                 chat_tags_str = ", ".join(chat.get('tags'))
@@ -361,13 +372,13 @@ class Commands:
         match args[0].lower().strip():
             case "rename":
                 newname = " ".join(args[1:])
-                result = await self.channel.context.chat.set("title", newname)
+                result = await chat.set("title", newname)
                 if not result:
                     return "rename failed"
                 return f"chat renamed to {newname}"
             case "category":
                 newcat = " ".join(args[1:])
-                result = await self.channel.context.chat.set("category", newcat)
+                result = await chat.set("category", newcat)
                 if not result:
                     return "setting category failed"
                 return f"chat categorised into {newcat}"
@@ -376,24 +387,24 @@ class Commands:
                 arg = args[0]
                 try:
                     position = int(arg)
-                    all_chats = self.channel.context.chat.get_all()
+                    all_chats = self.channel.chats.get_all()
                     sorted_chats = sorted(all_chats, key=lambda x: x.get('updated', ''), reverse=True)
                     if position < 1 or position > len(sorted_chats):
                         return "chat with that position doesn't exist"
                     target_id = sorted_chats[position - 1]["id"]
-                    result = await self.channel.context.chat.load(target_id)
+                    result = await self.channel.chats.set_focus(target_id)
                     if not result:
                         return "failed to load chat"
                     return "chat loaded"
                 except ValueError:
-                    result = await self.channel.context.chat.load(arg)
+                    result = await self.channel.chats.set_focus(arg)
                     if not result:
                         return "failed to load chat"
                     return "chat loaded"
     
-    async def cmd_compress(self, args: list):
-        await self.channel.push("Compressing your chat history..")
-        response = await self.channel.context.compress()
+    async def cmd_compress(self, args: list, chat=None):
+        await chat.push("Compressing your chat history..")
+        response = await chat.context.compress()
 
         if not response:
             return "ai returned a blank response!"
@@ -431,7 +442,7 @@ class Commands:
         ]
         return "\n".join(parts)
 
-    async def cmd_status(self, args: list):
+    async def cmd_status(self, args: list, chat=None):
         status = self.channel.manager.API.get_status()
         lines = ["== API Status =="]
         lines.append(f"Connected: {'Yes' if status['connected'] else 'No'}")
@@ -441,7 +452,7 @@ class Commands:
         if self.channel.manager.API.connected:
             lines.append("")
             lines.append("== Context Size ==")
-            context_size = await self.channel.context.get_size()
+            context_size = await chat.context.get_size()
             lines.append(self._format_context_size(context_size))
         
         return "\n".join(lines)
@@ -856,12 +867,12 @@ class Commands:
         else:
             return str(await _get_config_value(path_to_use))
     
-    async def cmd_history(self, args: list):
+    async def cmd_history(self, args: list, chat=None):
         if not core.config.get("api").get("context_window", True):
             return "CONTEXT DISABLED"
         
         show_system_prompt = True if len(args) and args[0] == "full" else False
-        context = await self.channel.context.get(system_prompt=show_system_prompt)
+        context = await chat.context.get(system_prompt=show_system_prompt)
         if not context:
             return "BLANK"
         
@@ -881,22 +892,22 @@ class Commands:
             disabled_prompts_str = "\n".join([mod_name for mod_name in disabled_prompts])
             context_display.append(f"== disabled prompts ==\n{disabled_prompts_str}")
         
-        context_size = await self.channel.context.get_size()
+        context_size = await chat.context.get_size()
         context_display.append(f"== context size ==\n{self._format_context_size(context_size)}")
         
         return "\n\n".join(context_display)
     
-    async def cmd_context(self, args: list):
-        context = await self.channel.context.get(system_prompt=True)
+    async def cmd_context(self, args: list, chat=None):
+        context = await chat.context.get(system_prompt=True)
         return json.dumps(context, indent=2)
     
-    async def cmd_prompt(self, args: list):
+    async def cmd_prompt(self, args: list, chat):
         """show system prompt"""
         if not core.config.get("api").get("context_window", True):
             return "CONTEXT DISABLED"
         
         if not len(args):
-            _sysprompt = await self.channel.context.chat.get_system_prompt()
+            _sysprompt = await chat.get_system_prompt()
             if not _sysprompt:
                 _sysprompt = "BLANK"
             sysprompt = f"=== system prompt ===\n{_sysprompt}"
@@ -904,7 +915,7 @@ class Commands:
             if disabled_prompts:
                 sysprompt += "\n\n=== disabled prompts ===\n"
                 sysprompt += "\n".join([mod_name for mod_name in disabled_prompts])
-            endprompt = await self.channel.context.chat.get_end_prompt()
+            endprompt = await chat.get_end_prompt()
             if endprompt:
                 sysprompt += f"\n\n=== end prompts ===\n{endprompt}"
             
@@ -914,17 +925,17 @@ class Commands:
             module_obj = self.channel.manager.modules.get(module_name, None)
             if module_obj:
                 if hasattr(module_obj, "on_system_prompt"):
-                    return await module_obj.on_system_prompt() or "BLANK"
+                    return await chat._call_chat_hook(module_obj.on_system_prompt, module_obj) or "BLANK"
                 else:
                     return "module does not have a system prompt defined"
             
             return "module not found"
     
-    async def cmd_prompts(self, args: list):
+    async def cmd_prompts(self, args: list, chat):
         enabled = []
         disabled = []
         for module_name, module in self.channel.manager.modules.items():
-            has_sysprompt = True if await module.on_system_prompt() else False
+            has_sysprompt = True if await chat._call_chat_hook(module.on_system_prompt, module) else False
             
             if has_sysprompt:
                 enabled.append(module_name)
@@ -934,11 +945,11 @@ class Commands:
         enabled_str = "\n".join(enabled)
         return f"== modules with active prompts ==\n{enabled_str}"
     
-    async def cmd_export(self, args: list):
-        export_str = await self.channel.context.chat.export()
+    async def cmd_export(self, args: list, chat):
+        export_str = await chat.export()
         
         export_dir = core.get_data_path(os.path.join("chat_exports", self.channel.name))
-        file_name = datetime.datetime.now().strftime("%Y%m%d") + "_" + self.channel.context.chat.get('title')
+        file_name = datetime.datetime.now().strftime("%Y%m%d") + "_" + chat.get('title')
         
         file_name = file_name.strip('/').replace(" ", "_").replace("..", "")
         file_name = file_name[:50]

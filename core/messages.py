@@ -1,9 +1,10 @@
 import core
 import os
 import time
+import inspect
 
 class Messages:
-    def __init__(self, channel, chat):
+    def __init__(self, channel, chat, temporary=False):
         self.channel = channel
         self.chat = chat
 
@@ -11,17 +12,13 @@ class Messages:
         if not isinstance(chat_id, str):
             raise Exception("Could not load chat messages: Chat ID must be a string")
 
-        self.path = os.path.join(self.chat.path, "history", self.chat.get("id"))
-        self.data = core.storage.StorageList(self.path, "json")
+        self.path = os.path.join(self.channel.chats.path, "history", self.chat.get("id"))
+        self.data = core.storage.StorageList(self.path, "json", temporary=temporary)
 
         # whether to use indentation in the json or not (saves disk space)
         self.data.pretty = False
 
-        # bumped on every mutation of the history, for use with caching
-        self.revision = 0
-
-        # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-25 07:38 +08:00 harness:Codex
-        self.last_edit_revision = 0
+        self.temporary = temporary
 
         # for index in range(len(self.data) - 1, -1, -1):
         #     chat = self.data[index]
@@ -41,9 +38,13 @@ class Messages:
 
     async def save(self):
         """saves data and updates the chat's timestamp"""
+        if self.temporary:
+            return False
 
         await self.chat.update_timestamp()
-        return self.data.save()
+        # history dump on a worker thread: a big chat's serialization must
+        # never block the event loop (streams included)
+        return await self.data.save_async()
 
     async def get(self, index = None):
         """get message history of current chat"""
@@ -95,7 +96,12 @@ class Messages:
             for module_name, module in self.channel.manager.modules.items():
                 if hasattr(module, 'on_message_inject'):
                     try:
-                        injection = await module.on_message_inject(new_message.get("content"))
+                        # this hook only rarely needs the chat object, so we make it optional
+                        if "chat" in inspect.signature(module.on_message_inject).parameters:
+                            injection = await module.on_message_inject(new_message.get("content"), chat=self.chat)
+                        else:
+                            injection = await module.on_message_inject(new_message.get("content"))
+
                         if injection:
                             injections.append(injection)
                     except Exception as e:
@@ -106,13 +112,10 @@ class Messages:
 
         # this is the point where it's safe to auto-compact
         if message.get("role") == "user" and not cmd:
-            if await self.channel.context.is_over_threshold():
-                await self.channel.context.compress()
+            if await self.chat.context.is_over_threshold():
+                await self.chat.context.compress()
 
         self.data.append(new_message)
-
-        # -- AI GENERATED CODE (Qwen3.8-Flash-Next-Gufo) :: (2026-11-24) harness:openlumara
-        self.revision += 1
 
         index = len(self.data) - 1
         await self.save()
@@ -124,13 +127,12 @@ class Messages:
             return False
 
         self.data[index] = message
-        self._mark_history_edit()
+
         await self.save()
 
     async def delete(self, index: int):
         """delete message from current chat"""
         self.data.pop(index)
-        self._mark_history_edit()
         index = len(self.data) - 1
         await self.save()
 
@@ -147,18 +149,12 @@ class Messages:
         new_messages = self.data[:index]
 
         self.data.load(new_messages)
-        self._mark_history_edit()
         await self.save()
         return True
 
     async def clear(self):
         self.data.clear()
-        self._mark_history_edit()
         return True
-
-    def _mark_history_edit(self):
-        self.revision += 1
-        self.last_edit_revision = self.revision
 
     async def get_last_message_with_role(self, role: str, cutoff_index: int = None):
         """gets the latest message with the specified role"""

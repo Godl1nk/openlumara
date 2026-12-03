@@ -137,7 +137,7 @@ class Module:
             "content": data
         }
 
-    async def on_system_prompt(self):
+    async def on_system_prompt(self, chat=None):
         """This method will insert its return value into the system prompt if something is returned (defaults to None)"""
         return None
 
@@ -180,7 +180,7 @@ class Module:
         """Overridable method that triggers when the auto-installer uninstalls the dependencies for a module"""
         pass
 
-    async def on_chat_clear(self):
+    async def on_chat_clear(self, chat):
         """This is called when the chat is cleared"""
         pass
 
