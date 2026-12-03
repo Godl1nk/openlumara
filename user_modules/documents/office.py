@@ -1037,7 +1037,7 @@ def audit_xlsx(content, max_bytes=formats.MAX_BYTES):
         for name in workbook.sheetnames[:24]:
             ws_f = workbook[name]
             ws_v = values_wb[name] if name in values_wb.sheetnames else ws_f
-            rows, formulas, _, _ = _sheet_rows_evaluated(ws_v, ws_f, MAX_PREVIEW_ROWS, MAX_PREVIEW_COLS)
+            rows, formulas, _ = _sheet_rows_evaluated(ws_v, ws_f, MAX_PREVIEW_ROWS, MAX_PREVIEW_COLS)
             for r_idx, row_vals in enumerate(rows, 1):
                 for c_idx, val in enumerate(row_vals, 1):
                     if isinstance(val, str) and val.strip() in EXCEL_ERROR_TOKENS:
