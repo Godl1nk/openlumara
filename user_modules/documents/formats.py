@@ -1,15 +1,17 @@
-# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-11-26 11:30 +08:00 harness:Antigravity
+# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-03 14:17 +08:00 harness:Antigravity
 """Read, render, create and edit PDF, Word and text documents cleanly."""
 
 import base64
 import csv
 import io
+import json
 import math
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+from datetime import datetime, timezone
 from functools import cache
 from html import escape
 from pathlib import Path
@@ -17,6 +19,7 @@ from zipfile import BadZipFile, ZipFile
 
 import pymupdf
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
@@ -42,25 +45,53 @@ LOCATIONS = {"pdf": "page", "docx": "paragraph", "xlsx": "sheet", "pptx": "slide
 INLINE_PATTERN = re.compile(r"(`[^`\n]+`|\*\*[^*\n]+?\*\*|~~[^~\n]+?~~|\*[^*\n]+?\*)")
 TABLE_SEPARATOR = re.compile(r"^\s*\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$")
 DOC_IMAGE_PATTERN = re.compile(r"^!\[([^\]]*)\]\(doc:([a-f0-9]{32})\)$")
+FRONTMATTER_KEY = re.compile(r"^([a-z_][a-z0-9_]*)\s*:\s*(.*)$", re.IGNORECASE)
 
 PDF_CSS = """
-body { font-family: sans-serif; font-size: 10.5pt; line-height: 1.5; color: #1a1f29; }
-h1 { font-size: 18pt; margin: 0.9em 0 0.4em; padding-bottom: 4pt; border-bottom: 1pt solid #d0d7de; color: #0f172a; }
-h2 { font-size: 14pt; margin: 0.85em 0 0.35em; color: #0f172a; }
-h3 { font-size: 12pt; margin: 0.75em 0 0.3em; color: #1e293b; }
-h4, h5, h6 { font-size: 10.5pt; margin: 0.65em 0 0.25em; color: #334155; }
+body { font-family: sans-serif; font-size: 10.5pt; line-height: 1.52; color: #1a1f29; }
+.doc-cover { margin: 0 0 14pt; padding-bottom: 10pt; border-bottom: 2pt solid #1e3a5f; }
+.doc-title { font-size: 22pt; font-weight: bold; color: #0f172a; margin: 0 0 4pt; }
+.doc-subtitle { font-size: 11.5pt; color: #475569; margin: 0; }
+h1 { font-size: 17pt; margin: 1em 0 0.4em; padding-bottom: 4pt; border-bottom: 1pt solid #cbd5e1; color: #0f172a; break-after: avoid; }
+h2 { font-size: 13.5pt; margin: 0.9em 0 0.35em; color: #1e3a5f; break-after: avoid; }
+h3 { font-size: 11.5pt; margin: 0.75em 0 0.3em; color: #1e293b; break-after: avoid; }
+h4, h5, h6 { font-size: 10.5pt; margin: 0.65em 0 0.25em; color: #334155; break-after: avoid; }
 p { margin: 0.38em 0; }
 ul, ol { margin: 0.4em 0 0.4em 1.3em; padding: 0; }
-li { margin: 0.2em 0; }
-blockquote { margin: 0.5em 0; padding: 4pt 10pt; border-left: 3pt solid #64748b; color: #475569; background: #f8fafc; }
-pre { font-family: monospace; font-size: 9pt; background: #f1f5f9; border: 0.5pt solid #cbd5e1; padding: 7pt 9pt; margin: 0.5em 0; white-space: pre-wrap; }
-code { font-family: monospace; font-size: 9.2pt; background: #f1f5f9; padding: 1pt 3pt; }
+li { margin: 0.22em 0; }
+blockquote { margin: 0.55em 0; padding: 6pt 10pt; border-left: 3pt solid #2563eb; color: #334155; background: #f8fafc; break-inside: avoid; }
+pre { font-family: monospace; font-size: 8.8pt; background: #f1f5f9; border: 0.5pt solid #cbd5e1; padding: 7pt 9pt; margin: 0.55em 0; white-space: pre-wrap; break-inside: avoid; }
+code { font-family: monospace; font-size: 9pt; background: #f1f5f9; padding: 1pt 3pt; }
 pre code { background: none; padding: 0; }
-table { width: 100%; border-collapse: collapse; margin: 0.6em 0; font-size: 9.5pt; }
+table { width: 100%; border-collapse: collapse; margin: 0.65em 0; font-size: 9.2pt; break-inside: avoid; }
 th, td { border: 0.5pt solid #cbd5e1; padding: 5pt 7pt; text-align: left; vertical-align: top; }
-th { background: #e8eef5; font-weight: bold; color: #0f172a; }
-hr { border: 0; border-top: 0.8pt solid #cbd5e1; margin: 0.8em 0; }
+th { background: #1e3a5f; font-weight: bold; color: #ffffff; }
+tbody tr:nth-child(even) td { background: #f8fafc; }
+hr { border: 0; border-top: 0.8pt solid #cbd5e1; margin: 0.85em 0; }
 """
+
+
+def parse_frontmatter(text):
+    """Extract optional leading YAML-lite frontmatter (--- key: value ---) without breaking slide dividers."""
+    lines = str(text or "").splitlines()
+    if len(lines) < 3 or lines[0].strip() != "---":
+        return {}, str(text or "")
+    meta = {}
+    for index in range(1, min(len(lines), 30)):
+        line = lines[index].strip()
+        if line == "---":
+            if not meta:
+                return {}, str(text or "")
+            return meta, "\n".join(lines[index + 1:]).lstrip("\n")
+        if not line:
+            continue
+        match = FRONTMATTER_KEY.match(line)
+        if not match:
+            return {}, str(text or "")
+        key = match[1].lower()
+        val = match[2].strip().strip("\"'")
+        meta[key] = val
+    return {}, str(text or "")
 
 
 class DocumentError(ValueError):
@@ -388,11 +419,36 @@ def word_outline(paragraphs):
     return headings
 
 
+def _pdf_page_text(page):
+    text = page.get_text(sort=True)
+    if not text.strip() and page.get_images():
+        return "[Scanned/image-only page — no selectable text]"
+    return text
+
+
+def _pdf_form_fields(pdf):
+    fields = []
+    for page_index, page in enumerate(pdf, 1):
+        for widget in (page.widgets() or []):
+            name = str(widget.field_name or "").strip()
+            if not name:
+                continue
+            fields.append({
+                "name": name,
+                "value": "" if widget.field_value is None else str(widget.field_value),
+                "type": str(widget.field_type_string or "Text"),
+                "page": page_index,
+            })
+            if len(fields) >= 80:
+                return fields
+    return fields
+
+
 def read_document(extension, content, start=1, limit=4, query="", offset=0, rich=False, max_bytes=MAX_BYTES):
     if extension == "pdf":
         with open_pdf(content) as pdf:
             result = read_units(
-                len(pdf), lambda index: pdf[index].get_text(sort=True), start, limit, query, offset, rich
+                len(pdf), lambda index: _pdf_page_text(pdf[index]), start, limit, query, offset, rich
             )
             if not query and start == 1:
                 toc = pdf.get_toc(simple=True)
@@ -401,6 +457,9 @@ def read_document(extension, content, start=1, limit=4, query="", offset=0, rich
                         {"location": max(1, page_num), "title": str(title).strip()[:120]}
                         for _, title, page_num in toc[:25] if str(title).strip()
                     ]
+                form_fields = _pdf_form_fields(pdf)
+                if form_fields:
+                    result["form_fields"] = form_fields
             if rich and not query:
                 result["pdf_page_ratios"] = pdf_page_ratios(pdf)
                 if 1 <= start <= len(pdf):
@@ -425,6 +484,11 @@ def read_document(extension, content, start=1, limit=4, query="", offset=0, rich
             hf_texts = [p.text.strip()[:200] for p in word_header_footer_paragraphs(word)][:8]
             if hf_texts:
                 result["headers_footers"] = hf_texts
+            if word.tables:
+                result["tables"] = [
+                    {"table": idx, "rows": len(tbl.rows), "cols": len(tbl.columns)}
+                    for idx, tbl in enumerate(word.tables[:20], 1)
+                ]
         if rich and not query:
             locations = {unit["location"] for unit in result["units"]}
             result["html"] = word_html(tree, paragraphs, locations, [1024 * 1024])
@@ -513,6 +577,60 @@ def replace_word_all(paragraph, find, replacement):
     return count
 
 
+def track_replace_word(paragraph, find, replacement, author="OpenLumara"):
+    """Apply an OOXML tracked change (<w:del>/<w:ins>) for an exact phrase in a paragraph."""
+    full_text = paragraph.text
+    start = unique_position(full_text, find)
+    end = start + len(find)
+    prefix, suffix = full_text[:start], full_text[end:]
+    sample_rpr = None
+    for run in word_runs(paragraph):
+        rpr = run._r.find(qn("w:rPr"))
+        if rpr is not None:
+            sample_rpr = rpr
+            break
+
+    def _copy_rpr(target_run):
+        if sample_rpr is not None:
+            from copy import deepcopy
+            target_run.append(deepcopy(sample_rpr))
+
+    for child in list(paragraph._p):
+        if child.tag != qn("w:pPr"):
+            paragraph._p.remove(child)
+
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rev_id = str(abs(hash((find, replacement, stamp))) % 900000 + 100)
+
+    def _make_run(text_value, tag="w:t"):
+        run_el = OxmlElement("w:r")
+        _copy_rpr(run_el)
+        text_el = OxmlElement(tag)
+        text_el.set(qn("xml:space"), "preserve")
+        text_el.text = text_value
+        run_el.append(text_el)
+        return run_el
+
+    if prefix:
+        paragraph._p.append(_make_run(prefix))
+    if find:
+        del_el = OxmlElement("w:del")
+        del_el.set(qn("w:id"), rev_id)
+        del_el.set(qn("w:author"), author)
+        del_el.set(qn("w:date"), stamp)
+        del_el.append(_make_run(find, "w:delText"))
+        paragraph._p.append(del_el)
+    if replacement:
+        ins_el = OxmlElement("w:ins")
+        ins_el.set(qn("w:id"), str(int(rev_id) + 1))
+        ins_el.set(qn("w:author"), author)
+        ins_el.set(qn("w:date"), stamp)
+        ins_el.append(_make_run(replacement, "w:t"))
+        paragraph._p.append(ins_el)
+    if suffix:
+        paragraph._p.append(_make_run(suffix))
+
+
 def replace_pdf_on_page(page, find, replacement, *, allow_multiple=False):
     if any(page.annots(types=(pymupdf.PDF_ANNOT_REDACT,))):
         raise DocumentError("This page has pending redactions. Resolve those in the original PDF first.")
@@ -545,26 +663,103 @@ def replace_pdf_on_page(page, find, replacement, *, allow_multiple=False):
             area.include_rect(char["bbox"])
         font_name = pymupdf.Base14_fontdict.get(span["font"].casefold(), "helv")
         font = pymupdf.Font(font_name)
-        if any(not font.has_glyph(ord(char)) for char in replacement):
-            raise DocumentError("The replacement contains characters unsupported by the PDF edit font.")
-        width = font.text_length(replacement, fontsize=span["size"])
-        size = span["size"] * min(1, area.width / width) if width else span["size"]
-        if replacement and size < 5:
-            raise DocumentError("The replacement is too long for the available space.")
+        color = pymupdf.sRGB_to_pdf(span["color"])
+        use_htmlbox = any(not font.has_glyph(ord(char)) for char in replacement)
+        size = span["size"]
+        if not use_htmlbox:
+            width = font.text_length(replacement, fontsize=span["size"])
+            size = span["size"] * min(1, area.width / width) if width else span["size"]
+            if replacement and size < 5:
+                use_htmlbox = True
         area.x0 += 0.05
         area.x1 -= 0.05
         page.add_redact_annot(area, fill=False, cross_out=False)
-        inserts.append((first["origin"], font_name, size, pymupdf.sRGB_to_pdf(span["color"])))
+        inserts.append((pymupdf.Rect(area), first["origin"], font_name, size, color, use_htmlbox))
     page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
     if replacement:
-        for origin, font_name, size, color in inserts:
-            page.insert_text(origin, replacement, fontname=font_name, fontsize=size, color=color)
+        for rect, origin, font_name, size, color, use_htmlbox in inserts:
+            if use_htmlbox:
+                hex_color = "#{:02x}{:02x}{:02x}".format(*(int(max(0, min(1, channel)) * 255) for channel in color))
+                box = pymupdf.Rect(rect.x0, rect.y0 - 1, max(rect.x1 + 2, rect.x0 + 24), rect.y1 + 2)
+                css = f"* {{ font-family: sans-serif; font-size: {size:.2f}pt; color: {hex_color}; margin: 0; line-height: 1.1; }}"
+                page.insert_htmlbox(box, escape(replacement), css=css)
+            else:
+                page.insert_text(origin, replacement, fontname=font_name, fontsize=size, color=color)
     return len(matches)
 
 
-def write_word(word, original=None):
+def redact_pdf(pdf, find, location=0):
+    if not find:
+        raise DocumentError("Provide exact text in find to redact from the PDF.")
+    target_pages = [get_pdf_page(pdf, location)] if 1 <= location <= len(pdf) else list(pdf)
+    total_hits = 0
+    for page in target_pages:
+        rects = page.search_for(find)
+        for rect in rects:
+            page.add_redact_annot(rect, fill=(0, 0, 0))
+            total_hits += 1
+        if rects:
+            page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS)
+    if not total_hits:
+        raise DocumentError("Redaction target text was not found in the PDF.")
+    return total_hits
+
+
+def fill_pdf_form(pdf, payload_text):
+    try:
+        values = json.loads(payload_text)
+    except json.JSONDecodeError as error:
+        raise DocumentError("fill_form requires a JSON object mapping field names to values.") from error
+    if not isinstance(values, dict) or not values:
+        raise DocumentError("Provide a non-empty JSON object of PDF form field values.")
+    filled = 0
+    for page in pdf:
+        for widget in (page.widgets() or []):
+            name = widget.field_name
+            if name not in values:
+                continue
+            val = values[name]
+            if widget.field_type in {pymupdf.PDF_WIDGET_TYPE_CHECKBOX, pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON}:
+                widget.field_value = bool(val) if isinstance(val, bool) else str(val).strip().lower() in {"1", "true", "yes", "on", "checked"}
+            else:
+                widget.field_value = "" if val is None else str(val)
+            widget.update()
+            filled += 1
+    if not filled:
+        raise DocumentError("No matching AcroForm fields were found in this PDF.")
+    return filled
+
+
+def parse_page_selection(spec, total_pages):
+    indices = []
+    for token in str(spec or "").split(","):
+        part = token.strip()
+        if not part:
+            continue
+        if "-" in part:
+            bounds = part.split("-", 1)
+            if not (bounds[0].strip().isdigit() and bounds[1].strip().isdigit()):
+                raise DocumentError(f"Invalid page range: {part!r}.")
+            low, high = int(bounds[0].strip()), int(bounds[1].strip())
+            if not (1 <= low <= total_pages and 1 <= high <= total_pages):
+                raise DocumentError(f"Page range out of bounds (1..{total_pages}): {part!r}.")
+            step = 1 if low <= high else -1
+            indices.extend(page_num - 1 for page_num in range(low, high + step, step))
+        elif part.isdigit():
+            page_num = int(part)
+            if not 1 <= page_num <= total_pages:
+                raise DocumentError(f"Page number out of bounds (1..{total_pages}): {page_num}.")
+            indices.append(page_num - 1)
+        else:
+            raise DocumentError(f"Invalid page selection token: {part!r}.")
+    if not indices:
+        raise DocumentError("Provide page numbers or ranges, e.g. '3,1,2' or '1-3,5'.")
+    return indices
+
+
+def write_word(word, original=None, force_full_save=False):
     output = io.BytesIO()
-    if original is None:
+    if original is None or force_full_save:
         word.save(output)
     else:
         changed_parts = {word.part.partname.membername: word.part.blob}
@@ -773,6 +968,7 @@ def append_word(word, text, insert_before_element=None, image_resolver=None):
                 run = paragraph.add_run(title)
                 run.bold = True
                 run.font.size = Pt(max(11, 18 - level * 2))
+            paragraph.paragraph_format.keep_with_next = True
         elif kind == "bullets":
             has_bullet_style = "List Bullet" in available_styles
             for item in payload:
@@ -791,14 +987,21 @@ def append_word(word, text, insert_before_element=None, image_resolver=None):
             table = word.add_table(rows=len(payload), cols=len(payload[0]))
             style_word_table(table)
             for row_index, row_cells in enumerate(payload):
+                row_pr = table.rows[row_index]._tr.get_or_add_trPr()
+                row_pr.append(OxmlElement("w:cantSplit"))
+                if row_index == 0:
+                    row_pr.append(OxmlElement("w:tblHeader"))
                 for col_index, cell_text in enumerate(row_cells):
                     cell = table.cell(row_index, col_index)
                     cell_para = cell.paragraphs[0]
                     if row_index == 0:
-                        set_xml_shading(cell._tc, "E8EEF5")
+                        set_xml_shading(cell._tc, "1E3A5F")
                         run = cell_para.add_run(cell_text)
                         run.bold = True
+                        run.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
                     else:
+                        if row_index % 2 == 0:
+                            set_xml_shading(cell._tc, "F8FAFC")
                         add_inline_runs_word(cell_para, cell_text)
             created_elements.append(table._tbl)
         elif kind == "code":
@@ -809,10 +1012,20 @@ def append_word(word, text, insert_before_element=None, image_resolver=None):
             run.font.size = Pt(9)
         elif kind == "quote":
             paragraph = add_para()
-            paragraph.paragraph_format.left_indent = Pt(18)
+            paragraph.paragraph_format.left_indent = Pt(14)
+            set_xml_shading(paragraph._p, "F8FAFC")
+            p_pr = paragraph._p.get_or_add_pPr()
+            p_bdr = OxmlElement("w:pBdr")
+            left_edge = OxmlElement("w:left")
+            left_edge.set(qn("w:val"), "single")
+            left_edge.set(qn("w:sz"), "18")
+            left_edge.set(qn("w:space"), "8")
+            left_edge.set(qn("w:color"), "2563EB")
+            p_bdr.append(left_edge)
+            p_pr.append(p_bdr)
             run = paragraph.add_run(payload)
             run.italic = True
-            run.font.color.rgb = RGBColor(0x47, 0x55, 0x69)
+            run.font.color.rgb = RGBColor(0x33, 0x41, 0x55)
         elif kind == "rule":
             paragraph = add_para()
             p_pr = paragraph._p.get_or_add_pPr()
@@ -833,20 +1046,94 @@ def append_word(word, text, insert_before_element=None, image_resolver=None):
             insert_before_element.addprevious(element)
 
 
+def _add_word_field(paragraph, field_name):
+    run = paragraph.add_run()
+    run.font.size = Pt(9)
+    run.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
+    for kind in ("begin", "instr", "separate", "end"):
+        if kind == "instr":
+            instr = OxmlElement("w:instrText")
+            instr.set(qn("xml:space"), "preserve")
+            instr.text = f" {field_name} "
+            run._r.append(instr)
+        else:
+            fld = OxmlElement("w:fldChar")
+            fld.set(qn("w:fldCharType"), kind)
+            run._r.append(fld)
+
+
 def create_word(text, image_resolver=None):
+    meta, body = parse_frontmatter(text)
     word = Document()
     normal = word.styles["Normal"]
     normal.font.name = "Calibri"
     normal.font.size = Pt(11)
-    append_word(word, text, image_resolver=image_resolver)
+    normal.font.color.rgb = RGBColor(0x1A, 0x1F, 0x29)
+
+    margin_in = {"narrow": 0.6, "wide": 1.25}.get(meta.get("margins", "").lower(), 0.9)
+    section = word.sections[0]
+    section.top_margin = Inches(margin_in)
+    section.bottom_margin = Inches(margin_in)
+    section.left_margin = Inches(margin_in)
+    section.right_margin = Inches(margin_in)
+
+    if meta.get("author"):
+        word.core_properties.author = meta["author"][:100]
+    if meta.get("title"):
+        word.core_properties.title = meta["title"][:160]
+        title_p = word.add_paragraph()
+        title_p.paragraph_format.space_after = Pt(4)
+        title_run = title_p.add_run(meta["title"])
+        title_run.bold = True
+        title_run.font.size = Pt(22)
+        title_run.font.color.rgb = RGBColor(0x0F, 0x17, 0x2A)
+        if meta.get("subtitle"):
+            sub_p = word.add_paragraph()
+            sub_p.paragraph_format.space_after = Pt(14)
+            sub_run = sub_p.add_run(meta["subtitle"])
+            sub_run.font.size = Pt(11.5)
+            sub_run.font.color.rgb = RGBColor(0x47, 0x55, 0x69)
+
+    header_text = meta.get("header") or meta.get("title") or ""
+    if header_text:
+        hp = section.header.paragraphs[0]
+        hp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        hrun = hp.add_run(header_text[:100])
+        hrun.font.size = Pt(8.5)
+        hrun.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
+
+    show_pages = meta.get("page_numbers", "true").lower() not in {"false", "0", "no"}
+    footer_text = meta.get("footer") or ""
+    if footer_text or show_pages:
+        fp = section.footer.paragraphs[0]
+        fp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        if footer_text:
+            frun = fp.add_run(footer_text[:100] + ("   ·   " if show_pages else ""))
+            frun.font.size = Pt(8.5)
+            frun.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
+        if show_pages:
+            lbl = fp.add_run("Page ")
+            lbl.font.size = Pt(8.5)
+            lbl.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
+            _add_word_field(fp, "PAGE")
+            sep = fp.add_run(" / ")
+            sep.font.size = Pt(8.5)
+            sep.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
+            _add_word_field(fp, "NUMPAGES")
+
+    append_word(word, body or text, image_resolver=image_resolver)
     return write_word(word)
 
 
 def create_pdf(text, image_resolver=None):
-    if not text.strip():
+    meta, body = parse_frontmatter(text)
+    if not body.strip() and not meta.get("title"):
         raise DocumentError("Enter some text for the PDF.")
     html_parts = []
-    for kind, payload in parse_markdown_blocks(text):
+    if meta.get("title"):
+        sub = f'<p class="doc-subtitle">{escape(meta["subtitle"])}</p>' if meta.get("subtitle") else ""
+        html_parts.append(f'<div class="doc-cover"><p class="doc-title">{escape(meta["title"])}</p>{sub}</div>')
+    for kind, payload in parse_markdown_blocks(body):
         if kind == "image":
             caption, doc_id = payload
             image_bytes = image_resolver(doc_id) if image_resolver else None
@@ -863,11 +1150,11 @@ def create_pdf(text, image_resolver=None):
             html_parts.append("<ol>" + "".join(f"<li>{inline_to_html(item)}</li>" for item in payload) + "</ol>")
         elif kind == "table":
             head = "<thead><tr>" + "".join(f"<th>{inline_to_html(cell)}</th>" for cell in payload[0]) + "</tr></thead>"
-            body = "<tbody>" + "".join(
+            body_html = "<tbody>" + "".join(
                 "<tr>" + "".join(f"<td>{inline_to_html(cell)}</td>" for cell in row) + "</tr>"
                 for row in payload[1:]
             ) + "</tbody>"
-            html_parts.append(f"<table>{head}{body}</table>")
+            html_parts.append(f"<table>{head}{body_html}</table>")
         elif kind == "code":
             html_parts.append(f"<pre><code>{escape(payload)}</code></pre>")
         elif kind == "quote":
@@ -879,18 +1166,41 @@ def create_pdf(text, image_resolver=None):
 
     story = pymupdf.Story(html="".join(html_parts), user_css=PDF_CSS)
     output = io.BytesIO()
-    page = pymupdf.paper_rect("a4")
+    paper_name = "letter" if meta.get("page_size", "").lower() == "letter" else "a4"
+    if meta.get("orientation", "").lower() == "landscape":
+        paper_name += "-l"
+    page_rect = pymupdf.paper_rect(paper_name)
     with pymupdf.DocumentWriter(output, options="compress") as writer:
         for _ in range(160):
-            device = writer.begin_page(page)
-            more, _ = story.place(page + (48, 48, -48, -48))
+            device = writer.begin_page(page_rect)
+            more, _ = story.place(page_rect + (48, 52, -48, -52))
             story.draw(device)
             writer.end_page()
             if not more:
                 break
         else:
             raise DocumentError("Split this draft into shorter PDFs.")
-    return output.getvalue()
+
+    raw_bytes = output.getvalue()
+    show_pages = meta.get("page_numbers", "true").lower() not in {"false", "0", "no"}
+    header_text = meta.get("header") or meta.get("title") or ""
+    footer_text = meta.get("footer") or ""
+    if not (show_pages or header_text or footer_text):
+        return raw_bytes
+
+    with open_pdf(raw_bytes) as pdf:
+        total = len(pdf)
+        muted = (0.42, 0.48, 0.56)
+        for index, page in enumerate(pdf, 1):
+            rect = page.rect
+            if header_text and (index > 1 or not meta.get("title")):
+                page.insert_text((48, 30), header_text[:90], fontname="helv", fontsize=8.5, color=muted)
+            if footer_text:
+                page.insert_text((48, rect.height - 26), footer_text[:90], fontname="helv", fontsize=8.5, color=muted)
+            if show_pages:
+                label = f"Page {index} / {total}"
+                page.insert_text((rect.width - 48 - len(label) * 4.6, rect.height - 26), label, fontname="helv", fontsize=8.5, color=muted)
+        return pdf.tobytes(garbage=3, deflate=True)
 
 
 def create_content(extension, text, image_resolver=None):
@@ -903,8 +1213,9 @@ def create_content(extension, text, image_resolver=None):
     raise DocumentError("Create a PDF, Word, Excel, PowerPoint, or UTF-8 text document.")
 
 
-def edit_content(extension, content, action, location, find, text, max_bytes=MAX_BYTES, image_resolver=None):
-    if action in {"replace", "replace_all"} and not find:
+def edit_content(extension, content, action, location, find, text, max_bytes=MAX_BYTES,
+                 image_resolver=None, doc_resolver=None):
+    if action in {"replace", "replace_all", "track_replace"} and not find:
         raise DocumentError("Enter the exact text to replace.")
     if action == "rewrite":
         return create_content(extension, text, image_resolver=image_resolver)
@@ -915,6 +1226,29 @@ def edit_content(extension, content, action, location, find, text, max_bytes=MAX
                 extra_bytes = create_pdf(text, image_resolver=image_resolver)
                 with open_pdf(extra_bytes) as extra_pdf:
                     pdf.insert_pdf(extra_pdf)
+                return pdf.tobytes(garbage=3, deflate=True)
+            if action == "insert_after" and text.strip():
+                insert_pos = max(1, min(len(pdf), location or len(pdf)))
+                extra_bytes = create_pdf(text, image_resolver=image_resolver)
+                with open_pdf(extra_bytes) as extra_pdf:
+                    pdf.insert_pdf(extra_pdf, start_at=insert_pos)
+                return pdf.tobytes(garbage=3, deflate=True)
+            if action == "merge":
+                other_id = (text or find).strip().removeprefix("doc:")
+                other_bytes = doc_resolver(other_id, "pdf") if doc_resolver else None
+                if not other_bytes:
+                    raise DocumentError("Provide a valid PDF document_id in text to merge.")
+                with open_pdf(other_bytes) as other_pdf:
+                    pdf.insert_pdf(other_pdf)
+                return pdf.tobytes(garbage=3, deflate=True)
+            if action == "redact":
+                redact_pdf(pdf, find or text, location)
+                return pdf.tobytes(garbage=3, deflate=True)
+            if action == "fill_form":
+                fill_pdf_form(pdf, text)
+                return pdf.tobytes(garbage=3, deflate=True)
+            if action == "reorder":
+                pdf.select(parse_page_selection(text or find, len(pdf)))
                 return pdf.tobytes(garbage=3, deflate=True)
             if action == "replace_all" and not any(char in find + text for char in "\r\n\t"):
                 replaced = 0
@@ -945,7 +1279,7 @@ def edit_content(extension, content, action, location, find, text, max_bytes=MAX
                     raise DocumentError("Cannot delete the only page of a PDF.")
                 pdf.delete_page((location or 1) - 1)
             else:
-                raise DocumentError("Choose a PDF note, rotation, delete, append, rewrite, or single-line replacement.")
+                raise DocumentError("PDF actions: replace, replace_all, redact, fill_form, reorder, merge, append, insert_after, note, rotate, delete, rewrite.")
             return pdf.tobytes(garbage=3, deflate=True)
 
     if extension == "docx":
@@ -953,15 +1287,20 @@ def edit_content(extension, content, action, location, find, text, max_bytes=MAX
         paragraphs = []
         paragraph_tree(word, paragraphs)
         all_paragraphs = paragraphs + word_header_footer_paragraphs(word)
+        force_full_save = False
 
         if action == "append" and text.strip():
             append_word(word, text, image_resolver=image_resolver)
+            if "](doc:" in text:
+                force_full_save = True
         elif action == "insert_after" and text.strip():
             if not 1 <= location <= len(paragraphs):
                 raise DocumentError("Choose a Word paragraph to insert after.")
             target = paragraphs[location - 1]
             next_sibling = target._p.getnext()
             append_word(word, text, insert_before_element=next_sibling, image_resolver=image_resolver)
+            if "](doc:" in text:
+                force_full_save = True
         elif action == "delete":
             if not 1 <= location <= len(paragraphs):
                 raise DocumentError("Choose a Word paragraph to delete.")
@@ -970,6 +1309,44 @@ def edit_content(extension, content, action, location, find, text, max_bytes=MAX
             if parent is None:
                 raise DocumentError("This paragraph cannot be removed.")
             parent.remove(target._p)
+        elif action == "comment" and text.strip():
+            if not 1 <= (location or 1) <= len(paragraphs):
+                raise DocumentError("Choose a Word paragraph location to comment on.")
+            target = paragraphs[(location or 1) - 1]
+            runs = list(target.runs) or [target.add_run("")]
+            word.add_comment(runs=runs, text=text.strip(), author="OpenLumara", initials="OL")
+            force_full_save = True
+        elif action == "set_cell":
+            try:
+                spec = json.loads(text)
+            except json.JSONDecodeError as error:
+                raise DocumentError('set_cell requires JSON like {"table":1,"row":2,"col":3,"text":"value"}.') from error
+            if not isinstance(spec, dict):
+                raise DocumentError("set_cell requires a JSON object.")
+            t_idx = int(spec.get("table", location or 1))
+            r_idx = int(spec.get("row", 0))
+            c_idx = int(spec.get("col", 0))
+            if not 1 <= t_idx <= len(word.tables):
+                raise DocumentError(f"Word table index out of range (1..{len(word.tables)}).")
+            tbl = word.tables[t_idx - 1]
+            if not (1 <= r_idx <= len(tbl.rows) and 1 <= c_idx <= len(tbl.columns)):
+                raise DocumentError(f"Cell out of range ({len(tbl.rows)}x{len(tbl.columns)}).")
+            cell = tbl.cell(r_idx - 1, c_idx - 1)
+            cell.text = ""
+            add_inline_runs_word(cell.paragraphs[0], str(spec.get("text", "")))
+        elif action == "track_replace" and not any(char in find + text for char in "\r\n\t"):
+            target = None
+            if 1 <= location <= len(paragraphs) and find in paragraphs[location - 1].text:
+                target = paragraphs[location - 1]
+            else:
+                candidates = [paragraph for paragraph in paragraphs if find in paragraph.text]
+                if len(candidates) == 1:
+                    target = candidates[0]
+                elif len(candidates) > 1:
+                    raise DocumentError("More than one paragraph matches. Specify paragraph location.")
+                else:
+                    raise DocumentError("Text was not found. Copy the exact text from the document.")
+            track_replace_word(target, find, text)
         elif action == "replace_all" and not any(char in find + text for char in "\r\n\t"):
             replaced = sum(replace_word_all(paragraph, find, text) for paragraph in all_paragraphs if find in paragraph.text)
             if not replaced:
@@ -988,8 +1365,8 @@ def edit_content(extension, content, action, location, find, text, max_bytes=MAX
                     raise DocumentError("Text was not found. Copy the exact text from the document.")
             replace_word(target, find, text)
         else:
-            raise DocumentError("Choose replace, replace_all, append, insert_after, delete, or rewrite.")
-        return write_word(word, original=content)
+            raise DocumentError("Word actions: replace, replace_all, track_replace, comment, set_cell, append, insert_after, delete, rewrite.")
+        return write_word(word, original=content, force_full_save=force_full_save)
 
     original = decode_text(content)
     lines = original.splitlines()

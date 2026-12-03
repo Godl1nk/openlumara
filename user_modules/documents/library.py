@@ -133,15 +133,35 @@ class Library:
             formats.validate_content(extension, content, max_bytes=self.max_bytes)
 
     def _resolve_image(self, document_id):
+        return self._resolve_document(document_id, expected_extension="png", limit_bytes=16 * 1024 * 1024)
+
+    def _resolve_document(self, document_id, expected_extension=None, limit_bytes=None):
         if not isinstance(document_id, str) or not re.fullmatch(r"[a-f0-9]{32}", document_id):
             return None
+        cap = limit_bytes or self.max_bytes
         with closing(self.connect()) as connection:
-            row = connection.execute(
-                "SELECT content FROM documents WHERE id = ? AND extension = 'png' LIMIT 1", (document_id,)
-            ).fetchone()
-        if row is None or len(row["content"]) > 16 * 1024 * 1024:
+            if expected_extension:
+                row = connection.execute(
+                    "SELECT content FROM documents WHERE id = ? AND extension = ? LIMIT 1",
+                    (document_id, expected_extension),
+                ).fetchone()
+            else:
+                row = connection.execute(
+                    "SELECT content FROM documents WHERE id = ? LIMIT 1", (document_id,)
+                ).fetchone()
+        if row is None or len(row["content"]) > cap:
             return None
         return bytes(row["content"])
+
+    def _audit_output(self, extension, content):
+        try:
+            if extension == "xlsx":
+                return office.audit_xlsx(content, max_bytes=self.max_bytes)
+            if extension == "pptx":
+                return office.audit_pptx(content, max_bytes=self.max_bytes)
+        except DocumentError:
+            return []
+        return []
 
     def add(self, raw_name, content, publish=False):
         name, extension = filename(raw_name)
@@ -170,7 +190,11 @@ class Library:
             content = office.create_pptx(text, image_resolver=self._resolve_image)
         else:
             content = formats.create_content(extension, text, image_resolver=self._resolve_image)
-        return self.add(name, content, publish)
+        info = self.add(name, content, publish)
+        warnings = self._audit_output(extension, content)
+        if warnings:
+            info["warnings"] = warnings
+        return info
 
     def create_chart(self, title, chart_type="bar", data="", x_label="", y_label="", name="", publish=False):
         title = text_value(title, "chart title", 160)
@@ -357,7 +381,8 @@ class Library:
                 raise DocumentError("Generate a new chart instead of editing a PNG image directly.")
             else:
                 content = formats.edit_content(row["extension"], row["payload"], action, location, find, text,
-                                               max_bytes=self.max_bytes, image_resolver=self._resolve_image)
+                                               max_bytes=self.max_bytes, image_resolver=self._resolve_image,
+                                               doc_resolver=self._resolve_document)
             if len(content) > self.max_bytes:
                 limit_mb = max(1, round(self.max_bytes / (1024 * 1024)))
                 raise DocumentError(f"The edited file exceeds the {limit_mb} MiB limit.")
@@ -369,7 +394,11 @@ class Library:
             )
             if changed.rowcount != 1:
                 raise DocumentError("The document has changed. Open the latest revision before editing.")
-            return self.finish_write(connection, document_id, publish)
+            info = self.finish_write(connection, document_id, publish)
+            warnings = self._audit_output(row["extension"], content)
+            if warnings:
+                info["warnings"] = warnings
+            return info
 
     def rename(self, document_id, revision, raw_name):
         with closing(self.connect()) as connection, connection:

@@ -16,6 +16,7 @@ from .formats import DocumentError
 try:
     import openpyxl
     from openpyxl.chart import AreaChart, BarChart, LineChart, PieChart, Reference, ScatterChart, Series
+    from openpyxl.formatting.rule import ColorScaleRule, DataBarRule
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import column_index_from_string, get_column_letter
     HAS_OPENPYXL = True
@@ -24,13 +25,34 @@ except ImportError:
 
 try:
     from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
     from pptx.dml.color import RGBColor as PptxRGB
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
     from pptx.enum.shapes import MSO_SHAPE
     from pptx.enum.text import PP_ALIGN
     from pptx.util import Inches, Pt as PptxPt
     HAS_PPTX = True
 except ImportError:
     HAS_PPTX = False
+
+EXCEL_FORMAT_PRESETS = {
+    "currency": "$#,##0.00;($#,##0.00);\"-\"",
+    "currency_int": "$#,##0;($#,##0);\"-\"",
+    "percent": "0.0%",
+    "int": "#,##0",
+    "decimal": "#,##0.00",
+    "date": "yyyy-mm-dd",
+}
+EXCEL_ERROR_TOKENS = {"#REF!", "#DIV/0!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "#ERR"}
+
+PPTX_THEMES = {
+    "navy": {"cover": (0x0F, 0x17, 0x2A), "bg": (0xFF, 0xFF, 0xFF), "card": (0xF8, 0xFA, 0xFC), "border": (0xE2, 0xE8, 0xF0), "accent": (0x25, 0x63, 0xEB), "accent2": (0x0E, 0xA5, 0xE9), "ink": (0x0F, 0x17, 0x2A), "body": (0x1E, 0x29, 0x3B), "muted": (0x64, 0x74, 0x8B), "cover_text": (0xFF, 0xFF, 0xFF), "cover_sub": (0xCB, 0xD5, 0xE1), "font": "Calibri"},
+    "midnight": {"cover": (0x09, 0x0D, 0x16), "bg": (0x0F, 0x17, 0x2A), "card": (0x1E, 0x29, 0x3B), "border": (0x33, 0x41, 0x55), "accent": (0x38, 0xBD, 0xF8), "accent2": (0x81, 0x8C, 0xF8), "ink": (0xF8, 0xFA, 0xFC), "body": (0xE2, 0xE8, 0xF0), "muted": (0x94, 0xA3, 0xB8), "cover_text": (0xF8, 0xFA, 0xFC), "cover_sub": (0x94, 0xA3, 0xB8), "font": "Calibri"},
+    "forest": {"cover": (0x0F, 0x2E, 0x26), "bg": (0xFB, 0xFC, 0xFA), "card": (0xF0, 0xF7, 0xF4), "border": (0xD1, 0xE3, 0xDC), "accent": (0x05, 0x96, 0x69), "accent2": (0x0D, 0x94, 0x88), "ink": (0x0F, 0x2E, 0x26), "body": (0x1F, 0x3A, 0x33), "muted": (0x52, 0x70, 0x66), "cover_text": (0xFF, 0xFF, 0xFF), "cover_sub": (0xA7, 0xF3, 0xD0), "font": "Calibri"},
+    "terracotta": {"cover": (0x2B, 0x1B, 0x17), "bg": (0xFF, 0xFB, 0xF7), "card": (0xFA, 0xF1, 0xE8), "border": (0xEC, 0xD9, 0xC8), "accent": (0xC2, 0x41, 0x0C), "accent2": (0xD9, 0x77, 0x06), "ink": (0x2B, 0x1B, 0x17), "body": (0x43, 0x2E, 0x27), "muted": (0x7C, 0x63, 0x58), "cover_text": (0xFF, 0xFB, 0xF7), "cover_sub": (0xFD, 0xBA, 0x74), "font": "Georgia"},
+    "editorial": {"cover": (0x1C, 0x19, 0x17), "bg": (0xF9, 0xF7, 0xF2), "card": (0xF1, 0xEC, 0xE3), "border": (0xDF, 0xD7, 0xC8), "accent": (0x99, 0x1B, 0x1B), "accent2": (0xB4, 0x53, 0x09), "ink": (0x1C, 0x19, 0x17), "body": (0x33, 0x2E, 0x2A), "muted": (0x78, 0x71, 0x6C), "cover_text": (0xFA, 0xF8, 0xF5), "cover_sub": (0xD6, 0xD3, 0xD1), "font": "Georgia"},
+    "minimal": {"cover": (0x11, 0x11, 0x11), "bg": (0xFF, 0xFF, 0xFF), "card": (0xF5, 0xF5, 0xF5), "border": (0xE5, 0xE5, 0xE5), "accent": (0x18, 0x18, 0x1B), "accent2": (0x52, 0x52, 0x5B), "ink": (0x11, 0x11, 0x11), "body": (0x27, 0x27, 0x2A), "muted": (0x71, 0x71, 0x7A), "cover_text": (0xFF, 0xFF, 0xFF), "cover_sub": (0xA1, 0xA1, 0xAA), "font": "Calibri"},
+}
 
 MAX_PREVIEW_ROWS = 400
 MAX_PREVIEW_COLS = 40
@@ -751,6 +773,7 @@ def _add_excel_chart(worksheet, spec, row_count, col_count):
     chart_map = {
         "bar": BarChart,
         "hbar": BarChart,
+        "stacked_bar": BarChart,
         "line": LineChart,
         "pie": PieChart,
         "area": AreaChart,
@@ -760,6 +783,9 @@ def _add_excel_chart(worksheet, spec, row_count, col_count):
     chart = chart_cls()
     if kind == "hbar":
         chart.type = "bar"
+    elif kind == "stacked_bar":
+        chart.grouping = "stacked"
+        chart.overlap = 100
     chart.title = str(spec.get("title") or worksheet.title)[:80]
     chart.style = 10
     chart.width = 18
@@ -860,20 +886,170 @@ def _parse_excel_spec(text):
     return [{"name": "Sheet1", "rows": rows}]
 
 
-def _populate_sheet(worksheet, rows, chart_spec=None):
+def _resolve_excel_format(fmt):
+    if not fmt:
+        return None
+    key = str(fmt).strip()
+    return EXCEL_FORMAT_PRESETS.get(key.lower(), key)
+
+
+def _apply_cell_style(cell, style_spec):
+    if not isinstance(style_spec, dict):
+        return
+    fmt = _resolve_excel_format(style_spec.get("format") or style_spec.get("number_format"))
+    if fmt:
+        cell.number_format = fmt
+    if any(k in style_spec for k in ("bold", "italic", "font_color", "size")):
+        base = cell.font
+        color = str(style_spec.get("font_color") or "").lstrip("#").upper()
+        cell.font = Font(
+            name=base.name or "Calibri",
+            size=style_spec.get("size") or base.size or 11,
+            bold=style_spec["bold"] if "bold" in style_spec else base.bold,
+            italic=style_spec["italic"] if "italic" in style_spec else base.italic,
+            color=color if re.fullmatch(r"[0-9A-F]{6}", color) else base.color,
+        )
+    fill_hex = str(style_spec.get("fill") or "").lstrip("#").upper()
+    if re.fullmatch(r"[0-9A-F]{6}", fill_hex):
+        cell.fill = PatternFill("solid", fgColor=fill_hex)
+    align = str(style_spec.get("align") or "").strip().lower()
+    if align in {"left", "center", "right"}:
+        cell.alignment = Alignment(horizontal=align, vertical="center", wrap_text=bool(style_spec.get("wrap", False)))
+
+
+def _iter_range_cells(worksheet, target, row_count):
+    ref = str(target or "").strip().upper()
+    if re.fullmatch(r"[A-Z]{1,3}", ref):
+        col_idx = column_index_from_string(ref)
+        for row_idx in range(2, max(2, row_count) + 1):
+            yield worksheet.cell(row=row_idx, column=col_idx)
+        return
+    if re.fullmatch(r"[A-Z]{1,3}[1-9][0-9]{0,5}", ref):
+        yield worksheet[ref]
+        return
+    if re.fullmatch(r"[A-Z]{1,3}[1-9][0-9]{0,5}:[A-Z]{1,3}[1-9][0-9]{0,5}", ref):
+        for row in worksheet[ref]:
+            for cell in row:
+                yield cell
+        return
+    raise DocumentError(f"Invalid Excel range or column reference: {target!r}.")
+
+
+def _apply_sheet_options(worksheet, spec, row_count, col_count):
+    if not isinstance(spec, dict):
+        return
+    if spec.get("total_row") and row_count >= 2:
+        thin_top = Side(style="thin", color="1E3A5F")
+        double_bottom = Side(style="double", color="1E3A5F")
+        total_fill = PatternFill("solid", fgColor="EEF2F7")
+        for col_idx in range(1, col_count + 1):
+            cell = worksheet.cell(row=row_count, column=col_idx)
+            cell.fill = total_fill
+            cell.font = Font(name="Calibri", size=11, bold=True, color="0F172A")
+            cell.border = Border(left=cell.border.left, right=cell.border.right, top=thin_top, bottom=double_bottom)
+
+    for target, fmt in (spec.get("formats") or {}).items():
+        resolved = _resolve_excel_format(fmt)
+        if not resolved:
+            continue
+        for cell in _iter_range_cells(worksheet, target, row_count):
+            cell.number_format = resolved
+
+    for target, style_obj in (spec.get("styles") or {}).items():
+        for cell in _iter_range_cells(worksheet, target, row_count):
+            _apply_cell_style(cell, style_obj)
+
+    for merge_ref in (spec.get("merges") or [])[:40]:
+        if isinstance(merge_ref, str) and re.fullmatch(r"[A-Za-z]{1,3}\d+:[A-Za-z]{1,3}\d+", merge_ref.strip()):
+            worksheet.merge_cells(merge_ref.strip().upper())
+
+    if "freeze_panes" in spec:
+        fp = spec["freeze_panes"]
+        worksheet.freeze_panes = str(fp).upper() if isinstance(fp, str) and fp.strip() else None
+
+    if spec.get("auto_filter") and row_count >= 2 and col_count >= 1:
+        worksheet.auto_filter.ref = f"A1:{get_column_letter(col_count)}{row_count}"
+
+    for col_key, width in (spec.get("column_widths") or {}).items():
+        if re.fullmatch(r"[A-Za-z]{1,3}", str(col_key)) and isinstance(width, (int, float)):
+            worksheet.column_dimensions[str(col_key).upper()].width = max(4, min(80, float(width)))
+
+    for rule_spec in (spec.get("conditional_formats") or [])[:20]:
+        if not isinstance(rule_spec, dict):
+            continue
+        rng = str(rule_spec.get("range") or "").strip().upper()
+        if not re.fullmatch(r"[A-Z]{1,3}\d+:[A-Z]{1,3}\d+", rng):
+            continue
+        kind = str(rule_spec.get("type") or "color_scale").strip().lower()
+        if kind == "data_bar":
+            color = str(rule_spec.get("color") or "3B82F6").lstrip("#").upper()
+            worksheet.conditional_formatting.add(rng, DataBarRule(start_type="min", end_type="max", color=color))
+        else:
+            worksheet.conditional_formatting.add(
+                rng,
+                ColorScaleRule(start_type="min", start_color="FEE2E2", mid_type="percentile", mid_value=50,
+                               mid_color="FEF9C3", end_type="max", end_color="DCFCE7"),
+            )
+
+
+def _populate_sheet(worksheet, rows, chart_spec=None, sheet_spec=None):
     if not isinstance(rows, list):
         raise DocumentError("Worksheet 'rows' must be a list of rows.")
     max_cols = 0
-    for row in rows[:5000]:
+    cell_overrides = []
+    capped_rows = rows[:5000]
+    for row_idx, row in enumerate(capped_rows, 1):
         if not isinstance(row, list):
             row = [row]
-        values = [_coerce_excel_value(cell) for cell in row[:60]]
+        values = []
+        for col_idx, cell in enumerate(row[:60], 1):
+            if isinstance(cell, dict):
+                values.append(_coerce_excel_value(cell.get("value", "")))
+                cell_overrides.append((row_idx, col_idx, cell))
+            else:
+                values.append(_coerce_excel_value(cell))
         max_cols = max(max_cols, len(values))
         worksheet.append(values)
-    if rows and max_cols:
-        _style_worksheet(worksheet, min(len(rows), 5000), max_cols)
+    row_count = len(capped_rows)
+    if row_count and max_cols:
+        _style_worksheet(worksheet, row_count, max_cols)
+        for row_idx, col_idx, cell_spec in cell_overrides:
+            _apply_cell_style(worksheet.cell(row=row_idx, column=col_idx), cell_spec)
+        if sheet_spec:
+            _apply_sheet_options(worksheet, sheet_spec, row_count, max_cols)
+        chart_list = []
         if chart_spec:
-            _add_excel_chart(worksheet, chart_spec, min(len(rows), 5000), max_cols)
+            chart_list.append(chart_spec)
+        if isinstance(sheet_spec, dict) and isinstance(sheet_spec.get("charts"), list):
+            chart_list.extend(sheet_spec["charts"][:6])
+        for c_idx, c_spec in enumerate(chart_list):
+            if isinstance(c_spec, dict) and "anchor" not in c_spec and c_idx > 0:
+                c_spec = {**c_spec, "anchor": f"{get_column_letter(max_cols + 2)}{2 + c_idx * 18}"}
+            _add_excel_chart(worksheet, c_spec, row_count, max_cols)
+
+
+def audit_xlsx(content, max_bytes=formats.MAX_BYTES):
+    """Evaluate workbook formulas and return concise error warnings if any formula fails."""
+    warnings = []
+    workbook = open_xlsx(content, max_bytes=max_bytes, data_only=False, read_only=True)
+    values_wb = open_xlsx(content, max_bytes=max_bytes, data_only=True, read_only=True)
+    try:
+        for name in workbook.sheetnames[:24]:
+            ws_f = workbook[name]
+            ws_v = values_wb[name] if name in values_wb.sheetnames else ws_f
+            rows, formulas, _, _ = _sheet_rows_evaluated(ws_v, ws_f, MAX_PREVIEW_ROWS, MAX_PREVIEW_COLS)
+            for r_idx, row_vals in enumerate(rows, 1):
+                for c_idx, val in enumerate(row_vals, 1):
+                    if isinstance(val, str) and val.strip() in EXCEL_ERROR_TOKENS:
+                        coord = f"{get_column_letter(c_idx)}{r_idx}"
+                        f_str = formulas[r_idx - 1][c_idx - 1] if r_idx - 1 < len(formulas) and c_idx - 1 < len(formulas[r_idx - 1]) else ""
+                        warnings.append(f"{name}!{coord} evaluated to {val}" + (f" ({f_str})" if f_str else ""))
+                        if len(warnings) >= 12:
+                            return warnings
+    finally:
+        workbook.close()
+        values_wb.close()
+    return warnings
 
 
 def create_xlsx(text):
@@ -888,7 +1064,7 @@ def create_xlsx(text):
         title = _safe_sheet_name(sheet_spec.get("name") or f"Sheet{index + 1}", used_names)
         worksheet = workbook.active if index == 0 else workbook.create_sheet(title=title)
         worksheet.title = title
-        _populate_sheet(worksheet, sheet_spec.get("rows") or [], sheet_spec.get("chart"))
+        _populate_sheet(worksheet, sheet_spec.get("rows") or [], sheet_spec.get("chart"), sheet_spec=sheet_spec)
     output = io.BytesIO()
     workbook.save(output)
     return output.getvalue()
@@ -918,20 +1094,67 @@ def edit_xlsx(content, action, location, find, text, max_bytes=formats.MAX_BYTES
             elif isinstance(payload, dict):
                 cells_map = payload
             else:
-                raise DocumentError("set_cells requires a JSON object like {\"B2\": 150, \"C2\": \"=B2*1.1\"}.")
+                raise DocumentError('set_cells requires a JSON object like {"B2": 150, "C2": "=B2*1.1"}.')
             if not cells_map:
                 raise DocumentError("Provide at least one cell coordinate to update.")
             for coord, value in cells_map.items():
                 if not re.fullmatch(r"[A-Za-z]{1,3}[1-9][0-9]{0,5}", str(coord)):
                     raise DocumentError(f"Invalid Excel cell coordinate: {coord!r}.")
-                worksheet[str(coord).upper()] = _coerce_excel_value(value)
+                cell = worksheet[str(coord).upper()]
+                if isinstance(value, dict):
+                    if "value" in value:
+                        cell.value = _coerce_excel_value(value["value"])
+                    _apply_cell_style(cell, value)
+                else:
+                    cell.value = _coerce_excel_value(value)
+        elif action == "format_cells":
+            try:
+                spec = json.loads(text)
+            except json.JSONDecodeError as error:
+                raise DocumentError('format_cells requires JSON, e.g. {"formats":{"B":"currency"},"total_row":true}.') from error
+            if not isinstance(spec, dict):
+                raise DocumentError("format_cells requires a JSON object.")
+            if spec.get("sheet") in workbook.sheetnames:
+                worksheet = workbook[spec["sheet"]]
+            _apply_sheet_options(worksheet, spec, max(1, worksheet.max_row), max(1, worksheet.max_column))
+        elif action == "add_chart":
+            try:
+                spec = json.loads(text)
+            except json.JSONDecodeError as error:
+                raise DocumentError('add_chart requires JSON, e.g. {"type":"line","title":"Trend"}.') from error
+            if not isinstance(spec, dict):
+                raise DocumentError("add_chart requires a JSON object.")
+            if spec.get("sheet") in workbook.sheetnames:
+                worksheet = workbook[spec["sheet"]]
+            _add_excel_chart(worksheet, spec, max(1, worksheet.max_row), max(1, worksheet.max_column))
+        elif action == "insert_rows":
+            try:
+                spec = json.loads(text)
+            except json.JSONDecodeError as error:
+                raise DocumentError('insert_rows requires JSON, e.g. {"row":3,"rows":[["Item",100]]}.') from error
+            if not isinstance(spec, dict) or not isinstance(spec.get("rows"), list) or not spec["rows"]:
+                raise DocumentError('insert_rows requires {"row": N, "rows": [[...]]}.')
+            if spec.get("sheet") in workbook.sheetnames:
+                worksheet = workbook[spec["sheet"]]
+            row_at = max(1, int(spec.get("row", 2)))
+            new_rows = spec["rows"][:500]
+            worksheet.insert_rows(row_at, amount=len(new_rows))
+            for r_offset, row_vals in enumerate(new_rows):
+                vals = row_vals if isinstance(row_vals, list) else [row_vals]
+                for c_idx, cell_val in enumerate(vals[:60], 1):
+                    cell = worksheet.cell(row=row_at + r_offset, column=c_idx)
+                    if isinstance(cell_val, dict):
+                        cell.value = _coerce_excel_value(cell_val.get("value", ""))
+                        _apply_cell_style(cell, cell_val)
+                    else:
+                        cell.value = _coerce_excel_value(cell_val)
         elif action == "add_sheet":
             specs = _parse_excel_spec(text)
             used_names = set(workbook.sheetnames)
             for spec in specs[:10]:
                 title = _safe_sheet_name(spec.get("name") or f"Sheet{len(workbook.sheetnames) + 1}", used_names)
                 new_sheet = workbook.create_sheet(title=title)
-                _populate_sheet(new_sheet, spec.get("rows") or [], spec.get("chart"))
+                _populate_sheet(new_sheet, spec.get("rows") or [], spec.get("chart"), sheet_spec=spec)
         elif action in {"append", "append_rows"}:
             specs = _parse_excel_spec(text)
             rows = specs[0].get("rows") or []
@@ -972,7 +1195,7 @@ def edit_xlsx(content, action, location, find, text, max_bytes=formats.MAX_BYTES
             for cell in matches:
                 cell.value = _coerce_excel_value(cell.value.replace(find, text))
         else:
-            raise DocumentError("Excel edit actions: set_cells, append, add_sheet, delete, delete_sheet, replace, replace_all, rewrite.")
+            raise DocumentError("Excel actions: set_cells, format_cells, add_chart, insert_rows, append, add_sheet, delete, delete_sheet, replace, replace_all, rewrite.")
 
         output = io.BytesIO()
         workbook.save(output)
@@ -1097,12 +1320,14 @@ def _parse_pptx_slides(text):
                 f"Invalid JSON for PowerPoint deck: {error.msg} (line {error.lineno}, col {error.colno})."
             ) from error
         if isinstance(parsed, dict) and isinstance(parsed.get("slides"), list) and parsed["slides"]:
-            return parsed["slides"]
+            return parsed["slides"], str(parsed.get("theme") or "navy").strip().lower()
         if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
-            return parsed
-        raise DocumentError("PowerPoint JSON must be {\"slides\": [{...}]} or a list of slide objects.")
+            return parsed, "navy"
+        raise DocumentError('PowerPoint JSON must be {"theme": "navy", "slides": [{...}]} or a list of slide objects.')
 
-    raw_chunks = re.split(r"(?m)^\s*---+\s*$", stripped)
+    meta, body = formats.parse_frontmatter(stripped)
+    theme_name = str(meta.get("theme") or "navy").strip().lower()
+    raw_chunks = re.split(r"(?m)^\s*---+\s*$", body or stripped)
     slides = []
     for chunk_index, chunk in enumerate(raw_chunks):
         chunk = chunk.strip()
@@ -1141,160 +1366,358 @@ def _parse_pptx_slides(text):
             slides.append(slide)
     if not slides:
         raise DocumentError("No slides could be parsed from the input.")
-    return slides
+    return slides, theme_name
 
 
-def _add_styled_slide(prs, slide_spec, slide_number, image_resolver=None):
+def _pptx_rgb(tuple_rgb):
+    return PptxRGB(*tuple_rgb)
+
+
+def _add_pptx_runs(paragraph, text, font_name, font_size, color_rgb, accent_rgb=None, bullet=False):
+    paragraph.font.name = font_name
+    paragraph.font.size = PptxPt(font_size)
+    paragraph.font.color.rgb = color_rgb
+    if bullet:
+        lead = paragraph.add_run()
+        lead.text = "•  "
+        lead.font.bold = True
+        lead.font.color.rgb = accent_rgb or color_rgb
+    for kind, val in formats.parse_inline_runs(str(text)):
+        run = paragraph.add_run()
+        run.text = val
+        if kind == "bold":
+            run.font.bold = True
+        elif kind == "italic":
+            run.font.italic = True
+
+
+def _add_pptx_native_chart(slide, spec, left, top, width, height, theme):
+    if not isinstance(spec, dict):
+        return False
+    categories = spec.get("categories") or spec.get("labels") or []
+    raw_series = spec.get("series") or []
+    if not raw_series and isinstance(spec.get("values"), list):
+        raw_series = [{"name": str(spec.get("title") or "Series 1"), "values": spec["values"]}]
+    if not categories or not raw_series:
+        return False
+
+    chart_data = CategoryChartData()
+    chart_data.categories = [str(cat) for cat in categories[:24]]
+    added = 0
+    for idx, ser in enumerate(raw_series[:6], 1):
+        if not isinstance(ser, dict) or not isinstance(ser.get("values"), list):
+            continue
+        nums = []
+        for raw_val in ser["values"][:len(chart_data.categories)]:
+            try:
+                nums.append(float(raw_val))
+            except (TypeError, ValueError):
+                nums.append(0.0)
+        if nums:
+            chart_data.add_series(str(ser.get("name") or f"Series {idx}"), nums)
+            added += 1
+    if not added:
+        return False
+
+    kind = str(spec.get("type") or "bar").strip().lower()
+    type_map = {
+        "bar": XL_CHART_TYPE.COLUMN_CLUSTERED,
+        "column": XL_CHART_TYPE.COLUMN_CLUSTERED,
+        "hbar": XL_CHART_TYPE.BAR_CLUSTERED,
+        "stacked_bar": XL_CHART_TYPE.COLUMN_STACKED,
+        "line": XL_CHART_TYPE.LINE_MARKERS,
+        "area": XL_CHART_TYPE.AREA,
+        "pie": XL_CHART_TYPE.PIE,
+    }
+    chart_shape = slide.shapes.add_chart(type_map.get(kind, XL_CHART_TYPE.COLUMN_CLUSTERED), left, top, width, height, chart_data)
+    chart = chart_shape.chart
+    chart.has_legend = added > 1 or kind == "pie"
+    if chart.has_legend:
+        chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+        chart.legend.include_in_layout = False
+    if spec.get("title"):
+        chart.has_title = True
+        chart.chart_title.text_frame.text = str(spec["title"])[:80]
+        chart.chart_title.text_frame.paragraphs[0].font.size = PptxPt(14)
+        chart.chart_title.text_frame.paragraphs[0].font.color.rgb = _pptx_rgb(theme["ink"])
+    return True
+
+
+def _add_styled_slide(prs, slide_spec, slide_number, image_resolver=None, theme_name="navy"):
+    theme = PPTX_THEMES.get(str(slide_spec.get("theme") or theme_name or "navy").lower(), PPTX_THEMES["navy"])
+    font_name = theme["font"]
     blank_layout = prs.slide_layouts[6] if len(prs.slide_layouts) > 6 else prs.slide_layouts[-1]
     slide = prs.slides.add_slide(blank_layout)
-    is_cover = slide_spec.get("layout") == "title" or (
-        slide_number == 1 and not slide_spec.get("bullets") and not slide_spec.get("table") and not slide_spec.get("image_id")
-    )
+
+    # Scale cleanly to the deck's actual dimensions (16:9 default or uploaded 4:3 decks)
+    slide_w = prs.slide_width.inches if prs.slide_width else 13.333
+    slide_h = prs.slide_height.inches if prs.slide_height else 7.5
+    sx = slide_w / 13.333
+    sy = slide_h / 7.5
+    x = lambda val: Inches(val * sx)
+    y = lambda val: Inches(val * sy)
+
+    explicit_layout = str(slide_spec.get("layout") or "").strip().lower()
+    if not explicit_layout:
+        if slide_spec.get("metrics"):
+            explicit_layout = "metrics"
+        elif slide_spec.get("left") or slide_spec.get("right"):
+            explicit_layout = "two_column"
+        elif slide_spec.get("quote"):
+            explicit_layout = "quote"
+        elif slide_number == 1 and not slide_spec.get("bullets") and not slide_spec.get("table") and not slide_spec.get("image_id") and not slide_spec.get("chart"):
+            explicit_layout = "title"
+        else:
+            explicit_layout = "content"
 
     bg_fill = slide.background.fill
     bg_fill.solid()
 
-    if is_cover:
-        bg_fill.fore_color.rgb = PptxRGB(0x0F, 0x17, 0x2A)
-        accent = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.85), Inches(2.2), Inches(1.1), Inches(0.08))
+    if explicit_layout in {"title", "section"}:
+        bg_fill.fore_color.rgb = _pptx_rgb(theme["cover"])
+        accent = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, x(0.85), y(2.15), x(1.2), y(0.08))
         accent.fill.solid()
-        accent.fill.fore_color.rgb = PptxRGB(0x3B, 0x82, 0xF6)
+        accent.fill.fore_color.rgb = _pptx_rgb(theme["accent"])
         accent.line.fill.background()
 
-        title_box = slide.shapes.add_textbox(Inches(0.85), Inches(2.45), Inches(11.6), Inches(1.9))
+        if explicit_layout == "section" and slide_spec.get("kicker"):
+            kbox = slide.shapes.add_textbox(x(0.85), y(1.65), x(11.6), y(0.45))
+            kp = kbox.text_frame.paragraphs[0]
+            kp.text = str(slide_spec["kicker"]).upper()[:60]
+            kp.font.name = font_name
+            kp.font.size = PptxPt(13)
+            kp.font.bold = True
+            kp.font.color.rgb = _pptx_rgb(theme["accent2"])
+
+        title_box = slide.shapes.add_textbox(x(0.85), y(2.4), x(11.6), y(2.0))
         title_frame = title_box.text_frame
         title_frame.word_wrap = True
         title_para = title_frame.paragraphs[0]
         title_para.text = str(slide_spec.get("title") or "Presentation")
-        title_para.font.name = "Calibri"
-        title_para.font.size = PptxPt(40)
+        title_para.font.name = font_name
+        title_para.font.size = PptxPt(40 if explicit_layout == "title" else 36)
         title_para.font.bold = True
-        title_para.font.color.rgb = PptxRGB(0xFF, 0xFF, 0xFF)
+        title_para.font.color.rgb = _pptx_rgb(theme["cover_text"])
 
         subtitle = str(slide_spec.get("subtitle") or "\n".join(slide_spec.get("paragraphs") or [])).strip()
         if subtitle:
-            sub_box = slide.shapes.add_textbox(Inches(0.85), Inches(4.45), Inches(11.2), Inches(1.4))
+            sub_box = slide.shapes.add_textbox(x(0.85), y(4.45), x(11.2), y(1.4))
             sub_frame = sub_box.text_frame
             sub_frame.word_wrap = True
             sub_para = sub_frame.paragraphs[0]
             sub_para.text = subtitle
-            sub_para.font.name = "Calibri"
-            sub_para.font.size = PptxPt(20)
-            sub_para.font.color.rgb = PptxRGB(0xCB, 0xD5, 0xE1)
+            sub_para.font.name = font_name
+            sub_para.font.size = PptxPt(19)
+            sub_para.font.color.rgb = _pptx_rgb(theme["cover_sub"])
+
+        if slide_spec.get("footer"):
+            fbox = slide.shapes.add_textbox(x(0.85), y(6.75), x(11.2), y(0.4))
+            fp = fbox.text_frame.paragraphs[0]
+            fp.text = str(slide_spec["footer"])[:100]
+            fp.font.name = font_name
+            fp.font.size = PptxPt(12)
+            fp.font.color.rgb = _pptx_rgb(theme["muted"])
     else:
-        bg_fill.fore_color.rgb = PptxRGB(0xFF, 0xFF, 0xFF)
-        top_bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(0.1))
+        bg_fill.fore_color.rgb = _pptx_rgb(theme["bg"])
+        top_bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(slide_w), y(0.1))
         top_bar.fill.solid()
-        top_bar.fill.fore_color.rgb = PptxRGB(0x25, 0x63, 0xEB)
+        top_bar.fill.fore_color.rgb = _pptx_rgb(theme["accent"])
         top_bar.line.fill.background()
 
-        title_box = slide.shapes.add_textbox(Inches(0.75), Inches(0.4), Inches(11.8), Inches(0.85))
+        title_box = slide.shapes.add_textbox(x(0.75), y(0.38), x(11.8), y(0.82))
         title_frame = title_box.text_frame
         title_frame.word_wrap = True
         title_para = title_frame.paragraphs[0]
         title_para.text = str(slide_spec.get("title") or f"Slide {slide_number}")
-        title_para.font.name = "Calibri"
-        title_para.font.size = PptxPt(28)
+        title_para.font.name = font_name
+        title_para.font.size = PptxPt(26 if len(title_para.text) <= 58 else 22)
         title_para.font.bold = True
-        title_para.font.color.rgb = PptxRGB(0x0F, 0x17, 0x2A)
+        title_para.font.color.rgb = _pptx_rgb(theme["ink"])
 
-        divider = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.75), Inches(1.28), Inches(11.83), Inches(0.02))
+        divider = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, x(0.75), y(1.24), x(11.83), y(0.02))
         divider.fill.solid()
-        divider.fill.fore_color.rgb = PptxRGB(0xE2, 0xE8, 0xF0)
+        divider.fill.fore_color.rgb = _pptx_rgb(theme["border"])
         divider.line.fill.background()
 
         image_bytes = None
         image_id = str(slide_spec.get("image_id") or "").strip()
         if image_id and image_resolver:
             image_bytes = image_resolver(image_id)
-
+        chart_spec = slide_spec.get("chart") if isinstance(slide_spec.get("chart"), dict) else None
+        has_visual = bool(image_bytes or chart_spec)
         bullets = [str(item) for item in (slide_spec.get("bullets") or []) if str(item).strip()]
         paragraphs = [str(item) for item in (slide_spec.get("paragraphs") or []) if str(item).strip()]
         table_rows = slide_spec.get("table")
         has_text = bool(bullets or paragraphs)
 
-        if has_text:
-            text_width = Inches(5.7) if image_bytes else Inches(11.8)
-            text_height = Inches(2.4) if table_rows else Inches(5.3)
-            body_box = slide.shapes.add_textbox(Inches(0.75), Inches(1.55), text_width, text_height)
-            body_frame = body_box.text_frame
-            body_frame.word_wrap = True
-            first_para = True
-            for para_text in paragraphs:
-                para = body_frame.paragraphs[0] if first_para else body_frame.add_paragraph()
-                first_para = False
-                para.space_after = PptxPt(10)
-                para.font.name = "Calibri"
-                para.font.size = PptxPt(18)
-                para.font.color.rgb = PptxRGB(0x1E, 0x29, 0x3B)
-                for kind, val in formats.parse_inline_runs(para_text):
-                    run = para.add_run()
-                    run.text = val
-                    if kind == "bold":
-                        run.font.bold = True
-                    elif kind == "italic":
-                        run.font.italic = True
-            for bullet_text in bullets:
-                para = body_frame.paragraphs[0] if first_para else body_frame.add_paragraph()
-                first_para = False
-                para.space_after = PptxPt(9)
-                para.font.name = "Calibri"
-                para.font.size = PptxPt(17 if len(bullets) <= 6 else 15)
-                para.font.color.rgb = PptxRGB(0x1E, 0x29, 0x3B)
-                lead = para.add_run()
-                lead.text = "•  "
-                lead.font.bold = True
-                lead.font.color.rgb = PptxRGB(0x25, 0x63, 0xEB)
-                for kind, val in formats.parse_inline_runs(bullet_text):
-                    run = para.add_run()
-                    run.text = val
-                    if kind == "bold":
-                        run.font.bold = True
-                    elif kind == "italic":
-                        run.font.italic = True
+        if explicit_layout == "quote":
+            q_bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, x(1.1), y(2.15), x(0.12), y(3.0))
+            q_bar.fill.solid()
+            q_bar.fill.fore_color.rgb = _pptx_rgb(theme["accent"])
+            q_bar.line.fill.background()
+            q_box = slide.shapes.add_textbox(x(1.55), y(2.15), x(10.4), y(2.7))
+            q_frame = q_box.text_frame
+            q_frame.word_wrap = True
+            q_para = q_frame.paragraphs[0]
+            q_text = str(slide_spec.get("quote") or "\n".join(paragraphs or bullets)).strip()
+            q_para.text = f'“{q_text}”'
+            q_para.font.name = font_name
+            q_para.font.size = PptxPt(25 if len(q_text) < 160 else 20)
+            q_para.font.italic = True
+            q_para.font.color.rgb = _pptx_rgb(theme["ink"])
+            if slide_spec.get("attribution"):
+                a_box = slide.shapes.add_textbox(x(1.55), y(4.95), x(10.0), y(0.5))
+                a_para = a_box.text_frame.paragraphs[0]
+                a_para.text = f"— {slide_spec['attribution']}"
+                a_para.font.name = font_name
+                a_para.font.size = PptxPt(15)
+                a_para.font.bold = True
+                a_para.font.color.rgb = _pptx_rgb(theme["muted"])
+        elif explicit_layout == "metrics" and isinstance(slide_spec.get("metrics"), list):
+            items = [m for m in slide_spec["metrics"] if isinstance(m, dict)][:4]
+            count = max(1, len(items))
+            gap = 0.28
+            card_w = (11.83 - gap * (count - 1)) / count
+            card_h = 2.25 if (has_text or has_visual or table_rows) else 3.4
+            for idx, metric in enumerate(items):
+                cx = 0.75 + idx * (card_w + gap)
+                card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, x(cx), y(1.55), x(card_w), y(card_h))
+                card.fill.solid()
+                card.fill.fore_color.rgb = _pptx_rgb(theme["card"])
+                card.line.color.rgb = _pptx_rgb(theme["border"])
+                stripe = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, x(cx), y(1.55), x(card_w), y(0.07))
+                stripe.fill.solid()
+                stripe.fill.fore_color.rgb = _pptx_rgb(theme["accent"] if idx % 2 == 0 else theme["accent2"])
+                stripe.line.fill.background()
 
-        if table_rows and isinstance(table_rows, list) and table_rows[0]:
-            row_count = min(len(table_rows), 14)
-            col_count = min(len(table_rows[0]), 8)
-            top = Inches(4.15) if has_text else Inches(1.6)
-            tbl_width = Inches(5.7) if image_bytes else Inches(11.8)
-            tbl_height = Inches(min(4.8, 0.48 * row_count))
-            table = slide.shapes.add_table(row_count, col_count, Inches(0.75), top, tbl_width, tbl_height).table
-            for r_idx in range(row_count):
-                row_data = table_rows[r_idx]
-                for c_idx in range(col_count):
-                    cell = table.cell(r_idx, c_idx)
-                    cell.text = str(row_data[c_idx]) if c_idx < len(row_data) else ""
-                    cell.fill.solid()
-                    if r_idx == 0:
-                        cell.fill.fore_color.rgb = PptxRGB(0x1E, 0x3A, 0x5F)
-                        for p in cell.text_frame.paragraphs:
-                            p.font.bold = True
-                            p.font.size = PptxPt(13)
-                            p.font.color.rgb = PptxRGB(0xFF, 0xFF, 0xFF)
-                    else:
-                        cell.fill.fore_color.rgb = PptxRGB(0xF8, 0xFA, 0xFC) if r_idx % 2 == 0 else PptxRGB(0xFF, 0xFF, 0xFF)
-                        for p in cell.text_frame.paragraphs:
-                            p.font.size = PptxPt(12.5)
-                            p.font.color.rgb = PptxRGB(0x1E, 0x29, 0x3B)
+                vbox = slide.shapes.add_textbox(x(cx + 0.2), y(1.8), x(card_w - 0.4), y(card_h - 0.35))
+                vf = vbox.text_frame
+                vf.word_wrap = True
+                vp = vf.paragraphs[0]
+                vp.text = str(metric.get("value") or "")[:24]
+                vp.font.name = font_name
+                vp.font.size = PptxPt(32 if count <= 3 else 26)
+                vp.font.bold = True
+                vp.font.color.rgb = _pptx_rgb(theme["ink"])
+                lp = vf.add_paragraph()
+                lp.space_before = PptxPt(6)
+                lp.text = str(metric.get("label") or "")[:60]
+                lp.font.name = font_name
+                lp.font.size = PptxPt(13)
+                lp.font.color.rgb = _pptx_rgb(theme["muted"])
+                if metric.get("delta"):
+                    dp = vf.add_paragraph()
+                    dp.space_before = PptxPt(6)
+                    dp.text = str(metric["delta"])[:36]
+                    dp.font.name = font_name
+                    dp.font.size = PptxPt(12.5)
+                    dp.font.bold = True
+                    dp.font.color.rgb = _pptx_rgb(theme["accent"])
+            if has_text:
+                bbox = slide.shapes.add_textbox(x(0.75), y(4.1), x(11.8), y(2.7))
+                bf = bbox.text_frame
+                bf.word_wrap = True
+                for b_idx, text_item in enumerate(paragraphs + bullets):
+                    p = bf.paragraphs[0] if b_idx == 0 else bf.add_paragraph()
+                    p.space_after = PptxPt(8)
+                    _add_pptx_runs(p, text_item, font_name, 16, _pptx_rgb(theme["body"]), _pptx_rgb(theme["accent"]), bullet=b_idx >= len(paragraphs))
+        elif explicit_layout == "two_column":
+            cols = [slide_spec.get("left") or {}, slide_spec.get("right") or {}]
+            for c_idx, col_spec in enumerate(cols):
+                cx = 0.75 + c_idx * 6.08
+                card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, x(cx), y(1.55), x(5.75), y(5.25))
+                card.fill.solid()
+                card.fill.fore_color.rgb = _pptx_rgb(theme["card"])
+                card.line.color.rgb = _pptx_rgb(theme["border"])
+                cbox = slide.shapes.add_textbox(x(cx + 0.28), y(1.78), x(5.2), y(4.8))
+                cf = cbox.text_frame
+                cf.word_wrap = True
+                first = True
+                if isinstance(col_spec, dict) and col_spec.get("title"):
+                    hp = cf.paragraphs[0]
+                    first = False
+                    hp.text = str(col_spec["title"])[:70]
+                    hp.space_after = PptxPt(10)
+                    hp.font.name = font_name
+                    hp.font.size = PptxPt(18)
+                    hp.font.bold = True
+                    hp.font.color.rgb = _pptx_rgb(theme["accent"] if c_idx == 0 else theme["accent2"])
+                col_items = col_spec.get("bullets") or col_spec.get("items") or ([col_spec] if isinstance(col_spec, str) else [])
+                col_size = 15.5 if len(col_items) <= 6 else 13.5
+                for item in col_items[:12]:
+                    p = cf.paragraphs[0] if first else cf.add_paragraph()
+                    first = False
+                    p.space_after = PptxPt(8)
+                    _add_pptx_runs(p, item, font_name, col_size, _pptx_rgb(theme["body"]), _pptx_rgb(theme["accent"]), bullet=True)
+        else:
+            if has_text:
+                text_w = x(5.7) if has_visual else x(11.8)
+                text_h = y(2.4) if table_rows else y(5.3)
+                body_box = slide.shapes.add_textbox(x(0.75), y(1.5), text_w, text_h)
+                body_frame = body_box.text_frame
+                body_frame.word_wrap = True
+                total_chars = sum(len(t) for t in paragraphs + bullets)
+                body_size = 17 if (len(bullets) <= 5 and total_chars < 420) else (15 if len(bullets) <= 8 and total_chars < 680 else 13.5)
+                first_para = True
+                for para_text in paragraphs:
+                    para = body_frame.paragraphs[0] if first_para else body_frame.add_paragraph()
+                    first_para = False
+                    para.space_after = PptxPt(9)
+                    _add_pptx_runs(para, para_text, font_name, body_size + 0.5, _pptx_rgb(theme["body"]))
+                for bullet_text in bullets:
+                    para = body_frame.paragraphs[0] if first_para else body_frame.add_paragraph()
+                    first_para = False
+                    para.space_after = PptxPt(8)
+                    _add_pptx_runs(para, bullet_text, font_name, body_size, _pptx_rgb(theme["body"]), _pptx_rgb(theme["accent"]), bullet=True)
 
-        if image_bytes:
-            left = Inches(6.75) if (has_text or table_rows) else Inches(1.65)
-            max_w = Inches(5.85) if (has_text or table_rows) else Inches(10.0)
-            max_h = Inches(5.2)
-            picture = slide.shapes.add_picture(io.BytesIO(image_bytes), left, Inches(1.55), width=max_w)
-            if picture.height > max_h:
-                scale = max_h / picture.height
-                picture.height = int(picture.height * scale)
-                picture.width = int(picture.width * scale)
+            if table_rows and isinstance(table_rows, list) and table_rows[0]:
+                row_count = min(len(table_rows), 14)
+                col_count = min(len(table_rows[0]), 8)
+                top = y(4.15) if has_text else y(1.58)
+                tbl_width = x(5.7) if has_visual else x(11.8)
+                tbl_height = y(min(4.9, 0.48 * row_count))
+                table = slide.shapes.add_table(row_count, col_count, x(0.75), top, tbl_width, tbl_height).table
+                for r_idx in range(row_count):
+                    row_data = table_rows[r_idx]
+                    for c_idx in range(col_count):
+                        cell = table.cell(r_idx, c_idx)
+                        cell.text = str(row_data[c_idx]) if c_idx < len(row_data) else ""
+                        cell.fill.solid()
+                        if r_idx == 0:
+                            cell.fill.fore_color.rgb = _pptx_rgb(theme["cover"])
+                            for p in cell.text_frame.paragraphs:
+                                p.font.name = font_name
+                                p.font.bold = True
+                                p.font.size = PptxPt(13)
+                                p.font.color.rgb = _pptx_rgb(theme["cover_text"])
+                        else:
+                            cell.fill.fore_color.rgb = _pptx_rgb(theme["card"] if r_idx % 2 == 0 else theme["bg"])
+                            for p in cell.text_frame.paragraphs:
+                                p.font.name = font_name
+                                p.font.size = PptxPt(12)
+                                p.font.color.rgb = _pptx_rgb(theme["body"])
 
-        footer = slide.shapes.add_textbox(Inches(11.6), Inches(7.05), Inches(1.0), Inches(0.32))
+            if chart_spec:
+                left = x(6.7) if (has_text or table_rows) else x(1.1)
+                cw = x(5.9) if (has_text or table_rows) else x(11.1)
+                _add_pptx_native_chart(slide, chart_spec, left, y(1.55), cw, y(5.15), theme)
+            elif image_bytes:
+                left = x(6.75) if (has_text or table_rows) else x(1.65)
+                max_w = x(5.85) if (has_text or table_rows) else x(10.0)
+                max_h = y(5.2)
+                picture = slide.shapes.add_picture(io.BytesIO(image_bytes), left, y(1.55), width=max_w)
+                if picture.height > max_h:
+                    scale = max_h / picture.height
+                    picture.height = int(picture.height * scale)
+                    picture.width = int(picture.width * scale)
+
+        footer = slide.shapes.add_textbox(x(11.6), y(7.05), x(1.0), y(0.32))
         footer_para = footer.text_frame.paragraphs[0]
         footer_para.alignment = PP_ALIGN.RIGHT
         footer_para.text = str(slide_number)
-        footer_para.font.name = "Calibri"
+        footer_para.font.name = font_name
         footer_para.font.size = PptxPt(11)
-        footer_para.font.color.rgb = PptxRGB(0x64, 0x74, 0x8B)
+        footer_para.font.color.rgb = _pptx_rgb(theme["muted"])
 
     notes_text = str(slide_spec.get("notes") or "").strip()
     if notes_text:
@@ -1302,14 +1725,33 @@ def _add_styled_slide(prs, slide_spec, slide_number, image_resolver=None):
     return slide
 
 
+def audit_pptx(content, max_bytes=formats.MAX_BYTES):
+    """Flag dense slides that risk text overflow so the AI can split or tighten them."""
+    warnings = []
+    prs = open_pptx(content, max_bytes=max_bytes)
+    for idx, slide in enumerate(prs.slides, 1):
+        lines = 0
+        chars = 0
+        for shape in slide.shapes:
+            if shape.has_text_frame:
+                for para in shape.text_frame.paragraphs:
+                    txt = para.text.strip()
+                    if txt:
+                        lines += 1
+                        chars += len(txt)
+        if lines > 11 or chars > 850:
+            warnings.append(f"Slide {idx} is dense ({lines} lines, {chars} chars) — consider splitting.")
+    return warnings
+
+
 def create_pptx(text, image_resolver=None):
     _require_pptx()
-    slides_spec = _parse_pptx_slides(text)
+    slides_spec, theme_name = _parse_pptx_slides(text)
     prs = Presentation()
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
     for idx, spec in enumerate(slides_spec[:60], 1):
-        _add_styled_slide(prs, spec, idx, image_resolver=image_resolver)
+        _add_styled_slide(prs, spec, idx, image_resolver=image_resolver, theme_name=theme_name)
     output = io.BytesIO()
     prs.save(output)
     return output.getvalue()
@@ -1355,17 +1797,17 @@ def edit_pptx(content, action, location, find, text, max_bytes=formats.MAX_BYTES
         raise DocumentError("This PowerPoint presentation has no slides.")
 
     if action == "append":
-        new_specs = _parse_pptx_slides(text)
+        new_specs, theme_name = _parse_pptx_slides(text)
         start_num = len(slides) + 1
         for offset_idx, spec in enumerate(new_specs[:30]):
-            _add_styled_slide(prs, spec, start_num + offset_idx, image_resolver=image_resolver)
+            _add_styled_slide(prs, spec, start_num + offset_idx, image_resolver=image_resolver, theme_name=theme_name)
     elif action == "insert_after":
         if not 1 <= location <= len(slides):
             raise DocumentError("Choose a slide number to insert after.")
-        new_specs = _parse_pptx_slides(text)
+        new_specs, theme_name = _parse_pptx_slides(text)
         before_count = len(prs.slides)
         for offset_idx, spec in enumerate(new_specs[:30]):
-            _add_styled_slide(prs, spec, location + 1 + offset_idx, image_resolver=image_resolver)
+            _add_styled_slide(prs, spec, location + 1 + offset_idx, image_resolver=image_resolver, theme_name=theme_name)
         sld_list = prs.slides._sldIdLst
         inserted_nodes = list(sld_list)[before_count:]
         for node in inserted_nodes:
@@ -1374,6 +1816,28 @@ def edit_pptx(content, action, location, find, text, max_bytes=formats.MAX_BYTES
         for node in inserted_nodes:
             sld_list.insert(insert_pos, node)
             insert_pos += 1
+    elif action == "replace_slide":
+        if not 1 <= location <= len(slides):
+            raise DocumentError("Choose a slide number to replace.")
+        new_specs, theme_name = _parse_pptx_slides(text)
+        before_count = len(prs.slides)
+        _add_styled_slide(prs, new_specs[0], location, image_resolver=image_resolver, theme_name=theme_name)
+        sld_list = prs.slides._sldIdLst
+        new_node = list(sld_list)[before_count]
+        sld_list.remove(new_node)
+        sld_list.insert(location - 1, new_node)
+        _delete_pptx_slide(prs, location)
+    elif action == "move":
+        if not 1 <= location <= len(slides):
+            raise DocumentError("Choose a slide number to move.")
+        target_str = (text or find).strip()
+        if not target_str.isdigit():
+            raise DocumentError("Provide destination slide number in text (e.g. '2').")
+        target_pos = max(1, min(len(slides), int(target_str)))
+        sld_list = prs.slides._sldIdLst
+        node = list(sld_list)[location - 1]
+        sld_list.remove(node)
+        sld_list.insert(target_pos - 1, node)
     elif action == "delete":
         if len(slides) <= 1:
             raise DocumentError("Cannot delete the only slide of a presentation.")
@@ -1408,7 +1872,7 @@ def edit_pptx(content, action, location, find, text, max_bytes=formats.MAX_BYTES
         for frame in frames:
             _replace_in_pptx_frame(frame, find, text, allow_multiple=True)
     else:
-        raise DocumentError("PowerPoint edit actions: replace, replace_all, append, insert_after, delete, note, rewrite.")
+        raise DocumentError("PowerPoint actions: replace, replace_all, append, insert_after, replace_slide, move, delete, note, rewrite.")
 
     output = io.BytesIO()
     prs.save(output)

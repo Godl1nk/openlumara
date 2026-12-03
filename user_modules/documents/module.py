@@ -99,10 +99,11 @@ class Documents(core.module.Module):
 
     async def on_system_prompt(self):
         return (
-            "Documents module handles PDF/DOCX/XLSX/PPTX/TXT/MD/CSV/TSV creation, reading, search, editing, and PNG graphs. "
-            "Markdown renders into PDF/DOCX/PPTX (separate slides with ---). "
-            "JSON ({sheets:[{name,rows,chart}]}) or Markdown tables create styled XLSX with formulas/charts. "
-            "documents_chart renders graphs inline in chat and returns embed_ref; embed in PDF/DOCX/PPTX with ![caption](doc:<id>)."
+            "Documents module creates/reads/searches/edits PDF, DOCX, XLSX, PPTX, TXT/MD/CSV/TSV and PNG graphs. "
+            "PDF/DOCX accept Markdown + optional frontmatter (title,subtitle,header,footer,page_numbers,margins,page_size,orientation). "
+            "PPTX accepts Markdown (--- slides) or JSON {theme:navy|midnight|forest|terracotta|editorial|minimal,slides:[{layout:title|section|content|two_column|metrics|quote,title,bullets,left,right,metrics,table,chart,image_id,notes}]}. "
+            "XLSX accepts Markdown tables or JSON {sheets:[{name,rows,formats,merges,total_row,auto_filter,conditional_formats,chart,charts}]}; formulas auto-audited. "
+            "documents_chart renders inline PNG graphs (embed with ![caption](doc:<id>))."
         )
 
     @core.module.tool
@@ -113,19 +114,19 @@ class Documents(core.module.Module):
     @core.module.tool
     async def read(self, document_id: str, start: int = 1, limit: int = 12, query: str = "", offset: int = 0,
                    published_revision: int = 0):
-        """Read or search document by ID (pages/paragraphs/sheets/slides/lines). Returns outline on start=1."""
+        """Read or search document by ID (pages/paragraphs/sheets/slides/lines). Returns outline, PDF form_fields, DOCX tables on start=1."""
         return await self._result(self.library.read, document_id, start, limit, query, offset,
                                   published_revision=published_revision)
 
     @core.module.tool
     async def create(self, name: str, text: str):
-        """Create .pdf/.docx/.xlsx/.pptx/.txt/.md/.csv/.tsv and post chat card. PDF/DOCX: Markdown; PPTX: slides split by --- or JSON; XLSX: JSON sheets/formulas or Markdown tables."""
+        """Create .pdf/.docx/.xlsx/.pptx/.txt/.md/.csv/.tsv and post chat card. Returns warnings on formula errors or dense slides."""
         return await self._save_tool_output(self.library.create, name, text)
 
     @core.module.tool
     async def edit(self, document_id: str, revision: int, action: str, location: int = 0,
                    find: str = "", text: str = ""):
-        """Edit document at current revision and post chat card. Actions: replace, replace_all, append, insert_after, delete, rewrite; PDF/PPTX: note; PDF: rotate; XLSX: set_cells, add_sheet, delete_sheet."""
+        """Edit document at current revision. Common: replace, replace_all, append, insert_after, delete, rewrite. PDF: note, rotate, redact, fill_form, reorder, merge. DOCX: track_replace, comment, set_cell. XLSX: set_cells, format_cells, add_chart, insert_rows, add_sheet, delete_sheet. PPTX: note, replace_slide, move."""
         return await self._save_tool_output(self.library.edit, document_id, revision, action, location, find, text)
 
     @core.module.tool
