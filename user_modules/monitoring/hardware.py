@@ -25,7 +25,14 @@ GPU_FIELDS = (
     "name", "used_mib", "total_mib", "utilization", "temperature", "vram_temperature",
     "power_w", "power_limit_w", "clock_mhz", "pcie_gen", "pcie_width", "fan_pct",
 )
-MEMORY_FIELDS = ("ram_used_mib", "ram_total_mib", "swap_used_mib", "swap_total_mib", "cpu")
+MEMORY_FIELDS = (
+    "ram_used_mib", "ram_total_mib", "ram_available_mib", "ram_cached_mib",
+    "ram_buffers_mib", "ram_free_mib", "ram_shared_mib", "ram_temp_c",
+    "swap_used_mib", "swap_total_mib", "cpu",
+)
+GPU_HWMON_DRIVERS = {"amdgpu", "radeon", "nouveau", "nvidia", "i915", "xe"}
+RAM_HWMON_DRIVERS = {"jc42", "spd5118", "ee1004", "imc_temp"}
+RAM_TEMP_KEYWORDS = ("dimm", "dram", "ddr", "ram", "mem", "tsod")
 HOST_FIELDS = ("root_used_mib", "root_total_mib", "load_1m", "load_5m", "load_15m", "host_uptime_s")
 PRIVATE_IPV4 = tuple(ipaddress.ip_network(network) for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 CACHE_TTL_SECONDS = 3
@@ -159,23 +166,57 @@ def cpu_temperatures():
     return cores, sensors
 
 
+@cache
+def linux_ram_spec():
+    """Read populated DIMM summary from Linux EDAC sysfs (no root required)."""
+    dimms = []
+    mem_types = []
+    for dimm_dir in sorted(Path("/sys/devices/system/edac/mc").glob("mc*/dimm*")):
+        size_mb = sysfs_number(dimm_dir / "size")
+        if not size_mb:
+            continue
+        dimms.append(round(size_mb / 1024))
+        try:
+            mtype = (dimm_dir / "dimm_mem_type").read_text(encoding="ascii", errors="ignore").strip()
+            if mtype and mtype.lower() not in {"unknown", "empty", "unbuffered"}:
+                mem_types.append(mtype.replace("Registered-", "").replace("Unbuffered-", ""))
+        except OSError:
+            pass
+    if not dimms:
+        return ""
+    type_tag = mem_types[0] if mem_types else ""
+    unique_sizes = sorted(set(dimms))
+    size_part = f"{len(dimms)}×{unique_sizes[0]} GiB" if len(unique_sizes) == 1 else f"{len(dimms)} DIMMs"
+    return f"{size_part} {type_tag}".strip()[:60]
+
+
 def ram_temperatures():
     sensors = []
+    seen = set()
     dimm_index = 0
     for device in sorted(Path("/sys/class/hwmon").glob("hwmon*")):
         try:
             driver = (device / "name").read_text().strip().lower()
         except OSError:
             continue
-        if driver in ("jc42", "spd5118"):
-            temperature = sysfs_number(device / "temp1_input", 1000)
-            if temperature is not None:
-                label_path = device / "temp1_label"
+        if driver in GPU_HWMON_DRIVERS:
+            continue
+        if driver in RAM_HWMON_DRIVERS:
+            for input_path in sorted(device.glob("temp*_input")):
+                temperature = sysfs_number(input_path, 1000)
+                if temperature is None:
+                    continue
+                label_path = input_path.with_name(input_path.name.replace("_input", "_label"))
                 try:
-                    label = label_path.read_text().strip() if label_path.is_file() else f"DIMM {dimm_index}"
+                    label = label_path.read_text().strip() if label_path.is_file() else ""
                 except OSError:
+                    label = ""
+                if not label:
                     label = f"DIMM {dimm_index}"
-                sensors.append({"name": label, "temperature": temperature})
+                key = (label, round(temperature, 1))
+                if key not in seen:
+                    seen.add(key)
+                    sensors.append({"name": label[:40], "temperature": round(temperature, 1)})
                 dimm_index += 1
             continue
         for label_path in sorted(device.glob("temp*_label")):
@@ -183,10 +224,29 @@ def ram_temperatures():
                 label = label_path.read_text().strip()
             except OSError:
                 continue
-            if any(keyword in label.lower() for keyword in ("dimm", "dram", "ram")):
+            low = label.lower()
+            if any(keyword in low for keyword in RAM_TEMP_KEYWORDS) and "vram" not in low:
                 temperature = sysfs_number(label_path.with_name(label_path.name.replace("_label", "_input")), 1000)
                 if temperature is not None:
-                    sensors.append({"name": label, "temperature": temperature})
+                    key = (label, round(temperature, 1))
+                    if key not in seen:
+                        seen.add(key)
+                        sensors.append({"name": label[:40], "temperature": round(temperature, 1)})
+    if not sensors and psutil and hasattr(psutil, "sensors_temperatures"):
+        try:
+            for chip, entries in (psutil.sensors_temperatures() or {}).items():
+                if chip.lower() in GPU_HWMON_DRIVERS:
+                    continue
+                is_ram_chip = chip.lower() in RAM_HWMON_DRIVERS
+                for idx, entry in enumerate(entries):
+                    label = (entry.label or "").strip()
+                    if not (is_ram_chip or any(k in label.lower() for k in RAM_TEMP_KEYWORDS)):
+                        continue
+                    temp = number(entry.current)
+                    if temp is not None:
+                        sensors.append({"name": (label or f"DIMM {idx}")[:40], "temperature": round(temp, 1)})
+        except Exception:
+            pass
     return sensors
 
 
@@ -200,16 +260,26 @@ class HostSampler:
     def _linux_host(self):
         try:
             memory = {}
+            wanted = {
+                "MemTotal", "MemAvailable", "MemFree", "Buffers", "Cached",
+                "SReclaimable", "Shmem", "SwapTotal", "SwapFree",
+            }
             with open("/proc/meminfo", encoding="ascii") as info:
                 for line in info:
                     name, _, value = line.partition(":")
-                    if name in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
+                    if name in wanted:
                         memory[name] = int(value.split()[0]) / 1024
             data = {
                 "ram_used_mib": memory["MemTotal"] - memory["MemAvailable"],
                 "ram_total_mib": memory["MemTotal"],
+                "ram_available_mib": memory["MemAvailable"],
+                "ram_free_mib": memory.get("MemFree"),
+                "ram_buffers_mib": memory.get("Buffers"),
+                "ram_cached_mib": memory.get("Cached", 0.0) + memory.get("SReclaimable", 0.0),
+                "ram_shared_mib": memory.get("Shmem"),
                 "swap_used_mib": memory["SwapTotal"] - memory["SwapFree"],
                 "swap_total_mib": memory["SwapTotal"],
+                "ram_spec": linux_ram_spec(),
             }
             try:
                 loads = Path("/proc/loadavg").read_text(encoding="ascii").split()
@@ -325,10 +395,18 @@ class HostSampler:
                 if psutil:
                     ram = psutil.virtual_memory()
                     swap = psutil.swap_memory()
-                    result.update(zip(MEMORY_FIELDS, [
-                        (ram.total - ram.available) / 2**20, ram.total / 2**20,
-                        swap.used / 2**20, swap.total / 2**20, psutil.cpu_percent(interval=None),
-                    ]))
+                    result.update(
+                        ram_used_mib=(ram.total - ram.available) / 2**20,
+                        ram_total_mib=ram.total / 2**20,
+                        ram_available_mib=ram.available / 2**20,
+                        ram_free_mib=getattr(ram, "free", 0) / 2**20,
+                        ram_cached_mib=getattr(ram, "cached", 0) / 2**20 if hasattr(ram, "cached") else None,
+                        ram_buffers_mib=getattr(ram, "buffers", 0) / 2**20 if hasattr(ram, "buffers") else None,
+                        ram_shared_mib=getattr(ram, "shared", 0) / 2**20 if hasattr(ram, "shared") else None,
+                        swap_used_mib=swap.used / 2**20,
+                        swap_total_mib=swap.total / 2**20,
+                        cpu=psutil.cpu_percent(interval=None),
+                    )
             for collect in (self._linux_cpu, self._linux_io):
                 try:
                     result.update(collect())
@@ -339,7 +417,9 @@ class HostSampler:
                 result.update(root_used_mib=storage.used / 2**20, root_total_mib=storage.total / 2**20)
             except OSError:
                 pass
-            result["ram_sensors"] = ram_temperatures()
+            ram_sensors = ram_temperatures()
+            result["ram_sensors"] = ram_sensors
+            result["ram_temp_c"] = max((sensor["temperature"] for sensor in ram_sensors), default=None)
             result["gpus"] = nvidia_gpus() + amd_gpus()
             self.payload = json.dumps(result, allow_nan=False, separators=(",", ":")).encode()
             self.sampled = time.monotonic()

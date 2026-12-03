@@ -5,8 +5,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Monitoring · OpenLumara</title>
-    <link rel="stylesheet" href="/ext-assets/monitoring/css/monitoring.css">
-    <script src="/ext-assets/monitoring/js/monitoring.js" defer></script>
+    <link rel="stylesheet" href="/ext-assets/monitoring/css/monitoring_v2.css">
+    <script src="/ext-assets/monitoring/js/monitoring_v2.js" defer></script>
 </head>
 <body class="monitor-page" data-monitor-page>
 <main class="monitor-main" data-view="overview">
@@ -166,9 +166,18 @@
         </div>
         <div class="monitor-tui-grid monitor-tui-3">
             <fieldset class="monitor-box">
-                <legend>Memory</legend>
+                <legend id="monitor-memory-legend">Memory</legend>
                 <div class="monitor-meters" id="monitor-memory"></div>
-                <div id="monitor-ram-sensors" class="monitor-sensor-strip"></div>
+                <div class="monitor-ram-thermal">
+                    <div class="monitor-ram-temp-head">
+                        <span>RAM temp</span>
+                        <strong id="monitor-ram-temp">—</strong>
+                    </div>
+                    <progress id="monitor-ram-temp-bar" max="85" value="0" aria-label="RAM temperature" hidden></progress>
+                    <div id="monitor-ram-sensors" class="monitor-sensor-strip"></div>
+                </div>
+                <dl class="monitor-metrics" id="monitor-ram-details"></dl>
+                <svg id="monitor-ram-plot" class="monitor-spark" viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="RAM usage history"><path /></svg>
             </fieldset>
             <fieldset class="monitor-box">
                 <legend>Storage</legend>

@@ -420,29 +420,92 @@
     }
 
     function renderSystem(hardware, history) {
+        const ramThresholds = { warm: 55, hot: 70 };
+        const ramSensors = hardware.ram_sensors || [];
+        const sensorTemps = ramSensors.map(sensor => sensor.temperature).filter(valid);
+        const peakRamTemp = valid(hardware.ram_temp_c)
+            ? hardware.ram_temp_c
+            : (sensorTemps.length ? Math.max(...sensorTemps) : null);
+        const ramTempSeverity = tempSeverity(peakRamTemp, ramThresholds);
+
         const ramSummary = valid(hardware.ram_used_mib) && valid(hardware.ram_total_mib)
             ? `RAM ${format(hardware.ram_used_mib / 1024, "")} / ${format(hardware.ram_total_mib / 1024, " GiB")}`
             : null;
+        const ramTempSummary = valid(peakRamTemp) ? `RAM ${format(peakRamTemp, " °C", integer)}` : null;
         const rootSummary = valid(hardware.root_used_mib) && valid(hardware.root_total_mib)
             ? `Root ${format(hardware.root_used_mib / 1024, "")} / ${format(hardware.root_total_mib / 1024, " GiB")}`
             : null;
         const netLinks = hardware.network || [];
         put("system-summary", [
             ramSummary,
+            ramTempSummary,
             rootSummary,
             netLinks.length ? `${netLinks.length} interfaces` : null,
         ].filter(Boolean).join(" · ") || "—");
+
+        put("memory-legend", hardware.ram_spec ? `Memory · ${hardware.ram_spec}` : "Memory");
 
         get("memory").replaceChildren(
             meter("System RAM", hardware.ram_used_mib, hardware.ram_total_mib),
             meter("Swap", hardware.swap_used_mib, hardware.swap_total_mib, hardware.swap_total_mib === 0 ? "Disabled" : "N/A"),
         );
-        const ramThresholds = { warm: 55, hot: 70 };
-        get("ram-sensors")?.replaceChildren(...(hardware.ram_sensors || []).map(sensor => {
-            const tag = create("span", `${sensor.name} · ${format(sensor.temperature, " °C", integer)}`);
-            tag.dataset.severity = tempSeverity(sensor.temperature, ramThresholds);
-            return tag;
-        }));
+
+        const ramTempLabel = valid(peakRamTemp)
+            ? (sensorTemps.length > 1 && Math.round(Math.min(...sensorTemps)) !== Math.round(Math.max(...sensorTemps))
+                ? `${format(Math.min(...sensorTemps), "", integer)}–${format(Math.max(...sensorTemps), " °C", integer)}`
+                : format(peakRamTemp, " °C", integer))
+            : "N/A";
+        const ramTempEl = get("ram-temp");
+        if (ramTempEl) {
+            ramTempEl.textContent = ramTempLabel;
+            ramTempEl.dataset.severity = ramTempSeverity;
+        }
+        const ramTempBar = get("ram-temp-bar");
+        if (ramTempBar) {
+            ramTempBar.value = valid(peakRamTemp) ? Math.min(85, peakRamTemp) : 0;
+            ramTempBar.dataset.severity = ramTempSeverity;
+            ramTempBar.hidden = !valid(peakRamTemp);
+        }
+        const sensorBox = get("ram-sensors");
+        if (sensorBox) {
+            if (ramSensors.length) {
+                sensorBox.replaceChildren(...ramSensors.map(sensor => {
+                    const tag = create("span", `${sensor.name} · ${format(sensor.temperature, " °C", integer)}`);
+                    tag.dataset.severity = tempSeverity(sensor.temperature, ramThresholds);
+                    return tag;
+                }));
+            } else {
+                const hint = create("span", "No DIMM thermal sensor exposed");
+                hint.className = "monitor-sensor-muted";
+                sensorBox.replaceChildren(hint);
+            }
+        }
+
+        const availMib = valid(hardware.ram_available_mib)
+            ? hardware.ram_available_mib
+            : (valid(hardware.ram_total_mib) && valid(hardware.ram_used_mib)
+                ? Math.max(0, hardware.ram_total_mib - hardware.ram_used_mib)
+                : null);
+        const detailRows = [];
+        if (valid(availMib)) {
+            detailRows.push(metricRow("Available", `${format(availMib / 1024, " GiB")}`));
+        }
+        if (valid(hardware.ram_cached_mib) || valid(hardware.ram_buffers_mib)) {
+            const cacheParts = [
+                valid(hardware.ram_cached_mib) ? `${format(hardware.ram_cached_mib / 1024, " GiB")} cache` : null,
+                valid(hardware.ram_buffers_mib) ? `${format(hardware.ram_buffers_mib / 1024, " GiB")} buf` : null,
+            ].filter(Boolean);
+            detailRows.push(metricRow("Cached / Buffers", cacheParts.join(" · ")));
+        }
+        if (valid(hardware.ram_free_mib) || valid(hardware.ram_shared_mib)) {
+            const freeParts = [
+                valid(hardware.ram_free_mib) ? `${format(hardware.ram_free_mib / 1024, " GiB")} free` : null,
+                valid(hardware.ram_shared_mib) ? `${format(hardware.ram_shared_mib / 1024, " GiB")} shmem` : null,
+            ].filter(Boolean);
+            detailRows.push(metricRow("Free / Shared", freeParts.join(" · ")));
+        }
+        get("ram-details")?.replaceChildren(...detailRows);
+        plotSvg("ram", history.map(point => point.ram_pct), { maxVal: 100 });
 
         get("storage").replaceChildren(
             meter("Root /", hardware.root_used_mib, hardware.root_total_mib),

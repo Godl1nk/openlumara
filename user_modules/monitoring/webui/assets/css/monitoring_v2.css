@@ -358,6 +358,30 @@ body:has(#main-wrapper.monitor-open) #theme-effect-canvas { visibility: hidden; 
     border: 1px solid var(--line-soft);
     border-radius: 3px;
 }
+.monitor-sensor-strip span.monitor-sensor-muted {
+    color: var(--dim);
+    border-style: dashed;
+}
+.monitor-ram-thermal {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px 8px;
+    margin-top: 2px;
+    border: 1px solid var(--line-soft);
+    border-radius: 4px;
+    background: var(--inset);
+}
+.monitor-ram-temp-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    font-size: .78rem;
+}
+.monitor-ram-temp-head > span { color: var(--muted); }
+.monitor-ram-temp-head > strong { color: var(--text); font-weight: 700; }
+.monitor-ram-thermal progress { height: 6px; }
 .monitor-cores-box {
     padding: 10px 12px 12px;
     background: color-mix(in srgb, var(--surface) 55%, var(--canvas));

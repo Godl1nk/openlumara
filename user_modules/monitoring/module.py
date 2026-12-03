@@ -249,8 +249,12 @@ class Monitoring(core.module.Module):
         write_bps = sum(disk["write_bps"] for disk in disks if disk.get("write_bps") is not None)
         rx_bps = sum(link["receive_bps"] for link in network if link.get("receive_bps") is not None)
         tx_bps = sum(link["transmit_bps"] for link in network if link.get("transmit_bps") is not None)
+        ram_used, ram_total = sample.get("ram_used_mib"), sample.get("ram_total_mib")
+        ram_pct = round(100 * ram_used / ram_total, 1) if ram_used is not None and ram_total else None
         self.hardware_history.append({
             "cpu": sample.get("cpu"),
+            "ram_pct": ram_pct,
+            "ram_temp_c": sample.get("ram_temp_c"),
             "disk_read_bps": read_bps if any(disk.get("read_bps") is not None for disk in disks) else None,
             "disk_write_bps": write_bps if any(disk.get("write_bps") is not None for disk in disks) else None,
             "net_rx_bps": rx_bps if any(link.get("receive_bps") is not None for link in network) else None,
@@ -306,12 +310,16 @@ class Monitoring(core.module.Module):
                     raise ValueError("Invalid collector response")
                 result = {field: number(data.get(field)) for field in (*MEMORY_FIELDS, *HOST_FIELDS)}
                 result["cpu_model"] = str(data.get("cpu_model") or "")[:120]
+                result["ram_spec"] = str(data.get("ram_spec") or "")[:60]
                 for key, (row_limit, fields) in TELEMETRY_ROWS.items():
                     rows = data.get(key)
                     result[key] = [{
                         "name": str(row.get("name") or ("GPU" if key == "gpus" else key))[:100],
                         **{field: number(row.get(field)) for field in fields[1:]},
                     } for row in rows[:row_limit] if isinstance(row, dict)] if isinstance(rows, list) else []
+                if result.get("ram_temp_c") is None and result["ram_sensors"]:
+                    temps = [s["temperature"] for s in result["ram_sensors"] if s.get("temperature") is not None]
+                    result["ram_temp_c"] = max(temps, default=None)
                 result["status"] = "online"
                 self._record_hardware_history(result)
             except asyncio.TimeoutError:
@@ -345,6 +353,12 @@ class Monitoring(core.module.Module):
             vram_temp = gpu.get("vram_temperature")
             if vram_temp is not None and vram_temp >= 95:
                 alerts.append(f"{gpu['name']} VRAM {vram_temp:g} °C")
+        ram_temp = hardware.get("ram_temp_c")
+        if ram_temp is not None and ram_temp >= 70:
+            alerts.append(f"RAM temperature {ram_temp:g} °C")
+        ram_used, ram_total = hardware.get("ram_used_mib"), hardware.get("ram_total_mib")
+        if ram_used is not None and ram_total and ram_used / ram_total >= 0.95:
+            alerts.append("System RAM ≥ 95%")
         if last.get("ttft_ms", 0) >= 5000:
             alerts.append("Last request TTFT ≥ 5 s")
         summary = {"last": last, "gpu_temp": temp, "thermal": thermal, "alerts": alerts}
