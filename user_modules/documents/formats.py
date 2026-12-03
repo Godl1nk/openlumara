@@ -103,6 +103,34 @@ def libreoffice_executable():
     return shutil.which("soffice") or shutil.which("libreoffice")
 
 
+@cache
+def tesseract_executable():
+    return shutil.which("tesseract")
+
+
+def _ocr_pdf_page(page):
+    executable = tesseract_executable()
+    if not executable:
+        return ""
+    longest = max(page.rect.width, page.rect.height)
+    if not math.isfinite(longest) or longest <= 0:
+        return ""
+    scale = min(2.8, 2200 / longest)
+    png_bytes = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False).tobytes("png")
+    try:
+        proc = subprocess.run(
+            [executable, "stdin", "stdout", "--psm", "6"],
+            input=png_bytes,
+            capture_output=True,
+            timeout=15,
+            check=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return proc.stdout.decode("utf-8", errors="ignore").strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def office_to_pdf(content, suffix=".docx"):
     executable = libreoffice_executable()
     if not executable:
@@ -422,6 +450,9 @@ def word_outline(paragraphs):
 def _pdf_page_text(page):
     text = page.get_text(sort=True)
     if not text.strip() and page.get_images():
+        ocr_text = _ocr_pdf_page(page)
+        if ocr_text:
+            return f"[OCR]\n{ocr_text}"
         return "[Scanned/image-only page — no selectable text]"
     return text
 

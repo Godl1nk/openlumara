@@ -58,8 +58,13 @@ MAX_PREVIEW_ROWS = 400
 MAX_PREVIEW_COLS = 40
 CELL_REF_RE = re.compile(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]{0,5})")
 RANGE_REF_RE = re.compile(r"(?:'[^']+'!|[A-Za-z0-9_]+!)?\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?")
+XREF_RE = re.compile(
+    r"^(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_ .]*))!\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?$"
+)
 TOKEN_RE = re.compile(
-    r'\s*(?:("(?:[^"]|"")*")|(\$?[A-Za-z]{1,3}\$?\d+:\$?[A-Za-z]{1,3}\$?\d+)|'
+    r'\s*(?:("(?:[^"]|"")*")|'
+    r"((?:'(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_.]*)!\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?)|"
+    r'(\$?[A-Za-z]{1,3}\$?\d+:\$?[A-Za-z]{1,3}\$?\d+)|'
     r'(\$?[A-Za-z_][A-Za-z0-9_.$]*)|(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|'
     r'(<=|>=|<>|[+\-*/^(),=<>]))'
 )
@@ -90,22 +95,36 @@ def _col_letters_to_index(letters):
 
 
 class _ExcelFormulaEvaluator:
-    def __init__(self, raw_grid, cached_grid):
+    def __init__(self, raw_grid, cached_grid, sheet_name="", workbook_grids=None):
         self.raw_grid = raw_grid
         self.cached_grid = cached_grid
+        self.sheet_key = str(sheet_name or "").casefold()
+        self.workbook_grids = workbook_grids or {}
+        if self.sheet_key and self.sheet_key not in self.workbook_grids:
+            self.workbook_grids[self.sheet_key] = (raw_grid, cached_grid)
         self.memo = {}
         self.visiting = set()
 
-    def cell_value(self, row_idx, col_idx):
-        key = (row_idx, col_idx)
+    def _sheet_grids(self, sheet=None):
+        if sheet is None:
+            return self.sheet_key, self.raw_grid, self.cached_grid
+        target_key = str(sheet).replace("''", "'").casefold()
+        pair = self.workbook_grids.get(target_key)
+        if pair is None:
+            raise KeyError(f"Unknown sheet: {sheet}")
+        return target_key, pair[0], pair[1]
+
+    def cell_value(self, row_idx, col_idx, sheet=None):
+        s_key, raw_grid, cached_grid = self._sheet_grids(sheet)
+        key = (s_key, row_idx, col_idx)
         if key in self.memo:
             return self.memo[key]
-        if row_idx < 1 or col_idx < 1 or row_idx > len(self.raw_grid):
+        if row_idx < 1 or col_idx < 1 or row_idx > len(raw_grid):
             return 0.0
-        row = self.raw_grid[row_idx - 1]
+        row = raw_grid[row_idx - 1]
         if col_idx > len(row):
             return 0.0
-        cached = self.cached_grid[row_idx - 1][col_idx - 1] if row_idx <= len(self.cached_grid) and col_idx <= len(self.cached_grid[row_idx - 1]) else None
+        cached = cached_grid[row_idx - 1][col_idx - 1] if row_idx <= len(cached_grid) and col_idx <= len(cached_grid[row_idx - 1]) else None
         if cached is not None:
             self.memo[key] = cached
             return cached
@@ -116,32 +135,36 @@ class _ExcelFormulaEvaluator:
         if key in self.visiting:
             return "#REF!"
         self.visiting.add(key)
+        prev_state = (self.sheet_key, self.raw_grid, self.cached_grid)
+        self.sheet_key, self.raw_grid, self.cached_grid = s_key, raw_grid, cached_grid
         try:
             computed = self.evaluate(raw[1:])
         except ZeroDivisionError:
             computed = "#DIV/0!"
         except KeyError:
-            computed = "#NAME?"
+            computed = "#REF!"
         except Exception:
             computed = "#VALUE!"
         finally:
+            self.sheet_key, self.raw_grid, self.cached_grid = prev_state
             self.visiting.discard(key)
         self.memo[key] = computed
         return computed
 
-    def range_values(self, start_ref, end_ref):
+    def range_values(self, start_ref, end_ref, sheet=None):
         m1 = CELL_REF_RE.fullmatch(start_ref)
         m2 = CELL_REF_RE.fullmatch(end_ref)
         if not m1 or not m2:
             return []
+        _, raw_grid, _ = self._sheet_grids(sheet)
         c1, r1 = _col_letters_to_index(m1[1]), int(m1[2])
         c2, r2 = _col_letters_to_index(m2[1]), int(m2[2])
-        r_lo, r_hi = min(r1, r2), min(max(r1, r2), len(self.raw_grid))
+        r_lo, r_hi = min(r1, r2), min(max(r1, r2), len(raw_grid))
         c_lo, c_hi = min(c1, c2), max(c1, c2)
         values = []
         for r_idx in range(r_lo, r_hi + 1):
             for c_idx in range(c_lo, c_hi + 1):
-                values.append(self.cell_value(r_idx, c_idx))
+                values.append(self.cell_value(r_idx, c_idx, sheet=sheet))
         return values
 
     def evaluate(self, expression):
@@ -155,13 +178,15 @@ class _ExcelFormulaEvaluator:
             if match.group(1) is not None:
                 tokens.append(("STR", match.group(1)[1:-1].replace('""', '"')))
             elif match.group(2) is not None:
-                tokens.append(("RANGE", match.group(2)))
+                tokens.append(("XREF", match.group(2)))
             elif match.group(3) is not None:
-                tokens.append(("IDENT", match.group(3)))
+                tokens.append(("RANGE", match.group(3)))
             elif match.group(4) is not None:
-                tokens.append(("NUM", float(match.group(4))))
+                tokens.append(("IDENT", match.group(4)))
             elif match.group(5) is not None:
-                tokens.append(("OP", match.group(5)))
+                tokens.append(("NUM", float(match.group(5))))
+            elif match.group(6) is not None:
+                tokens.append(("OP", match.group(6)))
         if not tokens:
             return None
         cursor = [0]
@@ -242,6 +267,15 @@ class _ExcelFormulaEvaluator:
         if kind == "STR":
             cursor[0] += 1
             return value
+        if kind == "XREF":
+            cursor[0] += 1
+            xm = XREF_RE.fullmatch(value)
+            if not xm:
+                raise KeyError(value)
+            target_sheet = xm[1] if xm[1] is not None else xm[2]
+            if xm[5] and xm[6]:
+                return self.range_values(f"{xm[3]}{xm[4]}", f"{xm[5]}{xm[6]}", sheet=target_sheet)
+            return self.cell_value(int(xm[4]), _col_letters_to_index(xm[3]), sheet=target_sheet)
         if kind == "RANGE":
             cursor[0] += 1
             start_ref, end_ref = value.split(":", 1)
@@ -423,9 +457,22 @@ def _extract_raw_grids(ws_values, ws_formulas, max_rows, max_cols):
     return raw_grid, cached_grid
 
 
-def _sheet_rows_evaluated(ws_values, ws_formulas, max_rows, max_cols):
-    raw_grid, cached_grid = _extract_raw_grids(ws_values, ws_formulas, max_rows, max_cols)
-    evaluator = _ExcelFormulaEvaluator(raw_grid, cached_grid)
+def _build_workbook_grids(wb_values, wb_formulas, max_rows, max_cols):
+    grids = {}
+    for name in wb_formulas.sheetnames[:24]:
+        ws_f = wb_formulas[name]
+        ws_v = wb_values[name] if name in wb_values.sheetnames else ws_f
+        grids[name.casefold()] = _extract_raw_grids(ws_v, ws_f, max_rows, max_cols)
+    return grids
+
+
+def _sheet_rows_evaluated(ws_values, ws_formulas, max_rows, max_cols, *, sheet_name="", workbook_grids=None):
+    key = str(sheet_name or getattr(ws_formulas, "title", "")).casefold()
+    if workbook_grids and key in workbook_grids:
+        raw_grid, cached_grid = workbook_grids[key]
+    else:
+        raw_grid, cached_grid = _extract_raw_grids(ws_values, ws_formulas, max_rows, max_cols)
+    evaluator = _ExcelFormulaEvaluator(raw_grid, cached_grid, sheet_name=key, workbook_grids=workbook_grids)
     rows = []
     formulas = {}
     max_used_col = 0
@@ -642,13 +689,16 @@ def read_xlsx(content, start=1, limit=4, query="", offset=0, rich=False, max_byt
         active_dims = (0, 0)
         embedded_charts = []
 
+        row_cap = MAX_PREVIEW_ROWS if rich else 120
+        col_cap = MAX_PREVIEW_COLS if rich else 24
+        workbook_grids = _build_workbook_grids(wb_values, wb_formulas, row_cap, col_cap) if total_sheets > 1 else None
         for sheet_index in range(clamped_start, stop):
             name = sheet_names[sheet_index - 1]
             ws_val = wb_values[name]
             ws_form = wb_formulas[name]
-            row_cap = MAX_PREVIEW_ROWS if rich else 120
-            col_cap = MAX_PREVIEW_COLS if rich else 24
-            rows, formulas, evaluator = _sheet_rows_evaluated(ws_val, ws_form, row_cap, col_cap)
+            rows, formulas, evaluator = _sheet_rows_evaluated(
+                ws_val, ws_form, row_cap, col_cap, sheet_name=name, workbook_grids=workbook_grids
+            )
             total_rows = ws_val.max_row or len(rows)
             total_cols = ws_val.max_column or (len(rows[0]) if rows else 0)
             if sheet_index == clamped_start:
@@ -1038,10 +1088,13 @@ def audit_xlsx(content, max_bytes=formats.MAX_BYTES):
     workbook = open_xlsx(content, max_bytes=max_bytes, data_only=False, read_only=True)
     values_wb = open_xlsx(content, max_bytes=max_bytes, data_only=True, read_only=True)
     try:
+        workbook_grids = _build_workbook_grids(values_wb, workbook, MAX_PREVIEW_ROWS, MAX_PREVIEW_COLS)
         for name in workbook.sheetnames[:24]:
             ws_f = workbook[name]
             ws_v = values_wb[name] if name in values_wb.sheetnames else ws_f
-            rows, formulas, _ = _sheet_rows_evaluated(ws_v, ws_f, MAX_PREVIEW_ROWS, MAX_PREVIEW_COLS)
+            rows, formulas, _ = _sheet_rows_evaluated(
+                ws_v, ws_f, MAX_PREVIEW_ROWS, MAX_PREVIEW_COLS, sheet_name=name, workbook_grids=workbook_grids
+            )
             for r_idx, row_vals in enumerate(rows, 1):
                 for c_idx, val in enumerate(row_vals, 1):
                     if isinstance(val, str) and val.strip() in EXCEL_ERROR_TOKENS:
@@ -1324,13 +1377,13 @@ def _parse_pptx_slides(text):
                 f"Invalid JSON for PowerPoint deck: {error.msg} (line {error.lineno}, col {error.colno})."
             ) from error
         if isinstance(parsed, dict) and isinstance(parsed.get("slides"), list) and parsed["slides"]:
-            return parsed["slides"], str(parsed.get("theme") or "navy").strip().lower()
+            return parsed["slides"], str(parsed.get("theme") or "").strip().lower()
         if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
-            return parsed, "navy"
+            return parsed, ""
         raise DocumentError('PowerPoint JSON must be {"theme": "navy", "slides": [{...}]} or a list of slide objects.')
 
     meta, body = formats.parse_frontmatter(stripped)
-    theme_name = str(meta.get("theme") or "navy").strip().lower()
+    theme_name = str(meta.get("theme") or "").strip().lower()
     raw_chunks = re.split(r"(?m)^\s*---+\s*$", body or stripped)
     slides = []
     for chunk_index, chunk in enumerate(raw_chunks):
@@ -1748,6 +1801,98 @@ def audit_pptx(content, max_bytes=formats.MAX_BYTES):
     return warnings
 
 
+def _deck_uses_master_placeholders(prs):
+    for slide in list(prs.slides)[:10]:
+        if any(shape.is_placeholder for shape in slide.shapes):
+            return True
+    return False
+
+
+def _add_master_slide(prs, slide_spec, image_resolver=None):
+    """Populate the uploaded deck's native slide-master placeholders so branding/fonts stay intact."""
+    explicit_layout = str(slide_spec.get("layout") or "").strip().lower()
+    is_cover = explicit_layout == "title"
+    layouts = list(prs.slide_layouts)
+    chosen = None
+    if is_cover and layouts:
+        chosen = layouts[0]
+    elif len(layouts) > 1:
+        chosen = layouts[1]
+    if chosen is None:
+        return None
+
+    slide = prs.slides.add_slide(chosen)
+    title_shape = slide.shapes.title
+    if title_shape and title_shape.has_text_frame:
+        title_shape.text = str(slide_spec.get("title") or "")
+
+    body_ph = None
+    for ph in slide.placeholders:
+        if title_shape is not None and ph.element is title_shape.element:
+            continue
+        if ph.has_text_frame:
+            body_ph = ph
+            break
+
+    bullets = [str(item) for item in (slide_spec.get("bullets") or []) if str(item).strip()]
+    paragraphs = [str(item) for item in (slide_spec.get("paragraphs") or []) if str(item).strip()]
+    subtitle = str(slide_spec.get("subtitle") or "").strip()
+
+    if body_ph is not None:
+        tf = body_ph.text_frame
+        tf.clear()
+        lines = ([subtitle] if is_cover and subtitle else []) + paragraphs + bullets
+        for idx, line in enumerate(lines):
+            para = tf.paragraphs[0] if idx == 0 else tf.add_paragraph()
+            para.text = line
+
+    slide_w = prs.slide_width.inches if prs.slide_width else 13.333
+    slide_h = prs.slide_height.inches if prs.slide_height else 7.5
+    table_rows = slide_spec.get("table")
+    if table_rows and isinstance(table_rows, list) and table_rows[0]:
+        r_cnt = min(len(table_rows), 14)
+        c_cnt = min(len(table_rows[0]), 8)
+        top_in = slide_h * (0.55 if (bullets or paragraphs) else 0.24)
+        tbl = slide.shapes.add_table(r_cnt, c_cnt, Inches(slide_w * 0.06), Inches(top_in),
+                                     Inches(slide_w * 0.88), Inches(min(slide_h * 0.38, 0.45 * r_cnt))).table
+        for r_i in range(r_cnt):
+            for c_i in range(c_cnt):
+                tbl.cell(r_i, c_i).text = str(table_rows[r_i][c_i]) if c_i < len(table_rows[r_i]) else ""
+
+    chart_spec = slide_spec.get("chart") if isinstance(slide_spec.get("chart"), dict) else None
+    image_id = str(slide_spec.get("image_id") or "").strip()
+    image_bytes = image_resolver(image_id) if (image_id and image_resolver) else None
+    if chart_spec:
+        _add_pptx_native_chart(slide, chart_spec, Inches(slide_w * 0.52), Inches(slide_h * 0.22),
+                               Inches(slide_w * 0.42), Inches(slide_h * 0.65), PPTX_THEMES["navy"])
+    elif image_bytes:
+        pic = slide.shapes.add_picture(io.BytesIO(image_bytes), Inches(slide_w * 0.52), Inches(slide_h * 0.22),
+                                       width=Inches(slide_w * 0.42))
+        max_h = Inches(slide_h * 0.65)
+        if pic.height > max_h:
+            scale = max_h / pic.height
+            pic.height = int(pic.height * scale)
+            pic.width = int(pic.width * scale)
+
+    notes_text = str(slide_spec.get("notes") or "").strip()
+    if notes_text:
+        slide.notes_slide.notes_text_frame.text = notes_text
+    return slide
+
+
+def _add_slide_for_edit(prs, slide_spec, slide_number, image_resolver=None, theme_name="", prefer_master=False):
+    explicit_layout = str(slide_spec.get("layout") or "").strip().lower()
+    has_custom_layout = bool(
+        slide_spec.get("metrics") or slide_spec.get("left") or slide_spec.get("right")
+        or slide_spec.get("quote") or explicit_layout in {"section", "metrics", "two_column", "quote"}
+    )
+    if prefer_master and not theme_name and not slide_spec.get("theme") and not has_custom_layout:
+        added = _add_master_slide(prs, slide_spec, image_resolver=image_resolver)
+        if added is not None:
+            return added
+    return _add_styled_slide(prs, slide_spec, slide_number, image_resolver=image_resolver, theme_name=theme_name or "navy")
+
+
 def create_pptx(text, image_resolver=None):
     _require_pptx()
     slides_spec, theme_name = _parse_pptx_slides(text)
@@ -1755,7 +1900,7 @@ def create_pptx(text, image_resolver=None):
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
     for idx, spec in enumerate(slides_spec[:60], 1):
-        _add_styled_slide(prs, spec, idx, image_resolver=image_resolver, theme_name=theme_name)
+        _add_styled_slide(prs, spec, idx, image_resolver=image_resolver, theme_name=theme_name or "navy")
     output = io.BytesIO()
     prs.save(output)
     return output.getvalue()
@@ -1800,18 +1945,22 @@ def edit_pptx(content, action, location, find, text, max_bytes=formats.MAX_BYTES
     if not slides:
         raise DocumentError("This PowerPoint presentation has no slides.")
 
+    prefer_master = _deck_uses_master_placeholders(prs)
+
     if action == "append":
         new_specs, theme_name = _parse_pptx_slides(text)
         start_num = len(slides) + 1
         for offset_idx, spec in enumerate(new_specs[:30]):
-            _add_styled_slide(prs, spec, start_num + offset_idx, image_resolver=image_resolver, theme_name=theme_name)
+            _add_slide_for_edit(prs, spec, start_num + offset_idx, image_resolver=image_resolver,
+                                theme_name=theme_name, prefer_master=prefer_master)
     elif action == "insert_after":
         if not 1 <= location <= len(slides):
             raise DocumentError("Choose a slide number to insert after.")
         new_specs, theme_name = _parse_pptx_slides(text)
         before_count = len(prs.slides)
         for offset_idx, spec in enumerate(new_specs[:30]):
-            _add_styled_slide(prs, spec, location + 1 + offset_idx, image_resolver=image_resolver, theme_name=theme_name)
+            _add_slide_for_edit(prs, spec, location + 1 + offset_idx, image_resolver=image_resolver,
+                                theme_name=theme_name, prefer_master=prefer_master)
         sld_list = prs.slides._sldIdLst
         inserted_nodes = list(sld_list)[before_count:]
         for node in inserted_nodes:
@@ -1825,7 +1974,8 @@ def edit_pptx(content, action, location, find, text, max_bytes=formats.MAX_BYTES
             raise DocumentError("Choose a slide number to replace.")
         new_specs, theme_name = _parse_pptx_slides(text)
         before_count = len(prs.slides)
-        _add_styled_slide(prs, new_specs[0], location, image_resolver=image_resolver, theme_name=theme_name)
+        _add_slide_for_edit(prs, new_specs[0], location, image_resolver=image_resolver,
+                            theme_name=theme_name, prefer_master=prefer_master)
         sld_list = prs.slides._sldIdLst
         new_node = list(sld_list)[before_count]
         sld_list.remove(new_node)
