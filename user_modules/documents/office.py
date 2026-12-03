@@ -1046,7 +1046,7 @@ def audit_xlsx(content, max_bytes=formats.MAX_BYTES):
                 for c_idx, val in enumerate(row_vals, 1):
                     if isinstance(val, str) and val.strip() in EXCEL_ERROR_TOKENS:
                         coord = f"{get_column_letter(c_idx)}{r_idx}"
-                        f_str = formulas[r_idx - 1][c_idx - 1] if r_idx - 1 < len(formulas) and c_idx - 1 < len(formulas[r_idx - 1]) else ""
+                        f_str = formulas.get(f"{r_idx - 1},{c_idx - 1}", "")
                         warnings.append(f"{name}!{coord} evaluated to {val}" + (f" ({f_str})" if f_str else ""))
                         if len(warnings) >= 12:
                             return warnings
