@@ -7,11 +7,10 @@
      hides it and attach_stream replays it back. Keyboard shortcuts are scoped to
      the card so the chat stays usable while a wizard waits. Cancelling answers with
      cancelled, so the backend future never hangs -->
-<template x-if="$store.stream.pendingWizard" x-cloak>
+<template x-for="wizard in ($store.stream.pendingWizard ? [$store.stream.pendingWizard] : [])" :key="wizard.id" x-cloak>
     <div class="chat-wizard-layer"
          @keydown.escape="cancel()" @keydown="handleKey($event)"
-         x-data="promptForm()"
-         x-effect="const p = $store.stream.pendingWizard; if (p && p.id !== promptId) reset()">
+         x-data="promptForm(wizard)">
         <div class="chat-wizard-scrim" @click="cancel()"></div>
         <div class="chat-wizard" :class="{ 'has-rail': useRail }">
         <div class="header">

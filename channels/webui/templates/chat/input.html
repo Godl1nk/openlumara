@@ -114,7 +114,7 @@
     "
 >{% include 'svg/send.svg' %}</button>
 
-<button id="stop" aria-label="Stop generation" :class="{ 'action-last': $store.stream.isStreaming() }" x-show="$store.stream.isStreaming()" x-cloak @click="
+<button id="stop" aria-label="Stop generation" class="action-last" x-show="$store.stream.isStreamingChat($store.chat.selectedChat)" x-cloak @click="
 await stopActiveStream()
 ">
     {% include 'svg/stop.svg' %}

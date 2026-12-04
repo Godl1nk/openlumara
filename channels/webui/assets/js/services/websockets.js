@@ -61,7 +61,10 @@ async function connectWebSocket() {
             }
         }, 25000);
 
-        await Alpine.store("chat").reloadChat();
+        Alpine.store('stream').pendingPrompts = [];
+        const chat = Alpine.store('chat');
+        if (chat.selectedChat) await simpleSocketSend({ type: 'attach_stream', chat_id: chat.selectedChat });
+        await chat.reloadChat();
     };
 
     wsSocket.onmessage = async (event) => {
@@ -132,7 +135,6 @@ async function answerAsk(answer) {
     if (!ask) return;
 
     await simpleSocketSend({ type: 'ask_answer', id: ask.id, answer });
-    Alpine.store('stream').pendingAsk = null;
 }
 
 async function answerConfirm(confirmed) {
@@ -140,7 +142,6 @@ async function answerConfirm(confirmed) {
     if (!prompt) return;
 
     await simpleSocketSend({ type: 'ask_answer', id: prompt.id, answer: confirmed ? "yes" : "no" });
-    Alpine.store('stream').pendingConfirm = null;
 }
 
 async function stopActiveStream() {
@@ -256,6 +257,21 @@ function belongsToActiveChat(data) {
     return data.chat_id == null || data.chat_id === Alpine.store('chat').selectedChat;
 }
 
+function updateChatPeek(data) {
+    if (data.chat_id == null || data.parent_id != null) return;
+    const chat = Alpine.store('chat');
+    if (data.chat_id === chat.selectedChat) return;
+
+    if (data.type === 'turn_step' && data.step && typeof data.step.content === 'string' && data.step.content) {
+        chat.setChatPeek(data.chat_id, data.step.content);
+    } else if (data.type === 'turn_final' && Array.isArray(data.messages)) {
+        const withContent = data.messages.filter(m => m && typeof m.content === 'string' && m.content.trim());
+        if (withContent.length > 0) chat.setChatPeek(data.chat_id, withContent[withContent.length - 1].content);
+    } else if (data.type === 'turn_final_delta' && data.delta && data.delta.text) {
+        chat.appendChatPeek(data.chat_id, data.delta.text);
+    }
+}
+
 async function handleWebSocketMessage(data) {
     // we store all the stream-related data in an Alpine store
     const stream = Alpine.store("stream");
@@ -271,17 +287,38 @@ async function handleWebSocketMessage(data) {
 
     // process based on broadcast type
     switch (data_type) {
-        case "stream_status":
+        case "stream_status": {
+            const previousStreaming = stream.streamingChatIds ?? [];
             stream.streamingChatIds = data.streaming_chat_ids ?? [];
+            Object.assign(stream.chatTitles, data.chat_titles ?? {});
+            stream.chatStates = data.chat_states ?? {};
+            for (const id of stream.streamingChatIds) {
+                if (!previousStreaming.includes(id)) chat.pulseChatActivity(id);
+            }
             break;
+        }
 
         case "stream_state":
             if (!belongsToActiveChat(data)) {
                 if (data.chat_id != null) {
                     if (data.state !== 'idle') {
+                        const wasStreaming = stream.isStreamingChat(data.chat_id);
                         stream.streamingChatIds = [...new Set([...stream.streamingChatIds, data.chat_id])];
+                        if (!wasStreaming) chat.pulseChatActivity(data.chat_id);
+                        stream.chatStates = { ...stream.chatStates, [data.chat_id]: data.state };
+                        if (data.state !== 'processing' && stream.chatProgress[data.chat_id] != null) {
+                            const cp = { ...stream.chatProgress };
+                            delete cp[data.chat_id];
+                            stream.chatProgress = cp;
+                        }
                     } else {
                         stream.streamingChatIds = (stream.streamingChatIds ?? []).filter(id => id !== data.chat_id);
+                        const cs = { ...stream.chatStates };
+                        delete cs[data.chat_id];
+                        stream.chatStates = cs;
+                        const cp = { ...stream.chatProgress };
+                        delete cp[data.chat_id];
+                        stream.chatProgress = cp;
                     }
                 }
                 break;
@@ -291,33 +328,16 @@ async function handleWebSocketMessage(data) {
             break;
 
         case "ask":
-            if (!belongsToActiveChat(data)) break;
-            stream.pendingAsk = data;
-            await ui.forceScrollToBottom();
-            break;
-
         case "confirm":
-            if (!belongsToActiveChat(data)) break;
-            stream.pendingConfirm = data;
-            await ui.forceScrollToBottom();
-            break;
-
         case "wizard":
             if (!belongsToActiveChat(data)) break;
-            stream.pendingWizard = data;
+            if (!stream.pendingPrompts.some(p => p.id === data.id)) stream.pendingPrompts.push(data);
+            if (data.type !== 'wizard') await ui.forceScrollToBottom();
             break;
 
         case "ask_answered":
-            if (stream.pendingAsk && stream.pendingAsk.id === data.id) {
-                stream.pendingAsk = null;
-            }
-            if (stream.pendingConfirm && stream.pendingConfirm.id === data.id) {
-                stream.pendingConfirm = null;
-            }
-            if (stream.pendingWizard && stream.pendingWizard.id === data.id) {
-                stream.pendingWizard = null;
-                pfClearDraft(data.id);
-            }
+            stream.pendingPrompts = stream.pendingPrompts.filter(p => p.id !== data.id);
+            pfClearDraft(data.id);
             break;
 
         case "sync_state":
@@ -352,7 +372,10 @@ async function handleWebSocketMessage(data) {
 
         case "turn_step":
         case "turn_final": {
-            if (!belongsToActiveChat(data)) break;
+            if (!belongsToActiveChat(data)) {
+                updateChatPeek(data);
+                break;
+            }
 
             const { turn, nested } = ensureLaneTurn(stream, chat, data);
 
@@ -441,7 +464,10 @@ async function handleWebSocketMessage(data) {
         }
 
         case "turn_final_delta": {
-            if (!belongsToActiveChat(data)) break;
+            if (!belongsToActiveChat(data)) {
+                updateChatPeek(data);
+                break;
+            }
 
             const delta = data.delta;
             // resolve the delta's lane (nested chain vs root turn) before folding
@@ -464,6 +490,7 @@ async function handleWebSocketMessage(data) {
         case "push":
             if (!belongsToActiveChat(data)) {
                 await chat.reloadChats();
+                if (data.chat_id) chat.pulseChatActivity(data.chat_id);
                 break;
             }
 
@@ -507,7 +534,12 @@ async function handleWebSocketMessage(data) {
             break;
 
         case "token":
-            if (!belongsToActiveChat(data)) break;
+            if (!belongsToActiveChat(data)) {
+                if (data.chat_id != null && data.parent_id == null && data_content && data_content.type === "prompt_progress") {
+                    stream.chatProgress = { ...stream.chatProgress, [data.chat_id]: data_content.content };
+                }
+                break;
+            }
 
             const token = data_content;
             const token_type = token.type;
@@ -591,15 +623,50 @@ async function handleWebSocketMessage(data) {
             window.location.reload();
             break;
 
-        case "chat_switched":
+        // a chat got created somewhere else: refresh the sidebar,
+        // but the tab keeps viewing whatever it's viewing
+        case "chat_created":
+            await chat.reloadChats();
+            break;
+
+        case "chat_metadata_updated":
+            if (chat.selectedChat === data.chat_id && chat.chat) {
+                chat.chat.title = data.title;
+                chat.chat.tags = data.tags;
+            }
+            await chat.reloadChats();
+            break;
+
+        // a chat got deleted somewhere else: only the tab that was
+        // showing it switches, and it picks its own replacement
+        case "chat_deleted": {
             if (data.streaming_chat_ids != null) {
                 stream.streamingChatIds = data.streaming_chat_ids;
             }
-            await chat.loadChat(data.id);
+
+            await chat.reloadChats();
+
+            if (data.id !== chat.selectedChat) break;
+
+            chat.selectedChat = null;
+            chat._switchingTo = null;
+
+            const next = chat.pickFallbackChat();
+            if (next) {
+                await chat.loadChat(next);
+            } else {
+                await chat.newChat();
+            }
+            break;
+        }
+
+        // targeted errors: the backend refuses a command from this socket
+        case "error":
+            await ui.toast(data.error || data.content || 'An error occurred');
             break;
 
         case "message_blocked":
-            if (data.content) {
+            if (data.content && belongsToActiveChat(data)) {
                 chat.user_input = data.content;
                 chat.unpushInputHistory(data.content);
             }
@@ -610,6 +677,12 @@ async function handleWebSocketMessage(data) {
             if (!belongsToActiveChat(data)) {
                 if (data.chat_id != null) {
                     stream.streamingChatIds = (stream.streamingChatIds ?? []).filter(id => id !== data.chat_id);
+                    const cs = { ...stream.chatStates };
+                    delete cs[data.chat_id];
+                    stream.chatStates = cs;
+                    const cp = { ...stream.chatProgress };
+                    delete cp[data.chat_id];
+                    stream.chatProgress = cp;
                 }
                 await chat.reloadChats();
                 break;
@@ -645,6 +718,7 @@ async function handleWebSocketMessage(data) {
                 foldMsgs.removeEventListener('touchstart', cancelFoldPin);
             }
 
+            if (!belongsToActiveChat(data)) break;
             const hist = chat.turnHistory;
             const hasLiveTail = hist.length > 0 && hist[hist.length - 1] && hist[hist.length - 1].live === true;
             const lastTurn = hist[hist.length - 1 - (hasLiveTail ? 1 : 0)];

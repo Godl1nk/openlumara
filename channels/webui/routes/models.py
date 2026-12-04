@@ -45,7 +45,7 @@ def register(app, channel):
         except core.api.APIError as error:
             connection_error = str(error)
 
-        await channel.websocket_manager.push_context_update()
+        await channel.websocket_manager.push_context_update(data.get("chat_id"))
         active_model = api.get_model()
         return utils.api_result({
             "name": active_model,
@@ -220,7 +220,7 @@ def register(app, channel):
         except ValueError as error:
             return utils.api_result(str(error), success=False)
         if model and channel.manager.API.is_selected_model(mid, pid):
-            await channel.websocket_manager.push_context_update()
+            await channel.websocket_manager.push_context_update(data.get("chat_id"))
         return utils.api_result({
             "model": model,
             "max_context": channel.manager.API.get_max_context()

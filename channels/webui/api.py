@@ -42,6 +42,17 @@ CONTRACT:
   MUST be marked @webui.route(..., admin_only=True): while
   enable_admin_settings is off, those respond 403. Everything else stays
   reachable, since chat-UI widgets must keep working without admin settings.
+- Chat-aware routes: chat is a reserved parameter, same convention as
+  on_system_prompt() and the tool loader. Declare chat=None in the handler
+  signature and the dispatcher resolves a core.chat.Chat instance and
+  passes it in automatically - no flag needed. The caller names its chat
+  explicitly: chat_id in the POST body, or a chat_id query param. The
+  server NEVER guesses a chat (the webui serves many chats at once), so a
+  request without chat_id passes chat=None - handlers that need a chat
+  must guard for it and answer accordingly. The frontend helpers
+  (simpleApiFetch/simpleApiPost/simpleSocketSend) attach the selected
+  chat automatically, but module overlays and windows that track their
+  own chat should pass chat_id themselves.
 """
 
 def route(path: str, method: str = "GET", admin_only: bool = False):

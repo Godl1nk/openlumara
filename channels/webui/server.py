@@ -3,6 +3,7 @@ FastAPI creator: middleware, sessions, asset mounts and the module extension API
 """
 import os
 import hashlib
+import inspect
 import ipaddress
 
 import fastapi
@@ -311,8 +312,26 @@ async def create_fastapi(channel):
             except Exception:
                 body = None
 
+        kwargs = {"body": body, "query": dict(request.query_params)}
+
+        if "chat" in inspect.signature(handler).parameters:
+            chat = None
+            chat_id = None
+            if isinstance(body, dict):
+                chat_id = body.get("chat_id")
+            if not chat_id:
+                chat_id = request.query_params.get("chat_id")
+
+            if chat_id:
+                chat = await channel.chats.get(str(chat_id))
+
+            # no chat_id (or an unknown one) means the handler gets
+            # chat=None, never a guessed chat: chat-aware routes are
+            # expected to guard for it themselves
+            kwargs["chat"] = chat
+
         try:
-            outcome = await handler(body=body, query=dict(request.query_params))
+            outcome = await handler(**kwargs)
         except Exception as e:
             channel.log("webui", f"ext api error {module_name}/{route_path}: {core.detail_error(e)}")
             return utils.api_result(core.detail_error(e), success=False)

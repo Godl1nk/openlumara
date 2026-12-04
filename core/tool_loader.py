@@ -493,7 +493,7 @@ class ToolLoader:
             parts.append(f"{name}: {label}{marker}")
         return ", ".join(parts) if parts else "(none)"
 
-    def _preflight_args(self, func, tool_name, arguments):
+    def _preflight_args(self, func, tool_name, arguments, chat):
         """Check arguments against the target function's signature before dispatch.
 
         Returns (clean_arguments, None) if the call can proceed (possibly with
@@ -505,6 +505,9 @@ class ToolLoader:
         except (TypeError, ValueError):
             return arguments, None  # exotic callable; don't block on introspection
         try:
+            # -- AI GENERATED CODE (GPT-6) :: 2026-12-04 17:48 +08:00 harness:Codex
+            if "chat" in sig.parameters:
+                arguments["chat"] = chat
             sig.bind(**arguments)
         except TypeError as exc:
             return None, (
@@ -538,7 +541,7 @@ class ToolLoader:
             )
         return coerced, None
 
-    async def tools_call(self, name: str, params=None, arguments=None):
+    async def tools_call(self, name: str, params=None, arguments=None, chat=None):
         """Calls a cataloged tool directly by name without loading it into your toolset.
 
         Args:
@@ -585,7 +588,12 @@ class ToolLoader:
             return {"status": "error", "content": f"Module '{entry['module']}' is not enabled."}
 
         func = getattr(module, entry["method"])
-        params, preflight_error = self._preflight_args(func, name, params)
+
+        # chat is a reserved param: the model can never fill it in (it is
+        # stripped from every schema), so whatever arrives in params is junk.
+        params = {key: value for key, value in params.items() if key != "chat"}
+
+        params, preflight_error = self._preflight_args(func, name, params, chat)
         if preflight_error:
             self.channel.log("toolcall", f"bridge rejected '{name}': {preflight_error}")
             return {"status": "error", "content": preflight_error}

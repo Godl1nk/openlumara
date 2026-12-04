@@ -42,7 +42,7 @@ function fieldMissing(field, value) {
     return value === '' || value === null || value === undefined;
 }
 
-function promptForm() {
+function promptForm(prompt) {
     return {
         promptId: null,
         stepIndex: 0,
@@ -52,11 +52,10 @@ function promptForm() {
         expandedReview: {},
         reviewOverflow: {},
 
-        get prompt() {
-            return this.$store.stream.pendingWizard;
-        },
+        prompt,
 
         init() {
+            this.reset();
             this.$watch('stepIndex', () => this.saveDraft());
             this.$watch('answers', () => this.saveDraft());
         },
@@ -296,8 +295,6 @@ function promptForm() {
             if (!p) return;
 
             simpleSocketSend({ type: 'ask_answer', id: p.id, answer });
-            pfClearDraft(p.id);
-            this.$store.stream.pendingWizard = null;
         },
 
         handleKey(event) {

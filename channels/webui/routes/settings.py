@@ -171,7 +171,7 @@ def register(app, channel):
         if old_webui != new_webui:
             await channel.websocket_manager.broadcast({"type": "refresh_page"})
 
-        await channel.websocket_manager.push_context_update()
+        await channel.websocket_manager.push_context_update(data.get("chat_id"))
 
         return utils.api_result({
             "requires_restart": requires_restart,
@@ -179,13 +179,18 @@ def register(app, channel):
         }, success=True)
     
     @app.post("/api/reconnect")
-    async def reconnect():
+    async def reconnect(request: fastapi.Request):
         """Disconnects and then reconnects the API."""
         try:
             await channel.manager.API.reconnect()
         except core.api.APIError as e:
             return utils.api_result(str(e), success=False)
 
-        await channel.websocket_manager.push_context_update()
+        try:
+            chat_id = (await request.json() or {}).get("chat_id") or request.query_params.get("chat_id")
+        except Exception:
+            chat_id = request.query_params.get("chat_id")
+
+        await channel.websocket_manager.push_context_update(chat_id)
 
         return utils.api_result(success=True)

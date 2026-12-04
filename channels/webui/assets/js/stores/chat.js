@@ -45,6 +45,37 @@ function parseStoredTags() {
     }
 }
 
+let _peekCanvas = null;
+let _peekCtx = null;
+let _peekMetrics = null;
+
+function peekMeasureContext(font) {
+    if (!_peekCanvas) {
+        _peekCanvas = document.createElement('canvas');
+        _peekCtx = _peekCanvas.getContext('2d');
+    }
+    if (_peekCtx.font !== font) _peekCtx.font = font;
+    return _peekCtx;
+}
+
+function peekFitLine(line, ctx, maxWidth, ellipsisWidth) {
+    if (ctx.measureText(line).width <= maxWidth) return line;
+
+    const budget = maxWidth - ellipsisWidth * 2;
+    if (budget <= 0) return '...';
+
+    let lo = 0;
+    let hi = line.length;
+    while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (ctx.measureText(line.slice(-mid)).width <= budget) lo = mid;
+        else hi = mid - 1;
+    }
+    if (lo === 0) return '...';
+
+    return '...' + line.slice(-lo).trimStart().trimEnd() + '...';
+}
+
 CHAT_STORE = {
     dayGroups: [],
     chatLimit: 10,
@@ -62,6 +93,96 @@ CHAT_STORE = {
     selectedChat: null,
     _switchingTo: null,
     selectedCategory: 'general',
+
+    activityChats: {},
+
+    flagChatActivity(chatId) {
+        if (!chatId || chatId === this.selectedChat) return;
+        this.activityChats[chatId] = true;
+    },
+
+    pulseChatActivity(chatId) {
+        this.flagChatActivity(chatId);
+        if (chatId === this.selectedChat) return;
+
+        this.clearChatPeek(chatId);
+        if (typeof AudioManager !== 'undefined') AudioManager.play('notification_ping');
+
+        const el = document.getElementById(`chat-${chatId}`);
+        if (!el) return;
+
+        el.classList.remove('activity-pulse');
+        void el.offsetWidth;
+        el.classList.add('activity-pulse');
+        el.addEventListener('animationend', () => el.classList.remove('activity-pulse'), { once: true });
+    },
+
+    clearChatActivity(chatId) {
+        if (chatId && chatId in this.activityChats) delete this.activityChats[chatId];
+        this.clearChatPeek(chatId);
+    },
+
+    chatPeeks: {},
+
+    peekPreview(chatId) {
+        const raw = this.chatPeeks[chatId]?.text;
+        if (!raw) return '';
+
+        const lines = raw.trimEnd().split('\n').slice(-2);
+
+        const el = document.querySelector('.stream-jump-peek');
+        const width = el ? el.clientWidth : 0;
+        if (!el || width === 0) return lines.join('\n');
+
+        const now = Date.now();
+        if (!_peekMetrics || now - _peekMetrics.at > 300 || _peekMetrics.elWidth !== width) {
+            const cs = getComputedStyle(el);
+            const inner = width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+            if (inner > 0) {
+                const ctx = peekMeasureContext(`${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`.trim());
+                _peekMetrics = {
+                    at: now,
+                    elWidth: width,
+                    width: inner,
+                    ellipsis: ctx.measureText('...').width,
+                    caret: ctx.measureText('▌').width,
+                    ctx,
+                };
+            }
+        }
+
+        if (!_peekMetrics) return lines.join('\n');
+
+        const last = lines.length - 1;
+        return lines.map((line, i) =>
+            peekFitLine(line, _peekMetrics.ctx,
+                        _peekMetrics.width - (i === last ? _peekMetrics.caret : 0),
+                        _peekMetrics.ellipsis)
+        ).join('\n');
+    },
+
+    setChatPeek(chatId, text) {
+        if (!text) return;
+        this.chatPeeks[chatId] = { text: text.slice(-600), at: Date.now() };
+    },
+
+    appendChatPeek(chatId, chunk) {
+        if (!chunk) return;
+        const current = this.chatPeeks[chatId];
+        this.chatPeeks[chatId] = { text: ((current ? current.text : '') + chunk).slice(-600), at: Date.now() };
+    },
+
+    clearChatPeek(chatId) {
+        if (chatId && chatId in this.chatPeeks) delete this.chatPeeks[chatId];
+    },
+
+    async jumpToStreamingChat() {
+        const target = (Alpine.store('stream').streamingChatIds ?? []).find(id => id !== this.selectedChat);
+        if (!target) return;
+        await this.loadChat(target);
+        await this.reloadChats();
+        if (Alpine.store('ui').isMobile) { Alpine.store('ui').showSidebar = false; }
+    },
 
     turnHistory: [],
     turnStart: 0,
@@ -379,14 +500,14 @@ CHAT_STORE = {
     async loadOlderTurns() {
         if (this.loadingOlder || !this.hasMoreOlder) return;
 
+        const chatId = this.selectedChat;
         this.loadingOlder = true;
 
         try {
             const result = await simpleApiFetch(
                 `/api/chat/turns?before=${this.turnStart}&limit=${this.turnPageSize}`
             );
-            if (!result) return;
-
+            if (!result || this.selectedChat !== chatId) return;
             const turns = result.turns ?? [];
             if (turns.length === 0) {
                 this.hasMoreOlder = false;
@@ -400,7 +521,7 @@ CHAT_STORE = {
         } catch (err) {
             console.warn('loading older turns failed:', err);
         } finally {
-            this.loadingOlder = false;
+            if (this.selectedChat === chatId) this.loadingOlder = false;
         }
     },
 
@@ -410,11 +531,12 @@ CHAT_STORE = {
             return;
         }
 
+        const chatId = this.selectedChat;
         const size = Math.min(this.windowSize(), 200);
         const result = await simpleApiFetch(
             `/api/chat/turns?before=${this.turnStart + size}&limit=${size}`
         );
-        if (!result) return;
+        if (!result || this.selectedChat !== chatId) return;
 
         const turns = result.turns ?? [];
         const keepCount = Math.max(0, Math.min(this.turnHistory.length, result.start - this.turnStart));
@@ -554,28 +676,26 @@ CHAT_STORE = {
     },
 
     async load() {
-        await this.reloadCategories();
+        // on boot this tab has no chat selected, and the server no longer
+        // hands out one: pick the most recently updated chat ourselves,
+        // or open a fresh one when there are none. this selection has to
+        // stay on the boot fast path: module panels poll selectedChat with
+        // a capped retry budget and give up when it lands too late
+        const categoriesReady = this.reloadCategories();
         this.loadInputHistory();
 
-        const result = await simpleApiFetch(`/api/chat/current?limit=${this.windowSize()}`);
-        if (!result) { return }
+        const first = await simpleApiFetch('/api/chats?limit=1');
+        const firstId = first?.messages?.[0]?.id;
 
-        Alpine.store('stream').streamingChatIds = result.streaming_chat_ids ?? [];
+        await categoriesReady;
 
-        document.getElementById('messages')?.classList.add('anchor-hidden');
-
-        this.chat = result;
-        this.selectedChat = result.id;
-        this.selectedCategory = result.category;
-        this.applyTurnPage(result, true);
-        this.currentTokenUsage = result.token_usage;
+        if (firstId) {
+            await this.loadChat(firstId);
+        } else {
+            await this.newChat();
+        }
 
         await this.reloadChats(true);
-
-        // ensure the chat exists in the visible sidebar list before scrolling
-        await this.ensureChatVisible(this.selectedChat);
-
-        await simpleSocketSend({ type: 'attach_stream', chat_id: this.selectedChat });
     },
 
     /* ----------------------
@@ -611,9 +731,18 @@ CHAT_STORE = {
 
         const stream = Alpine.store('stream');
         const previous = this.selectedChat;
+        const previousCategory = this.selectedCategory;
 
         this._switchingTo = chatId;
         this.selectedChat = chatId;
+        this.chat = {};
+        this.resetWindow();
+        this.editingMessageIndex = null;
+        this.serverRevision = null;
+        this.currentTokenUsage = 0;
+        this.contextBreakdown = null;
+        stream.resetTokenRate();
+        this.clearChatActivity(chatId);
         await stream.clear();
 
         try {
@@ -627,20 +756,23 @@ CHAT_STORE = {
                 return;
             }
 
+            if (this.selectedChat !== chatId) {
+                return;
+            }
             if (Array.isArray(result.streaming_chat_ids)) {
                 stream.streamingChatIds = result.streaming_chat_ids;
             }
 
-            if (this.selectedChat !== chatId) {
-                return;
-            }
-
-            this.resetWindow();
             this.chat = result;
             this.selectedCategory = result.category;
             if (typeof result.revision === 'number') this.serverRevision = result.revision;
             this.applyTurnPage(result, false);
             this.currentTokenUsage = result.token_usage;
+
+            if (result.category !== previousCategory) {
+                await this.reloadCategories();
+                await this.reloadChats(true);
+            }
 
             await this.anchorToBottom();
             await this.ensureChatVisible(chatId);
@@ -648,6 +780,12 @@ CHAT_STORE = {
             await simpleSocketSend({ type: 'attach_stream', chat_id: chatId });
 
             document.getElementById('user-input')?.focus();
+        } catch (error) {
+            if (this.selectedChat === chatId && this.chat?.id !== chatId) {
+                this.selectedChat = previous;
+                if (previous) await this.reloadChat();
+            }
+            throw error;
         } finally {
             if (this._switchingTo === chatId) {
                 this._switchingTo = null;
@@ -995,54 +1133,21 @@ CHAT_STORE = {
     },
 
     async newChat(category = null, title = null, tags = []) {
-        const stream = Alpine.store('stream');
         const body = { category: category ?? this.selectedCategory };
         if (title) { body.title = title; }
         if (tags && tags.length > 0) { body.tags = tags; }
 
         const created = await simpleApiPost('/api/chat/new', body);
-        if (created?.id) {
-            this._switchingTo = created.id;
-            this.selectedChat = created.id;
-            await stream.clear();
-        }
-
-        result = await simpleApiFetch(`/api/chat/current?limit=${this.turnPageSize}`);
-        if (!result) {
-            this._switchingTo = null;
-            return;
-        }
-
-        if (Array.isArray(result.streaming_chat_ids)) {
-            stream.streamingChatIds = result.streaming_chat_ids;
-        }
-
-        this.chat = result;
-
-        this.selectedChat = result.id;
-        this.selectedCategory = result.category;
-        this.currentTokenUsage = result.token_usage;
-        this.applyTurnPage(result, false);
-
-        await this.reloadCategories();
-
+        if (!created?.id) return;
         this.collapsedDays[this.todayKey()] = false;
-
+        await this.loadChat(created.id);
         await this.reloadChats(true);
-        await this.reloadChat();
-
-        if (this._switchingTo === result.id) {
-            this._switchingTo = null;
-        }
-
-        await simpleSocketSend({ type: 'attach_stream', chat_id: result.id });
-        document.getElementById('user-input')?.focus();
     },
 
     async renameChat(chat_id, newTitle) {
         await simpleApiPost(`/api/chat/rename/${chat_id}`, {title: newTitle});
 
-        if (chat_id === this.selectedChat) { this.chat.title = newTitle; }
+        if (chat_id === this.selectedChat && this.chat) { this.chat.title = newTitle; }
 
         await this.reloadChats();
     },
@@ -1062,7 +1167,12 @@ CHAT_STORE = {
     async deleteChat(chat_id) {
         if (!confirm("Are you sure you want to delete this chat?")) { return }
 
-        await simpleApiPost(`/api/chat/delete/${chat_id}`);
+        try {
+            await simpleApiPost(`/api/chat/delete/${chat_id}`);
+        } catch (error) {
+            await Alpine.store('ui').toast(String(error));
+            return;
+        }
 
         await this.reloadCategories();
 
@@ -1074,6 +1184,19 @@ CHAT_STORE = {
         }
 
         await this.reloadChats(true);
+    },
+
+    // used when the viewed chat got deleted: picks the next chat from the
+    // sidebar's day groups (newest first), or null when nothing is left
+    pickFallbackChat() {
+        for (const group of this.dayGroups ?? []) {
+            for (const entry of group.chats ?? []) {
+                const id = entry?.id ?? entry;
+                if (id && id !== this.selectedChat) { return id; }
+            }
+        }
+
+        return null;
     },
 
     async deleteCategory(name) {
@@ -1090,7 +1213,7 @@ CHAT_STORE = {
     },
 
     async reloadChat() {
-        stream = Alpine.store("stream");
+        const stream = Alpine.store("stream");
 
         if (!this.selectedChat) {
             console.log("tried to reload the chat, but no chat is loaded!");
@@ -1098,15 +1221,11 @@ CHAT_STORE = {
         }
 
         const result = await simpleApiFetch(`/api/chat/current?limit=${this.windowSize()}`);
-        if (!result) { return }
+        // -- AI GENERATED CODE (GPT-6) :: 2026-12-04 17:48 +08:00 harness:Codex
+        if (!result || result.id !== this.selectedChat) return;
 
         if (Array.isArray(result.streaming_chat_ids)) {
             stream.streamingChatIds = result.streaming_chat_ids;
-        }
-
-        if (result.id !== this.selectedChat) {
-            await this.loadChat(result.id);
-            return;
         }
 
         const prevCategory = this.selectedCategory;
@@ -1177,7 +1296,8 @@ CHAT_STORE = {
 
 
     async send(text) {
-        stream = Alpine.store('stream');
+        const stream = Alpine.store('stream');
+        const chatId = this.selectedChat;
 
         if (stream.isStreaming()) {
             await Alpine.store('ui').toast('A stream is already running.');
@@ -1213,6 +1333,7 @@ CHAT_STORE = {
         // backend confirms via user_message_added (websockets.js), which reloads the chat
         const success = await simpleSocketSend({
             type: "user_message",
+            chat_id: chatId,
             content: text,
             files: files
         });
@@ -1268,11 +1389,9 @@ CHAT_STORE = {
         }
 
         stream.userMsg = null;
-        Alpine.nextTick(async () => {
-            await simpleSocketSend({
-                "type": "message_regenerate",
-                "index": turn.first_message_index
-            });
+        await simpleSocketSend({
+            "type": "message_regenerate",
+            "index": turn.first_message_index
         });
     },
 
