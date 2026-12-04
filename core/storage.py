@@ -1,6 +1,7 @@
 import core
 import os
 import json
+import asyncio
 import yaml
 import msgpack
 import regex as re
@@ -150,6 +151,10 @@ class StorageList(list):
 
         # update mtime after saving so we know our cache is fresh
         self._update_mtime()
+
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 08:08 +08:00 harness:Antigravity
+    async def save_async(self):
+        return await asyncio.to_thread(self.save)
 
     def load(self, data=None):
         """load content from file or data argument"""
@@ -457,6 +462,10 @@ class StorageDict(dict):
 
         # update mtime after saving so we know our cache is fresh
         self._update_mtime()
+
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 08:08 +08:00 harness:Antigravity
+    async def save_async(self):
+        return await asyncio.to_thread(self.save)
 
     def load(self, data=None):
         """load content from file or data argument"""
