@@ -222,7 +222,8 @@ class ImageTools:
             quality = str(self.config.get("quality") or "high").lower()
             payload["quality"] = "hd" if quality in ("high", "hd") else "standard"
 
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=90), trust_env=True) as session:
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 19:03 +08:00 harness:Antigravity
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=300), trust_env=True) as session:
             async with session.post(endpoint, json=payload, headers=headers) as response:
                 if response.status != 200:
                     detail = (await response.content.read(2048)).decode(errors="replace")
@@ -234,9 +235,9 @@ class ImageTools:
                 raise RuntimeError("No image data returned from image API")
 
             first_item = items[0]
-            if "b64_json" in first_item:
+            if first_item.get("b64_json"):
                 return base64.b64decode(first_item["b64_json"])
-            elif "url" in first_item:
+            elif first_item.get("url"):
                 img_url = str(first_item["url"])
                 if urllib.parse.urlparse(img_url).scheme not in ("http", "https"):
                     raise RuntimeError("Image API returned a non-http(s) image URL")

@@ -669,8 +669,10 @@ class StableDiffusion(ImageTools, core.module.Module):
                 if backend == 'mock':
                     return await asyncio.to_thread(self._generate_mock, prompt, (width, height)), None
                 return await self._generate_selected_provider(prompt, f'{width}x{height}', model, provider), None
+            except TimeoutError:
+                return None, "Image generation timed out."
             except Exception as error:
-                return None, str(error)
+                return None, str(error) or type(error).__name__
         base = self._base_url()
         gen = {
             'sdcpp': self._gen_sdcpp,
@@ -699,8 +701,10 @@ class StableDiffusion(ImageTools, core.module.Module):
                                         width, height, cfg_scale, sampler_name, seed,
                                         note=note, **model_override)
             return image_bytes, None
+        except TimeoutError:
+            return None, "Image generation timed out."
         except Exception as e:
-            return None, str(e)
+            return None, str(e) or type(e).__name__
 
     @core.module.tool
     async def generate_image(self, prompt, name='', negative_prompt='', category='', seed=-1, orientation='portrait', aspect_ratio=''):
@@ -747,13 +751,13 @@ class StableDiffusion(ImageTools, core.module.Module):
             seed=seed
         )
 
-        if err:
+        if err or not image_bytes:
             # release the claimed token slot
             try:
                 os.remove(os.path.join(self.output_dir, token + '.png'))
             except Exception:
                 pass
-            return self.result(err, success=False)
+            return self.result(err or "Image generation returned no image data.", success=False)
 
         slug = self._slugify(name)
         entry = await self._finalize_image(token, slug, image_bytes, self._meta_for(
@@ -857,15 +861,15 @@ class StableDiffusion(ImageTools, core.module.Module):
             seed=seed, note=state, model=model, provider=provider
         )
         png = os.path.join(self.output_dir, token + '.png')
-        if err or state['cancel'].is_set():
+        if err or state['cancel'].is_set() or not image_bytes:
             # failed, or cancelled while the engine was still working:
             # release the token slot and drop whatever came back
             try:
                 os.remove(png)
             except Exception:
                 pass
-            if err:
-                return self.result(err, success=False)
+            if err or not state['cancel'].is_set():
+                return self.result(err or "Image generation returned no image data.", success=False)
             return {'cancelled': True}
         await self._finalize_image(token, '', image_bytes, self._meta_for(
             '', prompt, negative_prompt, seed, width, height,
