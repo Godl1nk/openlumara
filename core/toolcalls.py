@@ -133,7 +133,7 @@ class ToolcallManager:
         # push if needed
         if push:
             # dont defer, so that it shows up mid-toolcall-chain
-            await chat.push(assistant_message, defer=False)
+            await chat.push(assistant_message, defer=False, add_to_context=False)
 
         timeout_val = float(core.config.get("core", "tool_timeout", default=10.0))
         tool_loader = self.channel.tool_loader
@@ -142,7 +142,7 @@ class ToolcallManager:
         for tool_call_dict in repaired_tool_calls:
             # a cancel that arrives mid-batch must not
             # fire the remaining tools first.
-            if self.channel.manager.API.cancel_request:
+            if self.channel.manager.API.is_cancelled(chat):
                 return
 
             tool_name = tool_call_dict["function"]["name"]
@@ -277,6 +277,8 @@ class ToolcallManager:
                 async def _run_tool():
                     # Each tool runs in its own task. Its children inherit the channel.
                     core.module.current_tool_channel.set(self.channel)
+                    if chat is not None and not chat.temporary:
+                        core.module.current_tool_chat.set(chat)
                     with core.tool_loader.limit_tools(allowed_names if fixed is not None else None):
                         if accepts_chat:
                             return await func_callable(chat=chat, **tool_args)
@@ -329,7 +331,7 @@ class ToolcallManager:
             yield {"type": "tool", "tool_call_id": tool_call_dict['id'], "content": func_response_str}
             await ctx_add(tool_response)
 
-        if self.channel.manager.API.cancel_request:
+        if self.channel.manager.API.is_cancelled(chat):
             await chat.push("toolcalling chain cancelled", defer=False)
             return
 
@@ -352,7 +354,7 @@ class ToolcallManager:
                 "tools": tools if tools is not None else getattr(chat, "override_tools", None),
             }
             fixed = self.channel._apply_request_tool_policy(tool_options, chat=chat)
-            async for token in self.channel.manager.API.send_stream(request_context, **tool_options):
+            async for token in self.channel.manager.API.send_stream(request_context, owner=chat, **tool_options):
                 token_type = token.get("type")
 
                 if token_type == "content":

@@ -156,7 +156,12 @@ class Scheduler(core.module.Module):
             return
 
         try:
-            await self._execute_job(job)
+            try:
+                await asyncio.create_task(self._execute_job(job))
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling():
+                    raise
+                self.log("scheduler", f"job {job_id} stopped")
 
             # Check if the job still exists in storage (might have been removed during execution)
             idx = self._get_index(job_id)
@@ -264,13 +269,27 @@ class Scheduler(core.module.Module):
     # Execution
     # ---------------------------------------------------------
 
+    async def _target_chat_id(self, channel_name, chat, custom_id=None, existing=None):
+        channel = self.manager.channels.get(channel_name)
+        if not channel:
+            return None
+        if custom_id:
+            chat = await channel.chats.custom_chat(custom_id, title=custom_id)
+        elif existing and existing.get("channel") == channel_name and existing.get("chat_id"):
+            return existing["chat_id"]
+        elif chat is None or chat.channel is not channel:
+            chat = await channel.chats.get_focused()
+        return chat.get("id")
+
     async def _execute_job(self, job: dict) -> None:
         """Performs the actual action of the job using a private context copy."""
         job_id = job.get("id")
 
         # get associated chat
-        chat = await self.channel.chats.get(job.get("chat_id"))
-        if not chat:
+        # -- AI GENERATED CODE (GPT-6) :: 2026-12-06 10:10 +08:00 harness:Codex
+        channel = self.manager.channels.get(job["channel"]) if job.get("channel") else self.channel
+        chat = await channel.chats.get(job.get("chat_id")) if channel else None
+        if chat is None:
             self.log(self.name, f"failed to find job {job_id}'s associated chat")
             return False
 
@@ -304,9 +323,6 @@ Use tools if needed. For simple reminders, do not use tools.
 
         # Retry loop
         base_delay = 5  # seconds
-        max_delay = 300  # 5 minutes cap
-        response = None
-        fixed_tools = None
 
         while True:
             try:
@@ -324,36 +340,18 @@ Use tools if needed. For simple reminders, do not use tools.
 
                 options = {}
                 fixed_tools = chat.channel._apply_request_tool_policy(options, chat=chat)
-                response = await self.manager.API.send(final_messages, **options)
-
-                if response:
-                    break  # Success
-                else:
-                    self.log("scheduler", f"job {job_id}: empty response, retrying in {base_delay}s")
+                stream = self.manager.API.send_stream(final_messages, owner=chat, **options)
+                response = await chat.push_stream(stream, use_tools=True, tools=fixed_tools)
+                if response.get("content") or response.get("reasoning_content"):
+                    break
+                self.log("scheduler", f"job {job_id}: empty response, retrying in {base_delay}s")
 
             except Exception as e:
                 self.log("scheduler", f"job {job_id}: failed: {e}, retrying in {base_delay}s")
 
             await asyncio.sleep(base_delay)
 
-        # Process response
-        final_content = response.get("content", "")
-        tool_calls = response.get("tool_calls")
-
-        if tool_calls:
-            tool_content_list = []
-            async for token in chat.channel.tc_manager.process(response, push=True, chat=chat, tools=fixed_tools):
-                if token.get("type") == "content":
-                    tool_content_list.append(token.get("content", ""))
-            tool_content = "".join(tool_content_list)
-            if tool_content:
-                final_content = f"{final_content}\n{tool_content}".strip()
-
-        if final_content:
-            try:
-                await chat.push(final_content)
-            except Exception as e:
-                self.log_error(f"[SCHEDULER] error announcing job {job_id} result", e)
+        await chat.messages.add(response)
 
     # ---------------------------------------------------------
     # Time Calculations
@@ -502,6 +500,7 @@ Use tools if needed. For simple reminders, do not use tools.
         self,
         action: str,
         channel: str = None,
+        custom_chat_id: str = None,
         relative_duration: str = None,
         target_time: str = None,
         target_weekday: int = None,
@@ -509,7 +508,7 @@ Use tools if needed. For simple reminders, do not use tools.
         recurring: bool = False,
         chat=None
     ):
-        """Adds a scheduled job. MODE 1 - RELATIVE TIME: Use relative_duration (e.g., '2d 4h 30m'). MODE 2 - SPECIFIC CLOCK TIME: Use target_time (e.g., '14:30'). Optionally set target_weekday (0=Monday) or weekdays_only=True. Action is what action should be performed at the scheduled time. Action is an instruction/prompt for the AI to follow, so write it in second person form. Use the word 'user' to refer to the user. Channel is optional, set it only if user requests it - it defaults to the user's preferred channel."""
+        """Adds scheduled job. MODE 1 - RELATIVE TIME: Use relative_duration (e.g., '2d 4h 30m'). MODE 2 - SPECIFIC CLOCK TIME: Use target_time (e.g., '14:30'). Optionally set target_weekday (0=Monday) or weekdays_only=True. Action is what action should be performed at the scheduled time. Action is instruction/prompt for AI to follow, so write it in second person form. Use word 'user' to refer to user. Channel optional, set only if user requests - defaults to user's preferred channel. Can optionally provide custom_chat_id to make job results show up in special chat, recommended for recurring jobs. Chats with custom_chat_id created if not exist."""
         if recurring and not self.config.get("allow_recurring_jobs"):
             return self.result(
                 "Error: Recurring scheduler jobs are disabled by security policy. Please inform the user.",
@@ -587,16 +586,17 @@ Use tools if needed. For simple reminders, do not use tools.
             # (the tool docstring promises "defaults to your preferred
             # channel" only when none is given). previously the config
             # default (always set) made the parameter unreachable.
-            resolved_channel = channel or self.config.get("notification_channel") or (self.channel.name if self.channel else None)
-            if not resolved_channel:
+            resolved_channel_name = channel or self.config.get("notification_channel") or (self.channel.name if self.channel else None)
+            chat_id = await self._target_chat_id(resolved_channel_name, chat, custom_chat_id)
+            if not chat_id:
                 return self.result("error: no channel context available", False)
 
             job_id = str(ulid.ULID())
             job = {
                 "id": job_id,
-                "chat_id": chat.get("id"),
+                "chat_id": chat_id,
                 "action": action,
-                "channel": str(resolved_channel).lower().strip(),
+                "channel": str(resolved_channel_name).lower().strip(),
                 "trigger_time": trigger_time.isoformat(),
                 "recurring": recurring,
                 "recurs_in": recur if recurring else None
@@ -619,6 +619,7 @@ Use tools if needed. For simple reminders, do not use tools.
         id: str,
         action: str = None,
         channel: str = None,
+        custom_chat_id: str = None,
         relative_duration: str = None,
         target_time: str = None,
         target_weekday: int = None,
@@ -731,12 +732,17 @@ Use tools if needed. For simple reminders, do not use tools.
             else:
                 trigger_time_str = existing.get("trigger_time")
 
+            target_channel = channel or existing.get("channel") or self.channel.name
+            chat_id = await self._target_chat_id(target_channel, chat, custom_chat_id, existing)
+            if not chat_id:
+                return self.result("error: no channel context available", False)
+
             # Build updated job
             updated_job = {
                 "id": id,
-                "chat_id": existing.get("chat_id") or chat.get("id"),
+                "chat_id": chat_id,
                 "action": action if action is not None else existing.get("action"),
-                "channel": channel if channel is not None else existing.get("channel"),
+                "channel": target_channel,
                 "trigger_time": trigger_time_str,
                 "recurring": final_recurring,
                 "recurs_in": recur if final_recurring else None
@@ -882,13 +888,14 @@ Use tools if needed. For simple reminders, do not use tools.
             return self.result("invalid schedule parameters (zero interval)", success=False)
 
         resolved_channel = body.get("channel") or self.config.get("notification_channel") or (self.channel.name if self.channel else None)
-        if not resolved_channel:
+        chat_id = await self._target_chat_id(resolved_channel, chat)
+        if not chat_id:
             return self.result("no channel available", success=False)
 
         job_id = str(ulid.ULID())
         self.schedule.append({
             "id": job_id,
-            "chat_id": chat.get("id"),
+            "chat_id": chat_id,
             "action": action,
             "channel": str(resolved_channel).lower().strip(),
             "trigger_time": trigger_time.isoformat(),
@@ -941,7 +948,7 @@ Use tools if needed. For simple reminders, do not use tools.
         if not resolved_channel:
             return self.result("no channel available", success=False)
 
-        chat_id = existing.get("chat_id") or (chat.get("id") if chat is not None else None)
+        chat_id = await self._target_chat_id(resolved_channel, chat, existing=existing)
         if not chat_id:
             return self.result("Select a chat for this job.", success=False)
 

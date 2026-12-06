@@ -1,5 +1,6 @@
 import core
 import os
+import re
 import ulid
 import datetime
 
@@ -24,9 +25,15 @@ class Chats:
 
         return -1
 
-    async def new(self, title: str = 'New chat', category: str = 'general', metadata: dict = None, temporary=False):
-        # generate a random ID
-        new_id = str(ulid.ULID())[-8:] # so it turns out truncating the ULID from the front can lead to identical id's.. yikes
+    async def new(self, title: str = 'New chat', category: str = 'general', metadata: dict = None, temporary=False, custom_id: str = None):
+        # -- AI GENERATED CODE (GPT-6) :: 2026-12-06 10:10 +08:00 harness:Codex
+        if custom_id:
+            if not re.fullmatch(r"[\w-][\w .-]{0,127}", custom_id) or custom_id.endswith((" ", ".")):
+                raise ValueError("Invalid custom chat ID")
+            new_id = custom_id
+        else:
+            # generate a random ID
+            new_id = str(ulid.ULID())[-8:] # so it turns out truncating the ULID from the front can lead to identical id's.. yikes
 
         if metadata is None:
             metadata = {}
@@ -59,9 +66,20 @@ class Chats:
         await self._instance_cache[new_id].set("token_usage", await self._instance_cache[new_id].context.get_total_tokens())
         return self._instance_cache[new_id]
 
+    async def custom_chat(self, chat_id: str, title: str, category: str = 'general', metadata: dict = None, temporary: bool = False):
+        """creates a new chat with a custom ID, or returns the chat with that ID if it already exists"""
+        if not self.channel.supports_custom_chats:
+            return await self.get_focused()
+
+        chat = await self.get(chat_id)
+        if chat is not None:
+            return chat
+        metadata = {**(metadata or {}), "custom_chat": True}
+        return await self.new(title=title, category=category, metadata=metadata, temporary=temporary, custom_id=chat_id)
+
     # -----------
     # Getters/Setters
-    async def get(self, chat_id: str):
+    async def get(self, chat_id: str, custom: bool = False):
         """returns a chat instance holding the data of the target chat ID"""
         # try cache first
         if chat_id in self._instance_cache.keys():
@@ -70,6 +88,8 @@ class Chats:
         # otherwise use a new chat object
         index = self._find_index(chat_id)
         if index < 0:
+            if custom:
+                return await self.new(custom_id=chat_id)
             return None
 
         self._instance_cache[chat_id] = core.chat.Chat(self.channel, self.data[index])
@@ -83,6 +103,9 @@ class Chats:
         """get the chat that's currently in focus.
         this is an optional helper for channels that use a single-chat-at-a-time approach,
         such as the CLI channel."""
+        tool_chat = core.module.current_tool_chat.get()
+        if tool_chat is not None and tool_chat.channel is self.channel:
+            return tool_chat
         if not core.config.get("core", "auto_resume_chats"):
             chat = await self.new()
             await self.set_focus(chat.get("id"))

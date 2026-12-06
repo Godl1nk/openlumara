@@ -37,7 +37,7 @@ function coreCommands() {
     const S = () => Alpine.store('settings');
     const U = () => Alpine.store('ui');
     const C = () => Alpine.store('chat');
-    const noStream = () => !Alpine.store('stream').isStreaming();
+    const noStream = () => !Alpine.store('stream').isStreamingChat(Alpine.store('chat').selectedChat);
 
     // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-25 07:29 +08:00 harness:Codex
     const openSettings = cat => {
@@ -96,7 +96,7 @@ function coreCommands() {
         },
         {
             id: 'stop_generation', label: 'Stop generation', group: 'Chat', icon: 'stop',
-            enabled: () => Alpine.store('stream').isStreaming(),
+            enabled: () => Alpine.store('stream').isStreamingChat(Alpine.store('chat').selectedChat),
             run: () => stopActiveStream()
         },
         {

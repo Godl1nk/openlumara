@@ -245,12 +245,15 @@ class Chat:
                 except Exception as e:
                     self.channel.log("module error", f"{module_name}: in on_assistant_message(): {core.detail_error(e)}")
 
-    async def send(self, message: str, files: list = None, commands_authorized=False, add_to_context=True, **kwargs):
+    async def send(self, message: str, files: list = None, commands_authorized=False, add_to_context=True, interrupt=False, **kwargs):
         """sends a message to the AI from within the current channel"""
         if self.sending_message:
-            # TODO: replace with queue / concurrency
-            self.channel.log(self.channel.name, "a message is already being sent")
-            return
+            if not interrupt:
+                self.channel.log(self.channel.name, "a message is already being sent")
+                return
+            drained = await self.abort()
+            if not drained:
+                return
 
         self._chain_idle.clear()
         self.sending_message = True
@@ -278,7 +281,7 @@ class Chat:
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:53 +08:00 harness:Antigravity
         fixed_tools = self.channel._apply_request_tool_policy(kwargs, chat=self)
         try:
-            response = await self.channel.manager.API.send(processed["context"], **kwargs)
+            response = await self.channel.manager.API.send(processed["context"], owner=self, **kwargs)
         # handle any errors
         except core.api.APIError as e:
             self.channel.log("api", e)
@@ -311,13 +314,22 @@ class Chat:
         await self._send_postprocess(assistant_message, add_to_context=add_to_context)
         return self.channel.format_message(assistant_message)
 
-    async def send_stream(self, message: str, files: list = None, commands_authorized=False, add_to_context=True, **kwargs):
-        """sends a message to the AI from within the current channel, streaming version"""
+    # -- AI GENERATED CODE (GPT-6) :: 2026-12-06 10:10 +08:00 harness:Codex
+    async def _handle_streaming_toolcalls(self, token, content, reasoning, tools=None):
+        request = await self.channel.tc_manager._build_recursive_request(token, content, reasoning)
+        async for subtoken in self.channel.tc_manager.process(request, chat=self, tools=tools):
+            yield subtoken
 
+    async def send_stream(self, message: str, files: list = None, commands_authorized=False, add_to_context=True, interrupt=False, **kwargs):
+        """sends a message to the AI from within the current channel, streaming version"""
         if self.sending_message:
-            # TODO: replace with queue / concurrency
-            self.channel.log(self.channel.name, "a message is already being sent")
-            return
+            if not interrupt:
+                self.channel.log(self.channel.name, "a message is already being sent")
+                return
+            drained = await self.abort()
+            if not drained:
+                return
+
 
         # reset push defer flag
         self._chain_idle.clear()
@@ -390,7 +402,7 @@ class Chat:
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:53 +08:00 harness:Antigravity
         fixed_tools = self.channel._apply_request_tool_policy(kwargs, chat=self)
         try:
-            stream = self.channel.manager.API.send_stream(processed.get("context"), **kwargs)
+            stream = self.channel.manager.API.send_stream(processed.get("context"), owner=self, **kwargs)
         except Exception as e:
             yield await self.throw_stream_error(f"Error while starting stream: {core.detail_error(e)}")
             return
@@ -423,16 +435,10 @@ class Chat:
                     pass
                 elif token_type == "tool_calls":
                     tool_calls_occurred = True
-                    toolcall_request = await self.channel.tc_manager._build_recursive_request(token, final_content, final_reasoning)
-
-                    # the AI has decided to call a tool, so now we start the recursive toolcall loop (aka agentic loop)
-                    # AI calls tool -> gets response -> decides whether it needs to call more tools -> does so if needed -> gets response -> rinse and repeat
-                    async for sub_token in self.channel.tc_manager.process(toolcall_request, chat=self, tools=fixed_tools):
-                        if sub_token.get("type") == "final":
-                            # this is the final message in the recursive toolcalling loop, so we add it to context
-                            await self.messages.add(sub_token.get("content"))
-
-                        yield sub_token
+                    async for subtoken in self._handle_streaming_toolcalls(token, final_content, final_reasoning, fixed_tools):
+                        if subtoken.get("type") == "final":
+                            await self.messages.add(subtoken["content"])
+                        yield subtoken
                 elif token_type == "tool":
                     # this is a toolcall response.. we only need to yield it
                     pass
@@ -478,6 +484,20 @@ class Chat:
             "content": await self.context.get_total_tokens(),
             "source": "API" if fetched_token_usage else "estimation",
         }
+
+    async def abort(self, timeout: float = 10):
+        api = self.channel.manager.API
+        await api.cancel(owner=self)
+
+        if not self.sending_message:
+            return True
+
+        try:
+            await asyncio.wait_for(self._chain_idle.wait(), timeout=timeout)
+            return True
+        except asyncio.TimeoutError:
+            self.channel.log(self.name, "abort: chat did not drain in time")
+            return False
     # -----------------
 
     # -----------------
@@ -486,13 +506,12 @@ class Chat:
         while not getattr(self, "_shutting_down", False):
             try:
                 # wait with pushing messages into the channel until the turn is complete
-                message, defer, add_to_context = await self.push_queue.get()
-                if defer:
+                message, defer, add_to_chat = await self.push_queue.get()
+                if defer and add_to_chat:
                     await self._chain_idle.wait()
                     # add to context only after the gate opens, so the message
                     # lands strictly after the assistant's final message
-                    if add_to_context:
-                        await self.messages.add(message)
+                    await self.messages.add(message)
 
                 await self.channel.on_push(self, self.channel.format_message(message))
                 self.push_queue.task_done()
@@ -505,8 +524,13 @@ class Chat:
                 await asyncio.sleep(0.5)
 
     # Pushing / announcements / notifications
-    async def push(self, message, defer=True, add_to_context=True):
+    async def push(self, message, defer=True, add_to_context=None, *, add_to_chat=True):
         """push a message to the push queue, which will instantly display it in the current chat"""
+
+        if add_to_context is not None:
+            add_to_chat = add_to_context
+        elif not self.channel.supports_notifications:
+            add_to_chat = True
 
         # message can be either a str or a dict.
         # if dict, just use it as-is
@@ -521,11 +545,28 @@ class Chat:
         # deferred messages are added to context by _push_consumer() once the
         # turn is done, so they can't end up between the toolcall chain and
         # the final message
-        if not defer and add_to_context:
+        if not defer and add_to_chat:
             await self.messages.add(message)
 
-        await self.push_queue.put((message, defer, add_to_context))
-    async def push_stream(self, stream):
+        await self.push_queue.put((message, defer, add_to_chat))
+
+    async def accumulate_stream(self, stream, content, reasoning, use_tools=True, tools=None):
+        async for token in stream:
+            token_type = token.get("type")
+            if token_type == "content":
+                content.append(token["content"])
+            elif token_type == "reasoning":
+                reasoning.append(token["content"])
+            yield token
+            if token_type == "tool_calls" and use_tools:
+                async for subtoken in self._handle_streaming_toolcalls(token, content, reasoning, tools):
+                    if subtoken.get("type") == "final":
+                        final = subtoken["content"]
+                        content[:] = [final.get("content") or ""]
+                        reasoning[:] = [final["reasoning_content"]] if final.get("reasoning_content") else []
+                    yield subtoken
+
+    async def push_stream(self, stream, use_tools=False, tools=None):
         """
         call this from any channel in order to send a stream into the channel without needing the user's input
         for example: self.push_stream(self.send_stream('blah'))
@@ -541,7 +582,7 @@ class Chat:
 
         # this is just a wrapper that accumulates the tokens,
         # so call the real event callback
-        await self.channel.on_stream(self, self.channel.accumulate_stream(stream, content, reasoning))
+        await self.channel.on_stream(self, self.accumulate_stream(stream, content, reasoning, use_tools=use_tools, tools=tools))
 
         msg = {"role": "assistant"}
         if reasoning:

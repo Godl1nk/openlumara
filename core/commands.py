@@ -971,6 +971,7 @@ class Commands:
         await self.channel.manager.restart(hard=hard)
         return ("hard " if hard else "") + "restarting server"
     
-    async def cmd_stop(self, args: list):
-        await self.channel.manager.API.cancel()
+    # -- AI GENERATED CODE (GPT-6) :: 2026-12-06 10:10 +08:00 harness:Codex
+    async def cmd_stop(self, args: list, chat=None):
+        await self.channel.manager.API.cancel(owner=chat)
         return "stopped!"

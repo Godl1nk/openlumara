@@ -9,6 +9,8 @@ from contextvars import ContextVar
 
 # -- AI GENERATED CODE (GPT-6) :: 2026-11-21 21:16:00 +08:00 harness:Codex
 current_tool_channel = ContextVar("current_tool_channel", default=None)
+# -- AI GENERATED CODE (GPT-6) :: 2026-12-06 10:10 +08:00 harness:Codex
+current_tool_chat = ContextVar("current_tool_chat", default=None)
 
 class ModuleConfig:
     def __init__(self, module_obj, settings_structure: dict, module_config):

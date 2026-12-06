@@ -487,25 +487,17 @@ async function handleWebSocketMessage(data) {
             break;
         }
 
+        // -- AI GENERATED CODE (GPT-6) :: 2026-12-06 10:10 +08:00 harness:Codex
         case "push":
+            await AudioManager.play('response_start');
+            await Alpine.store('notifications').send(data.content.content);
             if (!belongsToActiveChat(data)) {
                 await chat.reloadChats();
                 if (data.chat_id) chat.pulseChatActivity(data.chat_id);
-                break;
+            } else if (stream.state === 'idle' && !streamFinalizing) {
+                await chat.reloadChat();
+                await ui.forceScrollToBottom();
             }
-
-            if (stream.state !== 'idle' || streamFinalizing) {
-                await AudioManager.play('response_start');
-                await Alpine.store('notifications').send(data.content.content);
-                break;
-            }
-
-            await chat.reloadChat();
-
-            await AudioManager.play('response_start');
-            await Alpine.store('notifications').send(data.content.content);
-
-            await ui.forceScrollToBottom();
             break;
 
         case "log":

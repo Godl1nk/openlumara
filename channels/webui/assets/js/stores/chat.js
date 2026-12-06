@@ -676,23 +676,14 @@ CHAT_STORE = {
     },
 
     async load() {
-        // on boot this tab has no chat selected, and the server no longer
-        // hands out one: pick the most recently updated chat ourselves,
-        // or open a fresh one when there are none. this selection has to
-        // stay on the boot fast path: module panels poll selectedChat with
-        // a capped retry budget and give up when it lands too late
         const categoriesReady = this.reloadCategories();
         this.loadInputHistory();
 
-        const first = await simpleApiFetch('/api/chats?limit=1');
-        const firstId = first?.messages?.[0]?.id;
-
         await categoriesReady;
 
-        if (firstId) {
-            await this.loadChat(firstId);
-        } else {
-            await this.newChat();
+        const saved = localStorage.getItem('lastSelectedChat');
+        if (saved) {
+            await this.loadChat(saved);
         }
 
         await this.reloadChats(true);
@@ -748,6 +739,7 @@ CHAT_STORE = {
         try {
             const result = await simpleApiFetch(`/api/chat/load/${chatId}?limit=${this.turnPageSize}`);
             if (!result) {
+                localStorage.removeItem('lastSelectedChat');
                 if (this.selectedChat === chatId) {
                     this._switchingTo = null;
                     this.selectedChat = previous;
@@ -765,6 +757,7 @@ CHAT_STORE = {
 
             this.chat = result;
             this.selectedCategory = result.category;
+            localStorage.setItem('lastSelectedChat', chatId);
             if (typeof result.revision === 'number') this.serverRevision = result.revision;
             this.applyTurnPage(result, false);
             this.currentTokenUsage = result.token_usage;
@@ -970,6 +963,9 @@ CHAT_STORE = {
     async reloadDayGroups() {
         const gen = ++this.dayFetchGen;
 
+        const scroller = document.querySelector('.chats');
+        const keepScroll = scroller ? scroller.scrollTop : 0;
+
         // tagParam() narrows day counts to the active tag filter
         const groupList = await simpleApiFetch(
             `/api/chats/days?tz_offset=${this.tzOffset()}${this.catParam()}${this.tagParam()}`
@@ -990,7 +986,7 @@ CHAT_STORE = {
                     g.chats.some(c => c.id === this.selectedChat);
                 if (!touched) continue;
 
-                g.chats = [];
+                g.swapNext = true;
                 g.offset = 0;
                 g.hasMore = g.count > 0;
                 g.loaded = false;
@@ -1019,6 +1015,43 @@ CHAT_STORE = {
         await Promise.all(
             this.dayGroups.filter(needsFetch).map(g => this.ensureDayChatsFilled(g))
         );
+
+        await this.loadCustomChats();
+
+        if (scroller) {
+            scroller.scrollTop = keepScroll;
+        }
+    },
+
+    customChats: [],
+    customSectionOpen: localStorage.getItem('sidebarCustomOpen') !== 'false',
+
+    toggleCustomSection() {
+        this.customSectionOpen = !this.customSectionOpen;
+        localStorage.setItem('sidebarCustomOpen', String(this.customSectionOpen));
+    },
+
+    isSpecialUnread(chat) {
+        return Boolean(chat && this.activityChats[chat.id] && chat.id !== this.selectedChat);
+    },
+
+    unreadSpecialChats() {
+        return (this.customChats ?? []).filter(c => this.isSpecialUnread(c));
+    },
+
+    groupedSpecialChats() {
+        return (this.customChats ?? []).filter(c => !this.isSpecialUnread(c));
+    },
+
+    async loadCustomChats() {
+        try {
+            const result = await simpleApiFetch(
+                `/api/chats/custom?tz_offset=${this.tzOffset()}`
+            );
+            this.customChats = result ?? [];
+        } catch (err) {
+            this.customChats = [];
+        }
     },
 
     // one page for a day group; true = progress, false = nothing more can load
@@ -1046,7 +1079,12 @@ CHAT_STORE = {
 
         if (!result) { group.hasMore = false; return false; }
 
-        group.chats.push(...result.messages);
+        if (group.swapNext) {
+            group.swapNext = false;
+            group.chats = result.messages;
+        } else {
+            group.chats.push(...result.messages);
+        }
         group.offset += result.messages.length;
         group.hasMore = result.has_more;
         group.loaded = true;
@@ -1105,6 +1143,16 @@ CHAT_STORE = {
     },
 
     async ensureChatVisible(chatId) {
+        const found = await this._revealChatGroup(chatId);
+        if (found) {
+            await this.scrollEntryIntoView(chatId);
+        }
+        return found;
+    },
+
+    async _revealChatGroup(chatId) {
+        if ((this.customChats ?? []).some(c => c.id === chatId)) { return true; }
+
         for (const group of this.dayGroups) {
             if (group.chats.some(c => c.id === chatId)) {
                 this.collapsedDays[group.key] = false;
@@ -1130,6 +1178,14 @@ CHAT_STORE = {
         }
 
         return false;
+    },
+
+    async scrollEntryIntoView(chatId) {
+        await Alpine.nextTick();
+        const el = document.getElementById(`chat-${chatId}`);
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
     },
 
     async newChat(category = null, title = null, tags = []) {
@@ -1233,6 +1289,7 @@ CHAT_STORE = {
         this.chat = result;
         this.selectedChat = result.id;
         this.selectedCategory = result.category;
+        localStorage.setItem('lastSelectedChat', result.id);
         if (typeof result.revision === 'number') this.serverRevision = result.revision;
 
         this.applyTurnPage(result, true);
@@ -1296,14 +1353,7 @@ CHAT_STORE = {
 
 
     async send(text) {
-        const stream = Alpine.store('stream');
         const chatId = this.selectedChat;
-
-        if (stream.isStreaming()) {
-            await Alpine.store('ui').toast('A stream is already running.');
-            return;
-        }
-
         this.pushInputHistory(text);
 
         await this.clearInput();
@@ -1383,8 +1433,8 @@ CHAT_STORE = {
         const turn = this.turnAt(turnIndex);
         if (!turn) return;
 
-        if (stream.isStreaming()) {
-            await Alpine.store('ui').toast('A stream is already running.');
+        if (stream.isStreamingChat(this.selectedChat)) {
+            await Alpine.store('ui').toast('This chat is already streaming.');
             return;
         }
 

@@ -1,5 +1,6 @@
 import core
 import asyncio
+import time
 
 
 class Subagents(core.module.Module):
@@ -33,7 +34,7 @@ class Subagents(core.module.Module):
         self._job_counter = 0
 
         if not self.config.get("run_in_background"):
-            self.disabled_tools.append("check")
+            self.disabled_tools.extend(["check", "stop", "message"])
 
     async def on_shutdown(self):
         for job in self.subagent_jobs.values():
@@ -58,35 +59,56 @@ class Subagents(core.module.Module):
                 return messages[index].get("content") or ""
         return ""
 
-    async def _run_job(self, job_id, title, prompt, parent_chat):
+    async def _run_job(self, job_id, title, prompt, parent_chat, previous=None):
         job = self.subagent_jobs[job_id]
 
         try:
-            chat = await self._spawn_chat(title, parent_chat)
+            if previous is not None:
+                await asyncio.gather(previous, return_exceptions=True)
+            chat = job["chat"] or await self._spawn_chat(title, parent_chat)
             job["chat"] = chat
 
             await chat.send(prompt)
+            if job["task"] is not asyncio.current_task():
+                return
             result = self._last_assistant_content(await chat.messages.get())
 
             job["result"] = result
             job["done"] = True
+            job["finished_at"] = time.monotonic()
 
-            claimed = self.subagent_jobs.pop(job_id, None)
-            if claimed is not None:
-                await parent_chat.push(
-                    {"role": "assistant", "content": result or f"Subagent {job_id} found no results!"},
-                    defer=True
-                )
+            await parent_chat.push(
+                {"role": "assistant", "content": result or f"Subagent {job_id} found no results!"},
+                defer=True
+            )
+        except asyncio.CancelledError:
+            if job["task"] is not asyncio.current_task():
+                raise
+            job["done"] = True
+            job["error"] = f"Subagent {job_id} was stopped."
+            job["finished_at"] = time.monotonic()
+
+            await parent_chat.push(
+                {"role": "assistant", "content": job["error"]},
+                defer=True
+            )
+            raise
         except Exception as e:
             job["done"] = True
             job["error"] = core.detail_error(e)
+            job["finished_at"] = time.monotonic()
 
-            claimed = self.subagent_jobs.pop(job_id, None)
-            if claimed is not None:
-                await parent_chat.push(
-                    {"role": "assistant", "content": f"Subagent {job_id} errored: {job['error']}"},
-                    defer=True
-                )
+            await parent_chat.push(
+                {"role": "assistant", "content": f"Subagent {job_id} errored: {job['error']}"},
+                defer=True
+            )
+
+    def _prune_finished_jobs(self):
+        now = time.monotonic()
+        for job_id in list(self.subagent_jobs):
+            job = self.subagent_jobs[job_id]
+            if job.get("done") and now - job.get("finished_at", now) > 600:
+                del self.subagent_jobs[job_id]
 
     @core.module.tool(bypass_timeout=True)
     async def spawn(self, title: str, prompt: str, chat=None):
@@ -104,11 +126,14 @@ class Subagents(core.module.Module):
             if running >= max_bg:
                 return self.result(f"cannot start subagent: {running} are already running (max: {max_bg})", success=False)
 
+            self._prune_finished_jobs()
+
             self._job_counter += 1
             job_id = f"subagent-{self._job_counter}"
             job = {
                 "task": None,
                 "title": title,
+                "parent": chat,
                 "chat": None,
                 "done": False,
                 "result": None,
@@ -162,4 +187,37 @@ class Subagents(core.module.Module):
         del self.subagent_jobs[job_id]
 
         return self.result({"title": job["title"], "status": "done", "result": job["result"]})
+
+    @core.module.tool(bypass_timeout=True)
+    async def message(self, job_id: str, message: str):
+        """Send a message into a backgrounded subagent's chat, interrupting its current request if it is working"""
+        job = self.subagent_jobs.get(job_id)
+        if job is None:
+            return self.result(f"no subagent job with id {job_id}", success=False)
+
+        chat = job.get("chat")
+        if chat is None:
+            return self.result(f"subagent job {job_id} has no chat yet", success=False)
+
+        # -- AI GENERATED CODE (GPT-6) :: 2026-12-06 10:10 +08:00 harness:Codex
+        old = job["task"]
+        if not old.done():
+            old.cancel()
+        job.update(done=False, result=None, error=None)
+        job["task"] = asyncio.create_task(self._run_job(job_id, job["title"], message, job["parent"], old))
+        return self.result({"job_id": job_id, "title": job["title"], "status": "message sent"})
+
+    @core.module.tool
+    async def stop(self, job_id: str):
+        """stop a backgrounded subagent by cancelling its request"""
+        job = self.subagent_jobs.get(job_id)
+        if job is None:
+            return self.result(f"no subagent job with id {job_id}", success=False)
+
+        task = job.get("task")
+        if task is None or task.done():
+            return self.result(f"subagent job {job_id} already finished", success=False)
+
+        task.cancel()
+        return self.result({"job_id": job_id, "title": job["title"], "status": "stopping"})
 

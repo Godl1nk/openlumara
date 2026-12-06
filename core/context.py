@@ -396,11 +396,11 @@ Hard rules:
             # request the stream
             stream = self.channel.manager.API.send_stream(
                 compress_context + [{"role": "user", "content": compress_prompt}],
-                model=comp_model
+                model=comp_model, owner=self.chat, use_tools=False
             )
 
             # send the stream into the current channel
-            response = await self.chat.push_stream(stream)
+            response = await self.chat.push_stream(stream, use_tools=False)
 
             # validate the result
             if not response or not isinstance(response.get("content"), str) or not response.get("content").strip():

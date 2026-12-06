@@ -80,8 +80,9 @@ def register(app, channel):
                             # keepalive ping
                             await websocket.send_json({"type": "pong"})
                         case "stop":
-                            if ws_mgr.is_streaming_chat(data.get("chat_id")):
-                                await channel.manager.API.cancel()
+                            chat = await chat_from_payload(data)
+                            if chat is not None:
+                                await channel.manager.API.cancel(owner=chat)
 
                         case "reload_messages":
                             chat = await chat_from_payload(data)
@@ -149,7 +150,7 @@ def register(app, channel):
                                     for f in files_data
                                 }
 
-                            await ws_mgr.start_stream(channel, websocket, chat.get("id"), message=text, files=files_dict)
+                            await ws_mgr.start_stream(channel, websocket, chat.get("id"), message=text, files=files_dict, interrupt=True)
 
                         case "message_edit":
                             index = data.get("index")
