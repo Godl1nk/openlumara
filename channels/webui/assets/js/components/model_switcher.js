@@ -57,6 +57,18 @@ function modelOptionLabel(field, value) {
     return THINKING_OPTION_LABELS.get(value) ?? value;
 }
 
+// -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-06 19:25 +08:00 harness:Antigravity
+function compactContextLabel(value) {
+    const normalized = modelOptionValue("context_length", value);
+    if (normalized === "auto") return "Auto";
+    const tokens = Number(normalized);
+    if (!Number.isFinite(tokens) || tokens <= 0) return "";
+    if (tokens >= 1000000) return `${+(tokens / 1000000).toFixed(1)}M`;
+    if (tokens >= 1024 && tokens % 1024 === 0) return `${tokens / 1024}K`;
+    if (tokens >= 1000) return `${Math.round(tokens / 1000)}K`;
+    return String(tokens);
+}
+
 
 const MODEL_MANAGER_STORE = {
     providers: [],
@@ -123,17 +135,41 @@ const MODEL_MANAGER_STORE = {
 
     modelOptions(image = false) {
         const options = [];
-        // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-21 21:34 +08:00 harness:Codex
-        const add = (name, providerId = "", label = name, provider = "") => {
-            options.push({ name, providerId, label, provider, key: JSON.stringify([providerId, name]), disabled: false });
+        // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-06 19:25 +08:00 harness:Antigravity
+        const add = (name, providerId = "", label = name, provider = "", meta = {}) => {
+            options.push({
+                name, providerId, label, provider,
+                providerName: meta.providerName || provider || "",
+                contextLabel: meta.contextLabel || "",
+                effortLabel: meta.effortLabel || "",
+                tempLabel: meta.tempLabel || "",
+                key: JSON.stringify([providerId, name]),
+                disabled: false
+            });
         };
         if (this.hasCatalog) {
             const providers = this.providers.filter(provider => provider.enabled);
             for (const provider of providers) {
-                const label = providers.length > 1 ? providerLabel(provider, providers) : "";
+                const fullProvider = providerLabel(provider, providers);
+                const label = providers.length > 1 ? fullProvider : "";
                 for (const model of provider.models) {
                     if (model.enabled && Boolean(model.is_image) === image) {
-                        add(model.id, provider.id, label ? model.id + " (" + label + ")" : model.id, label);
+                        const effortVal = modelOptionValue("thinking_effort", model.thinking_effort);
+                        const effortLabel = effortVal && effortVal !== "default" ? modelOptionLabel("thinking_effort", effortVal) : "";
+                        const tempRaw = String(model.temperature ?? "").trim().toLowerCase();
+                        const tempLabel = tempRaw && tempRaw !== "default" && tempRaw !== "omit" ? `T ${model.temperature}` : "";
+                        add(
+                            model.id,
+                            provider.id,
+                            label ? model.id + " (" + label + ")" : model.id,
+                            label,
+                            {
+                                providerName: fullProvider,
+                                contextLabel: compactContextLabel(model.context_length),
+                                effortLabel,
+                                tempLabel
+                            }
+                        );
                     }
                 }
             }
@@ -151,7 +187,11 @@ const MODEL_MANAGER_STORE = {
         const current = image ? this.imageModel : this.currentChatModel;
         const key = this.selectedKey(image);
         if (current && !options.some(option => option.key === key)) {
-            options.unshift({ name: current, key, label: current + " (current)", disabled: true });
+            options.unshift({
+                name: current, key, label: current + " (current)",
+                provider: "", providerName: "", contextLabel: "", effortLabel: "", tempLabel: "",
+                disabled: true
+            });
         }
         return options;
     },
@@ -282,21 +322,83 @@ function modelQuickSwitch() {
     return {
         effortSaving: false,
         pickerOpen: false,
+        effortOpen: false,
+        pickerSearch: "",
+
+        // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-06 19:25 +08:00 harness:Antigravity
+        togglePicker() {
+            this.effortOpen = false;
+            this.pickerOpen = !this.pickerOpen;
+            if (!this.pickerOpen) {
+                this.pickerSearch = "";
+            } else {
+                this.$nextTick(() => this.$refs.pickerSearchInput?.focus());
+            }
+        },
 
         closePicker(restoreFocus = false) {
             this.pickerOpen = false;
-            if (restoreFocus) this.$refs.pickerTrigger.focus();
+            this.pickerSearch = "";
+            if (restoreFocus) this.$refs.pickerTrigger?.focus();
+        },
+
+        toggleEffort() {
+            this.pickerOpen = false;
+            this.pickerSearch = "";
+            if (!this.effortBusy) this.effortOpen = !this.effortOpen;
+        },
+
+        closeEffort(restoreFocus = false) {
+            this.effortOpen = false;
+            if (restoreFocus) this.$refs.effortTrigger?.focus();
         },
 
         focusPickerOption(direction) {
+            this.effortOpen = false;
             this.pickerOpen = true;
             this.$nextTick(() => {
-                const options = [...this.$refs.pickerPanel.querySelectorAll("button:enabled")];
+                const options = [...(this.$refs.pickerPanel?.querySelectorAll(".model-picker-option:enabled") || [])];
                 if (!options.length) return;
                 const current = options.indexOf(document.activeElement);
                 const initial = direction > 0 ? 0 : options.length - 1;
                 options[current < 0 ? initial : (current + direction + options.length) % options.length].focus();
             });
+        },
+
+        focusEffortOption(direction) {
+            if (this.effortBusy) return;
+            this.pickerOpen = false;
+            this.effortOpen = true;
+            this.$nextTick(() => {
+                const options = [...(this.$refs.effortPanel?.querySelectorAll(".effort-picker-option:enabled") || [])];
+                if (!options.length) return;
+                const current = options.indexOf(document.activeElement);
+                const initial = direction > 0 ? 0 : options.length - 1;
+                options[current < 0 ? initial : (current + direction + options.length) % options.length].focus();
+            });
+        },
+
+        get filteredModelOptions() {
+            const all = Alpine.store("modelManager").modelOptions();
+            const query = this.pickerSearch.trim().toLowerCase();
+            if (!query) return all;
+            return all.filter(option =>
+                option.name.toLowerCase().includes(query) ||
+                (option.providerName || "").toLowerCase().includes(query) ||
+                (option.effortLabel || "").toLowerCase().includes(query)
+            );
+        },
+
+        get pickerHeaderMeta() {
+            const options = Alpine.store("modelManager").modelOptions().filter(option => !option.disabled);
+            const names = [...new Set(options.map(option => option.providerName).filter(Boolean))];
+            if (names.length === 1) return `${names[0]} · ${options.length}`;
+            return `${options.length} model${options.length === 1 ? "" : "s"}`;
+        },
+
+        async selectEffortOption(value) {
+            this.closeEffort(true);
+            await this.setEffort(value);
         },
 
         get activeModelRef() {

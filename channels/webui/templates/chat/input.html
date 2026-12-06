@@ -53,36 +53,72 @@
 {% if config.get("enable_model_switcher") and config.get("enable_admin_settings") %}
 {# -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-21 21:34 +08:00 harness:Codex #}
 <div class="model-switcher" x-data="modelQuickSwitch()" x-cloak x-init="$store.modelManager.loadModelOptions()">
-    {# -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-06 18:42 +08:00 harness:Codex #}
+    {# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-06 19:26 +08:00 harness:Antigravity #}
     <div class="desktop-model-picker" @click.outside="closePicker()"
          @focusout="if (!$el.contains($event.relatedTarget)) closePicker()"
          @keydown.escape="if (pickerOpen) { $event.stopPropagation(); closePicker(true); }"
          @keydown.arrow-down.prevent="focusPickerOption(1)" @keydown.arrow-up.prevent="focusPickerOption(-1)">
-        <button type="button" class="model-picker-trigger" x-ref="pickerTrigger"
+        <button type="button" class="model-picker-trigger" :class="{ 'is-busy': $store.modelManager.selecting }"
+                x-ref="pickerTrigger"
                 aria-controls="desktop-model-options" :aria-expanded="pickerOpen"
                 :aria-label="'Chat model: ' + ($store.modelManager.currentChatModel || 'Choose model')"
-                @click="pickerOpen = !pickerOpen">
-            <span x-text="$store.modelManager.currentChatModel || 'Choose model'"></span>
-            <span class="model-picker-chevron" aria-hidden="true"></span>
+                @click="togglePicker()">
+            <span class="model-picker-dot" aria-hidden="true"></span>
+            <span class="model-picker-name" x-text="$store.modelManager.currentChatModel || 'Choose model'"></span>
+            <svg class="model-picker-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4.25 6.25L8 10l3.75-3.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
         </button>
         <div id="desktop-model-options" class="model-picker-panel" x-ref="pickerPanel" x-show="pickerOpen" x-cloak
              role="group" aria-label="Chat models">
-            <div class="model-picker-caption">Chat model</div>
-            <template x-if="!$store.modelManager.modelOptions().length">
-                <p class="model-picker-caption" x-text="$store.modelManager.loading ? 'Loading models…' : $store.modelManager.optionsError ? 'Could not load models' : 'No models available'"></p>
-            </template>
-            <template x-for="option in $store.modelManager.modelOptions()" :key="option.key">
-                <button type="button" class="model-picker-option"
-                        :aria-pressed="option.key === $store.modelManager.selectedKey()"
-                        :disabled="option.disabled || $store.modelManager.selecting"
-                        @click="closePicker(true); await $store.modelManager.selectModel(option.key)">
-                    <span class="model-picker-option-label">
-                        <span x-text="option.name"></span>
-                        <small x-show="option.provider" x-text="option.provider"></small>
-                    </span>
-                    <span class="model-picker-check" aria-hidden="true">{% include 'svg/checkmark.svg' %}</span>
+            <div class="model-picker-header">
+                <span class="model-picker-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+                        <path d="M2 17l10 5 10-5"/>
+                        <path d="M2 12l10 5 10-5"/>
+                    </svg>
+                    <span>Chat model</span>
+                </span>
+                <span class="model-picker-badge" x-text="pickerHeaderMeta"></span>
+            </div>
+            <div class="model-picker-search" x-show="$store.modelManager.modelOptions().length > 6">
+                <input type="text" x-ref="pickerSearchInput" x-model="pickerSearch" placeholder="Filter models…" aria-label="Filter models">
+            </div>
+            <div class="model-picker-list">
+                <template x-if="!filteredModelOptions.length">
+                    <p class="model-picker-empty" x-text="$store.modelManager.loading ? 'Loading models…' : $store.modelManager.optionsError ? 'Could not load models' : pickerSearch.trim() ? 'No matching models' : 'No models available'"></p>
+                </template>
+                <template x-for="option in filteredModelOptions" :key="option.key">
+                    <button type="button" class="model-picker-option"
+                            :aria-pressed="option.key === $store.modelManager.selectedKey()"
+                            :disabled="option.disabled || $store.modelManager.selecting"
+                            @click="closePicker(true); await $store.modelManager.selectModel(option.key)">
+                        <span class="model-picker-option-main">
+                            <span class="model-picker-option-name" x-text="option.name"></span>
+                            <span class="model-picker-tags" x-show="option.provider || option.contextLabel || option.effortLabel || option.tempLabel">
+                                <span class="model-picker-tag is-provider" x-show="option.provider" x-text="option.provider"></span>
+                                <span class="model-picker-tag" x-show="option.contextLabel" x-text="option.contextLabel === 'Auto' ? 'Auto ctx' : option.contextLabel + ' ctx'"></span>
+                                <span class="model-picker-tag is-accent" x-show="option.effortLabel" x-text="option.effortLabel"></span>
+                                <span class="model-picker-tag" x-show="option.tempLabel" x-text="option.tempLabel"></span>
+                            </span>
+                        </span>
+                        <span class="model-picker-check" aria-hidden="true">{% include 'svg/checkmark.svg' %}</span>
+                    </button>
+                </template>
+            </div>
+            <div class="model-picker-footer">
+                <span class="model-picker-hints" aria-hidden="true">
+                    <kbd>↑↓</kbd><kbd>↵</kbd><kbd>esc</kbd>
+                </span>
+                <button type="button" class="model-picker-manage"
+                        @click="closePicker(); await $store.ui.openModal('settings', 'api')">
+                    <span>Manage</span>
+                    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
                 </button>
-            </template>
+            </div>
         </div>
     </div>
     <select class="model-select native-chat-model" :value="$store.modelManager.selectedKey()" :disabled="$store.modelManager.selecting"
@@ -96,8 +132,45 @@
                     :selected="option.key === $store.modelManager.selectedKey()"></option>
         </template>
     </select>
+    <div class="desktop-effort-picker" @click.outside="closeEffort()"
+         @focusout="if (!$el.contains($event.relatedTarget)) closeEffort()"
+         @keydown.escape="if (effortOpen) { $event.stopPropagation(); closeEffort(true); }"
+         @keydown.arrow-down.prevent="focusEffortOption(1)" @keydown.arrow-up.prevent="focusEffortOption(-1)">
+        <button type="button" class="effort-picker-trigger" :disabled="effortBusy" x-ref="effortTrigger"
+                aria-controls="desktop-effort-options" :aria-expanded="effortOpen"
+                title="Reasoning effort for the active model"
+                :aria-label="'Reasoning effort: ' + modelOptionLabel('thinking_effort', currentEffort)"
+                @click="toggleEffort()">
+            <svg class="effort-picker-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M9.2 1.8L3.8 8.8h4L6.8 14.2l5.4-7h-4l1-5.4z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
+            </svg>
+            <span x-text="modelOptionLabel('thinking_effort', currentEffort)"></span>
+            <svg class="model-picker-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4.25 6.25L8 10l3.75-3.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+        </button>
+        <div id="desktop-effort-options" class="model-picker-panel effort-picker-panel" x-ref="effortPanel" x-show="effortOpen" x-cloak
+             role="group" aria-label="Reasoning effort">
+            <div class="model-picker-header">
+                <span class="model-picker-title">
+                    <span>Reasoning</span>
+                </span>
+            </div>
+            <div class="model-picker-list">
+                <template x-for="option in effortOptions" :key="option">
+                    <button type="button" class="model-picker-option effort-picker-option"
+                            :aria-pressed="option === currentEffort"
+                            :disabled="effortBusy"
+                            @click="await selectEffortOption(option)">
+                        <span class="model-picker-option-name" x-text="modelOptionLabel('thinking_effort', option)"></span>
+                        <span class="model-picker-check" aria-hidden="true">{% include 'svg/checkmark.svg' %}</span>
+                    </button>
+                </template>
+            </div>
+        </div>
+    </div>
     {# -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-23 21:59 +08:00 harness:Codex #}
-    <select class="model-select effort-select" :value="currentEffort" :disabled="effortBusy"
+    <select class="model-select effort-select native-effort-select" :value="currentEffort" :disabled="effortBusy"
             @change="setEffort($event.target.value, $event.target)"
             title="Reasoning effort for the active model"
             aria-label="Reasoning effort">

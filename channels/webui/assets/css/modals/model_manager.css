@@ -1,23 +1,27 @@
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-06 19:26 +08:00 harness:Antigravity */
 .model-tune-btn {
-    padding: 6px;
+    width: 34px;
+    height: 34px;
+    padding: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     border-radius: var(--radius-sm, 6px);
     border: 1px solid var(--border-color);
-    background: transparent;
+    background: color-mix(in srgb, var(--bg-secondary) 88%, transparent);
     color: var(--text-secondary);
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease, box-shadow 180ms ease;
 }
 
 .model-tune-btn svg {
-    width: 14px;
-    height: 14px;
+    width: 15px;
+    height: 15px;
 }
 
 .model-tune-btn:hover {
     color: var(--text-primary);
-    border-color: var(--accent);
-    background: var(--bg-secondary);
+    border-color: color-mix(in srgb, var(--accent) 68%, var(--border-color));
+    background: color-mix(in srgb, var(--accent) 9%, var(--bg-secondary));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
 }
