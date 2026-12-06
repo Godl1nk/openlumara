@@ -72,6 +72,8 @@ const MODEL_MANAGER_STORE = {
     modelOptionsRequest: null,
     modelOptionDefaults: {},
     savingOptions: {},
+    pickerOrder: [],
+    savingPickerOrder: false,
 
     async fetchProviders() {
         this.loading = true;
@@ -86,6 +88,7 @@ const MODEL_MANAGER_STORE = {
                 this.imageProviderId = res.image_provider_id || "";
                 this.disabledModels = res.disabled_models || [];
                 this.modelOptionDefaults = res.model_option_defaults || {};
+                this.pickerOrder = Array.isArray(res.model_picker_order) ? res.model_picker_order : [];
             }
             return Boolean(res);
         } catch (e) {
@@ -121,8 +124,8 @@ const MODEL_MANAGER_STORE = {
     modelOptions(image = false) {
         const options = [];
         // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-21 21:34 +08:00 harness:Codex
-        const add = (name, providerId = "", label = name) => {
-            options.push({ name, providerId, label, key: JSON.stringify([providerId, name]), disabled: false });
+        const add = (name, providerId = "", label = name, provider = "") => {
+            options.push({ name, providerId, label, provider, key: JSON.stringify([providerId, name]), disabled: false });
         };
         if (this.hasCatalog) {
             const providers = this.providers.filter(provider => provider.enabled);
@@ -130,7 +133,7 @@ const MODEL_MANAGER_STORE = {
                 const label = providers.length > 1 ? providerLabel(provider, providers) : "";
                 for (const model of provider.models) {
                     if (model.enabled && Boolean(model.is_image) === image) {
-                        add(model.id, provider.id, label ? model.id + " (" + label + ")" : model.id);
+                        add(model.id, provider.id, label ? model.id + " (" + label + ")" : model.id, label);
                     }
                 }
             }
@@ -140,12 +143,38 @@ const MODEL_MANAGER_STORE = {
                 if (!disabled.has(name.toLowerCase())) add(name);
             }
         }
+        if (!image && this.pickerOrder.length) {
+            const ranks = new Map(this.pickerOrder.map((pair, index) => [JSON.stringify(pair), index]));
+            const rank = option => ranks.get(option.key) ?? this.pickerOrder.length;
+            options.sort((left, right) => rank(left) - rank(right));
+        }
         const current = image ? this.imageModel : this.currentChatModel;
         const key = this.selectedKey(image);
         if (current && !options.some(option => option.key === key)) {
             options.unshift({ name: current, key, label: current + " (current)", disabled: true });
         }
         return options;
+    },
+
+    // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-06 18:42 +08:00 harness:Codex
+    async movePickerModel(source, target) {
+        if (this.savingPickerOrder || source === target) return;
+        const keys = this.modelOptions().filter(option => !option.disabled).map(option => option.key);
+        const from = keys.indexOf(source);
+        const to = keys.indexOf(target);
+        if (from < 0 || to < 0) return;
+        keys.splice(from, 1);
+        keys.splice(to, 0, source);
+
+        const visible = new Set(keys);
+        const order = [...keys.map(key => JSON.parse(key)),
+            ...this.pickerOrder.filter(pair => !visible.has(JSON.stringify(pair)))];
+        this.savingPickerOrder = true;
+        try {
+            this.pickerOrder = await simpleApiPost("/api/model/order", { order });
+        } finally {
+            this.savingPickerOrder = false;
+        }
     },
 
     async selectModel(key, image = false) {
@@ -252,6 +281,23 @@ function modelOptionEditor(prov, model, field) {
 function modelQuickSwitch() {
     return {
         effortSaving: false,
+        pickerOpen: false,
+
+        closePicker(restoreFocus = false) {
+            this.pickerOpen = false;
+            if (restoreFocus) this.$refs.pickerTrigger.focus();
+        },
+
+        focusPickerOption(direction) {
+            this.pickerOpen = true;
+            this.$nextTick(() => {
+                const options = [...this.$refs.pickerPanel.querySelectorAll("button:enabled")];
+                if (!options.length) return;
+                const current = options.indexOf(document.activeElement);
+                const initial = direction > 0 ? 0 : options.length - 1;
+                options[current < 0 ? initial : (current + direction + options.length) % options.length].focus();
+            });
+        },
 
         get activeModelRef() {
             return Alpine.store("modelManager")?.activeModelRef;
@@ -304,6 +350,37 @@ function modelQuickSwitch() {
             } finally {
                 if (select) select.value = this.currentEffort;
                 this.effortSaving = false;
+            }
+        }
+    };
+}
+
+function modelPickerOrderEditor() {
+    return {
+        dragging: null,
+        dropTarget: null,
+        status: "",
+        get orderOptions() {
+            return Alpine.store("modelManager").modelOptions().filter(option => !option.disabled);
+        },
+        startDrag(event, key) {
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", key);
+            this.dragging = key;
+        },
+        endDrag() {
+            this.dragging = null;
+            this.dropTarget = null;
+        },
+        async move(source, target) {
+            this.endDrag();
+            if (!source || !target || source === target || Alpine.store("modelManager").savingPickerOrder) return;
+            this.status = "";
+            try {
+                await Alpine.store("modelManager").movePickerModel(source, target);
+                this.status = "Order saved.";
+            } catch (error) {
+                this.status = "Could not save order. " + error;
             }
         }
     };

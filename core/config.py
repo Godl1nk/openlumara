@@ -64,6 +64,12 @@ core_settings_schema = {
             "default": 16768,
             "description": "Maximum number of tokens for the context window. This controls how much of your conversation your AI will remember. The higher the context, the further back it will remember, but how much context an AI supports depends on the model. Check your model's details page or modelcard for information on its supported context size."
         },
+        # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-06 18:42 +08:00 harness:Codex
+        "model_picker_order": {
+            "default": [],
+            "description": "Display order for chat models in the WebUI.",
+            "type": "list"
+        },
         "providers": {
             "default": [],
             "description": "Configured API model providers and endpoints.",

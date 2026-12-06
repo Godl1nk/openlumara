@@ -115,7 +115,7 @@ def register(app, channel):
         live_api = core.config.config.get("api") or {}
         flat_api = flattened.get("api")
         if isinstance(flat_api, dict):
-            for live_key in ("url", "key", "providers", "max_context"):
+            for live_key in ("url", "key", "providers", "max_context", "model_picker_order"):
                 if live_key in live_api:
                     flat_api[live_key] = copy.deepcopy(live_api[live_key])
 

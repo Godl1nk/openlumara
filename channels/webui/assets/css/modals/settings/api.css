@@ -1277,3 +1277,65 @@
         display: none;
     }
 }
+
+/* -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-06 18:42 +08:00 harness:Codex */
+.picker-order {
+    gap: 8px;
+}
+
+.picker-order .model-defaults-title {
+    font-size: 0.9rem;
+}
+
+.picker-order .model-defaults-desc {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.picker-order-list {
+    max-height: 20rem;
+    overflow-y: auto;
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.picker-order-list li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.picker-order-list [draggable="true"] {
+    cursor: grab;
+}
+
+.picker-order-target {
+    background: var(--bg-tertiary);
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+}
+
+.picker-order-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.picker-order-grip {
+    color: var(--text-muted);
+    font-size: 1.1rem;
+}
+
+.picker-order-list button {
+    flex-shrink: 0;
+    min-width: 32px;
+    min-height: 32px;
+}
+
+.picker-order-list button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}

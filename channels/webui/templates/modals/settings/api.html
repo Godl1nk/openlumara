@@ -478,6 +478,32 @@
             </div>
         </div>
 
+        {# -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-06 18:42 +08:00 harness:Codex #}
+        <section class="model-defaults-card picker-order" x-data="modelPickerOrderEditor()" x-show="orderOptions.length > 1">
+            <div class="model-defaults-title">Chat model order</div>
+            <p class="model-defaults-desc">Drag models into order or use the arrow buttons. Changes save automatically.</p>
+            <ol class="picker-order-list">
+                <template x-for="(option, index) in orderOptions" :key="option.key">
+                    <li :class="{ 'picker-order-target': dropTarget === option.key && dragging !== option.key }"
+                        :draggable="!$store.modelManager.savingPickerOrder"
+                        @dragstart="startDrag($event, option.key)" @dragend="endDrag()"
+                        @dragover="if (dragging) { $event.preventDefault(); dropTarget = option.key; }"
+                        @drop.prevent="move(dragging, option.key)">
+                        <span class="picker-order-grip" aria-hidden="true">⠿</span>
+                        <span class="picker-order-name" x-text="option.label"></span>
+                        <button type="button" class="btn" :aria-label="'Move ' + option.label + ' up'"
+                                :disabled="index === 0 || $store.modelManager.savingPickerOrder"
+                                @click="move(option.key, orderOptions[index - 1]?.key)">↑</button>
+                        <button type="button" class="btn" :aria-label="'Move ' + option.label + ' down'"
+                                :disabled="index === orderOptions.length - 1 || $store.modelManager.savingPickerOrder"
+                                @click="move(option.key, orderOptions[index + 1]?.key)">↓</button>
+                    </li>
+                </template>
+            </ol>
+            <p class="model-defaults-desc" role="status" x-show="status || $store.modelManager.savingPickerOrder"
+               x-text="$store.modelManager.savingPickerOrder ? 'Saving order…' : status"></p>
+        </section>
+
         <!-- IMAGE GENERATION -->
         {% set img_cfg = core_config.get('modules', 'settings', 'stable_diffusion', {}) or {} %}
         {% if 'stable_diffusion' in (core_config.get('modules', 'enabled', []) or []) and img_cfg.get('enable_webui_extension', True) %}

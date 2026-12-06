@@ -115,6 +115,7 @@ def register(app, channel):
         """Returns configured providers, models, and current selections"""
         return utils.api_result({
             "providers": channel.manager.API.get_providers(),
+            "model_picker_order": core.config.get("api", "model_picker_order", default=[]),
             "model_option_defaults": core.api.MODEL_OPTION_DEFAULTS,
             "current_model": channel.manager.API.get_model(),
             "provider_id": channel.manager.API.selected_provider_id(),
@@ -124,6 +125,23 @@ def register(app, channel):
             "image_model": channel.manager.API.get_image_model(),
             "image_edit_model": channel.manager.API.get_image_edit_model_setting()
         }, success=True)
+
+    # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-06 18:42 +08:00 harness:Codex
+    @app.post("/api/model/order")
+    async def model_order(request: fastapi.Request):
+        data = await request.json()
+        order = data.get("order") if isinstance(data, dict) else None
+        if not isinstance(order, list) or any(
+            not isinstance(pair, list) or len(pair) != 2
+            or any(not isinstance(value, str) for value in pair) or not pair[1]
+            for pair in order
+        ):
+            return utils.api_result("Invalid model order.", success=False)
+        unique = list(dict.fromkeys(map(tuple, order)))
+        saved = [list(pair) for pair in unique]
+        core.config.config["api"]["model_picker_order"] = saved
+        core.config.config.save()
+        return utils.api_result(saved, success=True)
 
     @app.post("/api/provider/test")
     async def provider_test(request: fastapi.Request):

@@ -31,6 +31,7 @@ ADMIN_ONLY_ENDPOINTS = [
     "/api/check_connection",
     "/api/models",
     "/api/model/set",
+    "/api/model/order",
     "/api/model/image/set",
     "/api/model/image/edit/set",
     "/api/model/effort/set",

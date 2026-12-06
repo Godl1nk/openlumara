@@ -235,6 +235,137 @@
             flex-shrink: 0;
             margin-right: 4px;
 
+            /* -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-06 18:42 +08:00 harness:Codex */
+            .native-chat-model {
+                display: none;
+            }
+
+            .desktop-model-picker {
+                position: relative;
+            }
+
+            .model-picker-trigger {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                min-height: 34px;
+                max-width: 190px;
+                padding: 0 10px;
+                background: var(--bg-secondary);
+                border: 1px solid var(--border-color);
+                border-radius: var(--radius-sm);
+                color: var(--text-primary);
+                font: inherit;
+                font-size: 0.85rem;
+                cursor: pointer;
+
+                span:first-child {
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                &:hover, &[aria-expanded="true"] {
+                    border-color: var(--accent);
+                }
+            }
+
+            .model-picker-chevron {
+                flex: 0 0 6px;
+                height: 6px;
+                border-right: 1px solid currentColor;
+                border-bottom: 1px solid currentColor;
+                transform: rotate(45deg);
+                margin-top: -3px;
+            }
+
+            [aria-expanded="true"] .model-picker-chevron {
+                transform: rotate(225deg);
+                margin-top: 3px;
+            }
+
+            .model-picker-panel {
+                position: absolute;
+                z-index: 65;
+                right: 0;
+                bottom: calc(100% + 8px);
+                width: min(340px, 80vw);
+                max-height: min(330px, 55vh);
+                overflow-y: auto;
+                box-sizing: border-box;
+                padding: 7px;
+                background: var(--bg-primary);
+                border: 1px solid var(--border-color);
+                border-radius: calc(var(--radius-sm) + 4px);
+                box-shadow: var(--shadow-soft);
+                animation: fadeIn 120ms ease-out;
+            }
+
+            .model-picker-caption {
+                margin: 0;
+                padding: 6px 9px;
+                color: var(--text-secondary);
+                font-size: 0.8rem;
+            }
+
+            .model-picker-option {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 10px;
+                width: 100%;
+                padding: 9px;
+                background: transparent;
+                border: 0;
+                border-radius: var(--radius-sm);
+                color: var(--text-primary);
+                font: inherit;
+                font-size: 0.9rem;
+                text-align: left;
+                cursor: pointer;
+
+                &:hover, &[aria-pressed="true"] {
+                    background: var(--bg-tertiary);
+                }
+
+                &:disabled {
+                    cursor: default;
+                    color: var(--text-muted);
+                }
+            }
+
+            .model-picker-trigger:focus-visible,
+            .model-picker-option:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: -2px;
+            }
+
+            .model-picker-option-label {
+                min-width: 0;
+                overflow-wrap: anywhere;
+
+                small {
+                    display: block;
+                    margin-top: 2px;
+                    color: var(--text-secondary);
+                }
+            }
+
+            .model-picker-check {
+                visibility: hidden;
+                color: var(--accent);
+
+                svg {
+                    display: block;
+                    width: 16px;
+                    height: 16px;
+                }
+            }
+
+            [aria-pressed="true"] .model-picker-check {
+                visibility: visible;
+            }
+
             .model-select {
                 background: none;
                 border: none;
@@ -300,7 +431,12 @@
                         height: 44px;
                     }
 
-                    .model-select:first-child {
+                    .desktop-model-picker {
+                        display: none;
+                    }
+
+                    .native-chat-model {
+                        display: block;
                         flex: 1;
                         min-width: 0;
                         max-width: none;
