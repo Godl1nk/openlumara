@@ -61,47 +61,38 @@ class Subagents(core.module.Module):
 
     async def _run_job(self, job_id, title, prompt, parent_chat, previous=None):
         job = self.subagent_jobs[job_id]
+        result = None
+        failure = None
 
+        # -- AI GENERATED CODE (GPT-6) :: 2026-12-06 10:15 +08:00 harness:Codex
         try:
             if previous is not None:
                 await asyncio.gather(previous, return_exceptions=True)
-            chat = job["chat"] or await self._spawn_chat(title, parent_chat)
-            job["chat"] = chat
-
-            await chat.send(prompt)
-            if job["task"] is not asyncio.current_task():
-                return
-            result = self._last_assistant_content(await chat.messages.get())
-
-            job["result"] = result
-            job["done"] = True
-            job["finished_at"] = time.monotonic()
-
-            await parent_chat.push(
-                {"role": "assistant", "content": result or f"Subagent {job_id} found no results!"},
-                defer=True
-            )
+            if not job.get("stopped"):
+                chat = job["chat"] or await self._spawn_chat(title, parent_chat)
+                job["chat"] = chat
+                await chat.send(prompt)
+                result = self._last_assistant_content(await chat.messages.get())
         except asyncio.CancelledError:
-            if job["task"] is not asyncio.current_task():
-                raise
-            job["done"] = True
-            job["error"] = f"Subagent {job_id} was stopped."
-            job["finished_at"] = time.monotonic()
-
-            await parent_chat.push(
-                {"role": "assistant", "content": job["error"]},
-                defer=True
-            )
+            if job["task"] is asyncio.current_task():
+                job["stopped"] = True
             raise
-        except Exception as e:
-            job["done"] = True
-            job["error"] = core.detail_error(e)
-            job["finished_at"] = time.monotonic()
-
-            await parent_chat.push(
-                {"role": "assistant", "content": f"Subagent {job_id} errored: {job['error']}"},
-                defer=True
-            )
+        except Exception as error:
+            failure = core.detail_error(error)
+        finally:
+            if job["task"] is asyncio.current_task():
+                if job.get("stopped"):
+                    job["error"] = f"Subagent {job_id} was stopped."
+                    content = job["error"]
+                elif failure is not None:
+                    job["error"] = failure
+                    content = f"Subagent {job_id} errored: {failure}"
+                else:
+                    job["result"] = result
+                    content = result or f"Subagent {job_id} found no results!"
+                job["done"] = True
+                job["finished_at"] = time.monotonic()
+                await parent_chat.push({"role": "assistant", "content": content}, defer=True)
 
     def _prune_finished_jobs(self):
         now = time.monotonic()
@@ -203,7 +194,7 @@ class Subagents(core.module.Module):
         old = job["task"]
         if not old.done():
             old.cancel()
-        job.update(done=False, result=None, error=None)
+        job.update(done=False, stopped=False, result=None, error=None)
         job["task"] = asyncio.create_task(self._run_job(job_id, job["title"], message, job["parent"], old))
         return self.result({"job_id": job_id, "title": job["title"], "status": "message sent"})
 
@@ -218,6 +209,15 @@ class Subagents(core.module.Module):
         if task is None or task.done():
             return self.result(f"subagent job {job_id} already finished", success=False)
 
-        task.cancel()
+        job["stopped"] = True
+        chat = job.get("chat")
+        drained = False
+        if chat is not None:
+            try:
+                drained = await chat.abort()
+            except Exception:
+                drained = False
+            if not drained:
+                task.cancel()
         return self.result({"job_id": job_id, "title": job["title"], "status": "stopping"})
 
