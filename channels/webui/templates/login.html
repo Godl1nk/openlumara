@@ -1,6 +1,6 @@
 {# -- AI GENERATED CODE (GPT-6) :: 2026-11-21 17:42:04 +08:00 harness:Codex #}
 <!DOCTYPE html>
-<html lang="en" x-data="{ username: '', password: '', loading: false }">
+<html lang="en" class="login-page" x-data="{ username: '', password: '', loading: false }">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
@@ -15,6 +15,7 @@
     {% for url in ext_css_files %}
     <link rel="stylesheet" href="{{ url }}">
     {% endfor %}
+    <script src="{{ url_for('assets', path='js/libs/alpine.min.js') }}?v={{ asset_version }}" defer></script>
     <script src="{{ url_for('assets', path='js/services/fetch_gate.js') }}"></script>
     <script>
     // apply the saved WebUI theme to the login page before the card paints
@@ -24,8 +25,6 @@
         const mode = localStorage.getItem('themeMode') || 'dark';
         const font = localStorage.getItem('fontFamily');
         const size = localStorage.getItem('fontSize');
-        if (font && font !== 'default') root.style.setProperty('--font-primary', `'${font}', sans-serif`);
-        if (size) root.style.setProperty('--font-size-base', `${size}px`);
 
         (async () => {
             const get = async (name) => {
@@ -33,24 +32,18 @@
                 return res.ok ? res.json() : null;
             };
             try {
-                const base = await get('base');
-                if (base) {
-                    for (const [key, value] of Object.entries(base)) {
+                const [base, theme] = await Promise.all([get('base'), get(family)]);
+                const alternate = mode === 'dark' ? 'light' : 'dark';
+                const effectiveMode = theme?.[mode] || !theme?.[alternate] ? mode : alternate;
+                for (const group of [base?.common ?? base, base?.[effectiveMode], theme?.[effectiveMode]]) {
+                    for (const [key, value] of Object.entries(group ?? {})) {
                         if (key.startsWith('--')) root.style.setProperty(key, value);
                     }
                 }
-
-                const theme = await get(family);
-                // families without dark/light are upstream placeholders (e.g.
-                // "monochrome"): keep the base palette instead of guessing
-                const alternate = mode === 'dark' ? 'light' : 'dark';
-                const vars = theme && (theme[mode] || theme[alternate]);
-                if (!vars) return;
-
-                for (const [key, value] of Object.entries(vars)) {
-                    if (key.startsWith('--')) root.style.setProperty(key, value);
-                }
-                root.dataset.themeMode = theme[mode] ? mode : alternate;
+                if (font && font !== 'default') root.style.setProperty('--font-primary', `'${font}', sans-serif`);
+                if (size) root.style.setProperty('--font-size-base', `${size}px`);
+                root.dataset.themeMode = effectiveMode;
+                if (!theme?.[effectiveMode]) return;
 
                 // theme sidecar (extra CSS for that family)
                 const link = document.createElement('link');

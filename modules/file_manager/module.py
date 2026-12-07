@@ -2,6 +2,7 @@ import core
 import os
 import sys
 import platform
+import base64
 import shutil
 from pathlib import Path
 
@@ -14,7 +15,12 @@ class FileManager(core.module.Module):
     header = "System info"
 
     settings = {
-        "put_system_info_in_prompt": False
+        "put_system_info_in_prompt": False,
+        "max_binary_filesize": {
+            "type": "number",
+            "default": 2000,
+            "description": "Max filesize (in kilobytes) that the binary read tool may read"
+        }
     }
 
     async def on_end_prompt(self):
@@ -80,15 +86,21 @@ class FileManager(core.module.Module):
 
     @core.module.tool
     async def read_binary(self, path: str):
-        """Reads a file in binary mode. Useful for images, executables, etc."""
+        """Returns a file's binary content as base64."""
         verify = self._verify_path(path, should_be_file=True)
         if not verify.get("success"):
             return self.result(verify.get("reason"), False)
 
         try:
-            with open(path, 'rb') as f:
-                content = f.read()
-            return self.result(content)
+            # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-07 08:26 +08:00 harness:Codex
+            size_limit = max(0, int(self.config.get("max_binary_filesize", default=2000) * 1024))
+            with open(path, 'rb') as file:
+                content = file.read(size_limit + 1)
+            if len(content) > size_limit:
+                return self.result("Returned file content was larger than the allowed maximum file size", success=False)
+
+            b64 = base64.b64encode(content).decode("utf-8")
+            return self.result(b64)
         except Exception as e:
             return self.result(str(e), False)
 

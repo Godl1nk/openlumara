@@ -136,7 +136,8 @@ class Matrix(core.channel.Channel):
 
     def _get_store_path(self) -> str:
         store_path = os.path.join(core.get_data_path(), "matrix_store")
-        os.makedirs(store_path, exist_ok=True)
+        os.makedirs(store_path, mode=0o700, exist_ok=True)
+        os.chmod(store_path, 0o700)
         return store_path
 
     def _get_credentials_path(self) -> str:
@@ -149,8 +150,12 @@ class Matrix(core.channel.Channel):
             "access_token": access_token,
         }
         path = self._get_credentials_path()
-        with open(path, "w") as f:
+
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.chmod(path, 0o600) # chmod in case it already existed
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(creds, f)
+
         self.log("matrix", f"Credentials saved to {path}")
 
     def _load_credentials(self) -> Optional[Dict[str, str]]:
@@ -218,9 +223,9 @@ class Matrix(core.channel.Channel):
             self._ready = True
             self.running = True
 
-            await self.announce(
-                f"Matrix connected as {self.user_id} (E2EE enabled).", "status"
-            )
+            chat = await self.chats.get_focused()
+
+            await chat.push(f"Matrix connected as {self.user_id} (E2EE enabled).")
 
             await self._main_loop()
 
@@ -282,7 +287,7 @@ class Matrix(core.channel.Channel):
         if os.path.exists(self._store_path):
             self.log("matrix", "Wiping old crypto store for clean key registration…")
             shutil.rmtree(self._store_path)
-            os.makedirs(self._store_path, exist_ok=True)
+            os.makedirs(self._store_path, mode=0o700, exist_ok=True)
             self._initialize_client()
 
         response = await self.client.login(
@@ -843,25 +848,16 @@ class Matrix(core.channel.Channel):
 
     # ── room I/O ──────────────────────────────────────────────────────────
 
-    async def _announce(self, message: str, type: str = "info"):
-        emoji = {
-            "error": "🚨",
-            "warning": "⚠️",
-            "status": "ℹ️",
-            "info": "💬",
-        }.get(type, "🔔")
-
-        text = f"{emoji} **{type.upper()}**: {message}"
-        self.log("matrix", f"[{type}] {message}")
-
-        if not self.client:
+    async def on_push(self, chat, message: dict):
+        msg_content = message.get("content")
+        if not msg_content:
             return
 
-        for room_id in list(self.client.rooms):
-            try:
-                await self._send_room_message(room_id, text)
-            except Exception as e:
-                self.log("matrix", f"Announce to {room_id} failed: {e}")
+        # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-07 08:26 +08:00 harness:Codex
+        # Matrix uses a shared chat and a push has no originating room attached.
+        rooms = list(self.client.rooms) if self.client else []
+        if len(rooms) == 1:
+            await self._send_room_message(rooms[0], msg_content)
 
 
 

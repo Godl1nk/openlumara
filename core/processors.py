@@ -4,6 +4,7 @@
 import asyncio
 import base64
 import io
+
 import core
 
 def sniff_mime(data: bytes) -> str:
@@ -38,7 +39,7 @@ def sniff_mime(data: bytes) -> str:
         return "audio/ogg"  # opus/vorbis/speex all share this container
     if data.startswith(b"fLaC"):
         return "audio/flac"
-    if data[4:8] == b"ID3\x0a" or (len(data) > 1 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0):
+    if data[:3] == b"ID3" or (len(data) > 1 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0):
         return "audio/mpeg"
     return "application/octet-stream"
 

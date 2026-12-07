@@ -26,6 +26,13 @@ class AutoBackup(core.module.Module):
             "type": "string",
             "default": "data_backups"
         },
+        # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-07 08:26 +08:00 harness:Codex
+        "backup_retention_count": {
+            "description": "How many backup zips to keep. Older ones are pruned after each successful backup. Set to 0 to disable pruning.",
+            "type": "number",
+            "min": 0,
+            "default": 0
+        },
         "enable_notifications": {
             "description": "Whether to send a push notification after each backup.",
             "type": "boolean",
@@ -160,6 +167,7 @@ class AutoBackup(core.module.Module):
             # Update last backup time in persistent storage
             self._last_backup.set(str(datetime.now().isoformat()))
             self.log(self.name, f"Last backup time saved: {self._last_backup}")
+            await self._prune_backups()
 
         except Exception as e:
             error_msg = f"Backup failed with error: {e}"
@@ -167,6 +175,29 @@ class AutoBackup(core.module.Module):
             if enable_notifications and self.channel:
                 focused_chat = await self.channel.chats.get_focused()
                 await focused_chat.push(f"⚠️ Data Backup Failed\n{error_msg}")
+
+    async def _prune_backups(self):
+        keep = int(self.config.get("backup_retention_count") or 0)
+        if keep <= 0:
+            return
+
+        try:
+            backups = [
+                f for f in os.listdir(self.backup_path)
+                if f.startswith("openlumara_backup_") and f.endswith(".zip")
+            ]
+        except OSError as e:
+            self.log(self.name, f"Could not list backups for pruning: {e}")
+            return
+
+        backups.sort(reverse=True)
+
+        for old in backups[keep:]:
+            try:
+                os.remove(os.path.join(self.backup_path, old))
+                self.log(self.name, f"Pruned old backup: {old}")
+            except OSError as e:
+                self.log(self.name, f"Could not prune '{old}': {e}")
 
     async def _calculate_wait_time(self, interval_seconds):
         """

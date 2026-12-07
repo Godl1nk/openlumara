@@ -391,7 +391,7 @@ class Shell(core.module.Module):
             '--security-opt', 'no-new-privileges:true',
             '--cpus', str(self.config.get("cpu_limit", default=0.5)),
             '--memory', self.config.get("memory_limit", default="512m"),
-            '--pids-limit', str(self.config.get("max_processes", default=10)),
+            '--pids-limit', str(self.config.get("max_processes", default=200)),
             '--network', 'bridge' if self.config.get("internet_access", default=False) else 'none',
             '--stop-timeout', '1'
         ])

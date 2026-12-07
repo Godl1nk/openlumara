@@ -65,12 +65,13 @@ function renderAskInline(text) {
 function renderMarkdown(text, live = false) {
     if (!text) return '';
 
-    let html = marked.parse(text);
+    let html = marked.parse(latexProtect(text));
 
     // protect against XSS
     html = DOMPurify.sanitize(html);
 
     _tempHighlightDiv.innerHTML = html;
+    latexRenderIn(_tempHighlightDiv);
 
     // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-23 21:06 +08:00 harness:Codex
     if (IMAGE_TOOL_VIEW_PATHS.some(path => html.includes(path))) {

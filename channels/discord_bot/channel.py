@@ -12,8 +12,6 @@ class DiscordClient(discord.Client):
     def __init__(self, channel, **kwargs):
         super().__init__(**kwargs)
         self._chan = channel
-        self._message_history_tracker = []
-        self._last_user_msg = ""
 
     async def on_ready(self):
         # startup flow
@@ -56,6 +54,7 @@ class DiscordClient(discord.Client):
             return
 
         # check if the bot was mentioned
+        mentioned = True
         if self._chan.config.get("require_mentions"):
             mentioned = False
             # go through normal mentions first
@@ -69,32 +68,16 @@ class DiscordClient(discord.Client):
                 if keyword.lower() in message.content.lower():
                     mentioned = True
 
-        # clear the history tracker if mentioned
-        # so that the next message only contains chat history from that message onward
-        if mentioned:
-            self._message_history_tracker = []
-
-        # track messages said in chat that weren't mentions
-        msg_history_str = ""
-        if (
-            self._chan.config.get("require_mentions")
-            and
-            self._chan.config.get("track_chat_history")
-            and
-            not mentioned
-        ):
-            self._message_history_tracker.append(message)
-
-            for msg in self._message_history_tracker:
-                msg_history_str += f"{msg.author.name.strip(cmd_prefix)} said:\n{msg.content}\n\n"
-
-            # merge discord message history into the last user message or create a new one if it doesnt exist
+        # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-07 08:26 +08:00 harness:Codex
+        if not mentioned and self._chan.config.get("track_chat_history"):
             chat = await self._chan.chats.get_focused()
-            last_msg = await chat.messages.get(-1) or {}
-            if last_msg.get("role") != "user":
-                await chat.messages.add({"role": "user", "content": msg_history_str})
+            history = await chat.messages.get()
+            entry = {"role": "user", "content": f"{message.author.name.strip(cmd_prefix)} said:\n{message.content}"}
+            if history and history[-1].get("role") == "user":
+                merged = self._chan._merge_user_messages(history[-1].copy(), entry)
+                await chat.messages.edit(-1, merged)
             else:
-                await chat.messages.edit(-1, {"role": "user", "content": self._last_user_msg+"\n\n"+msg_history_str})
+                await chat.messages.add(entry)
 
         # if mentions are required, only reply if mentioned
         if not mentioned:
@@ -152,9 +135,6 @@ class DiscordClient(discord.Client):
                 content += f"{author_name} said: {orig_content}"
             else:
                 content += orig_content
-
-        # save the message for use in stuff like group chat history
-        self._last_user_msg = str(content)
 
         if self._chan.config.get("use_streaming"):
             await self.render_stream(

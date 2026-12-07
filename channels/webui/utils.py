@@ -48,7 +48,8 @@ def get_recursive_assets(assets_path, ext, skip: list = []):
             if filename.endswith(f".{ext}"):
                 full_path = os.path.join(root, filename)
                 rel_path = os.path.relpath(full_path, assets_path)
-                files.append(rel_path)
+                # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-07 08:35 +08:00 harness:Codex
+                files.append(rel_path.replace(os.sep, "/"))
     
     return sorted(files)
 

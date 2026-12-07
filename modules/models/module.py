@@ -62,6 +62,8 @@ class Models(core.module.Module):
     async def get_available(self):
         """Returns a list of AI/LLM models available to switch to, along with current model, image model, and reasoning efforts."""
         choices = await self._load_models()
+        if not choices:
+            return self.result("No models available or API connection error.", success=False)
 
         current_model = self.manager.API.get_model()
         image_model = self.manager.API.get_image_model()

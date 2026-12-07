@@ -1088,9 +1088,11 @@ class APIClient():
     def _get_request_gate(self):
         limit = 1 # 1 = no concurrency
         if core.config.get("core", "enable_concurrency", default=False):
-            limit = core.config.get("core", "concurrent_streams", default=2)
-            if limit < 1:
-                limit = 1
+            # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-07 08:26 +08:00 harness:Codex
+            try:
+                limit = max(1, int(core.config.get("core", "concurrent_streams", default=2)))
+            except (TypeError, ValueError, OverflowError):
+                limit = 2
 
         # create the stream gate if it doesn't exist
         # or if the limit setting changed

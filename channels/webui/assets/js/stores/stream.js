@@ -1,6 +1,7 @@
 // -- AI GENERATED CODE (GPT-6) :: 2026-11-21 16:39:24 +08:00 harness:Codex
 let STREAM_STORE = {
     state: 'idle',
+    generation: 0,
     streamingChatIds: [],
     chatTitles: {},
     chatStates: {},
@@ -64,11 +65,16 @@ let STREAM_STORE = {
         return this.pendingPrompts.find(p => p.type === type && (p.chat_id == null || p.chat_id === selected));
     },
     get pendingAsk() { return this.promptFor('ask'); },
-    get pendingConfirm() { return this.promptFor('confirm'); },
+    get confirmQueue() {
+        const selected = Alpine.store('chat').selectedChat;
+        return this.pendingPrompts.filter(p => p.type === 'confirm' && (p.chat_id == null || p.chat_id === selected));
+    },
+    get pendingConfirm() { return this.confirmQueue[0]; },
     get pendingWizard() { return this.promptFor('wizard'); },
 
     async clear() {
         if (typeof AudioManager !== 'undefined') AudioManager.stopProcessingSound();
+        this.generation++;
         this.state = 'idle';
         this.turn = [];
         this.nestedChains = {};

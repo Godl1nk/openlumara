@@ -4,16 +4,16 @@
     Copyright (C) 2026  Rose22
 
     This program is free software: you can redistribute it and/or modify
-    it under the terms of the GNU General Public License as published by
-    the Free Software Foundation, either version 3 of the License, or
+    it under the terms of the GNU Affero General Public License as published
+    by the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
     This program is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-    GNU General Public License for more details.
+    GNU Affero General Public License for more details.
 
-    You should have received a copy of the GNU General Public License
+    You should have received a copy of the GNU Affero General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
     ---
@@ -67,6 +67,15 @@
 
         <!-- marked (markdown support) -->
         <script src="{{ url_for('assets', path='js/libs/marked.min.js') }}?v={{ asset_version }}"></script>
+
+        {% if config.get('enable_latex') %}
+        <!-- KaTeX (LaTeX math typesetting) - only loaded while the enable_latex channel setting is on -->
+        <link rel="stylesheet" href="{{ url_for('assets', path='js/libs/katex/katex.min.css') }}?v={{ asset_version }}" />
+        <script src="{{ url_for('assets', path='js/libs/katex/katex.min.js') }}?v={{ asset_version }}"></script>
+        <style>
+            .katex-display { overflow-x: auto; overflow-y: hidden; }
+        </style>
+        {% endif %}
 
         <!-- Alpine.js <3 (thank you for making a lightweight framework that fits perfectly with openlumara) -->
         <script src="{{ url_for('assets', path='js/libs/alpine.min.js') }}?v={{ asset_version }}" defer></script>

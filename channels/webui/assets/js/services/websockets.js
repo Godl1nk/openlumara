@@ -13,7 +13,7 @@ window.wsLastRx = Date.now();
 // websocket isn't connected. it's a stub for now
 let sendQueue = [];
 
-let streamFinalizing = false;
+let finalizingGeneration = null;
 
 
 
@@ -75,10 +75,6 @@ async function connectWebSocket() {
             await handleWebSocketMessage(data);
         } catch (e) {
             console.error('Error parsing WebSocket message:', e);
-        } finally {
-            if (data && data.type === 'stream_complete') {
-                streamFinalizing = false;
-            }
         }
     };
 
@@ -175,12 +171,28 @@ function applyFinal(turn, messages) {
     return turn.final_messages.length > 0;
 }
 
+function settleSteps(turn) {
+    (turn.steps ?? []).forEach(s => {
+        s.reasoning_live = false;
+        s.is_tail = false;
+        if (s.status === 'thinking' && (!s.tool_calls || s.tool_calls.length === 0)) {
+            s.status = 'thoughts';
+        }
+        if (s.label === 'Thinking..') s.label = 'Thoughts';
+    });
+}
+
 // resolve which turn a lane-tagged event targets. Root events target the live
 // turn (created here); nested events (parent_id set) target their own inline
 // chain in stream.nestedChains, created on first sight so they never merge
 // into the parent's step numbering.
 function ensureRootLiveTurn(stream, chat, rootStreamId) {
     const isLive = (t) => t && t.live === true;
+    if (isLive(stream.turn) && rootStreamId != null && stream.turn.stream_id != null &&
+            stream.turn.stream_id !== rootStreamId) {
+        settleSteps(stream.turn);
+        stream.turn.live = false;
+    }
     if (!isLive(stream.turn)) {
         const last = chat.turnHistory[chat.turnHistory.length - 1];
         if (isLive(last) && ((last.steps ?? []).length > 0 ||
@@ -323,6 +335,7 @@ async function handleWebSocketMessage(data) {
                 }
                 break;
             }
+            if (data.state !== 'idle') stream.generation++;
             if (data.state === "message_sending") stream.resetTokenRate();
             stream.state = data.state;
             break;
@@ -330,9 +343,8 @@ async function handleWebSocketMessage(data) {
         case "ask":
         case "confirm":
         case "wizard":
-            if (!belongsToActiveChat(data)) break;
             if (!stream.pendingPrompts.some(p => p.id === data.id)) stream.pendingPrompts.push(data);
-            if (data.type !== 'wizard') await ui.forceScrollToBottom();
+            if (data.type !== 'wizard' && belongsToActiveChat(data)) await ui.forceScrollToBottom();
             break;
 
         case "ask_answered":
@@ -361,8 +373,12 @@ async function handleWebSocketMessage(data) {
                 break;
             }
 
+            const titleBefore = chat.chat?.title;
             stream.userMsg = data.message;
             await chat.queueReloadChat();
+            if ((chat.chat?.title ?? '') !== (titleBefore ?? '')) {
+                await chat.reloadChats();
+            }
             await ui.forceScrollToBottom();
             break;
 
@@ -409,14 +425,7 @@ async function handleWebSocketMessage(data) {
 
             const chain = stream.nestedChains[data.stream_id];
             if (chain) {
-                (chain.steps ?? []).forEach(s => {
-                    s.reasoning_live = false;
-                    s.is_tail = false;
-                    if (s.status === 'thinking' && (!s.tool_calls || s.tool_calls.length === 0)) {
-                        s.status = 'thoughts';
-                    }
-                    if (s.label === 'Thinking..') s.label = 'Thoughts';
-                });
+                settleSteps(chain);
                 chain.live = false;
             }
             break;
@@ -494,7 +503,7 @@ async function handleWebSocketMessage(data) {
             if (!belongsToActiveChat(data)) {
                 await chat.reloadChats();
                 if (data.chat_id) chat.pulseChatActivity(data.chat_id);
-            } else if (stream.state === 'idle' && !streamFinalizing) {
+            } else if (stream.state === 'idle' && finalizingGeneration !== stream.generation) {
                 await chat.reloadChat();
                 await ui.forceScrollToBottom();
             }
@@ -665,7 +674,7 @@ async function handleWebSocketMessage(data) {
             await Alpine.store('ui').toast(data.error || 'A stream is running - sending is locked.');
             break;
 
-        case "stream_complete":
+        case "stream_complete": {
             if (!belongsToActiveChat(data)) {
                 if (data.chat_id != null) {
                     stream.streamingChatIds = (stream.streamingChatIds ?? []).filter(id => id !== data.chat_id);
@@ -682,78 +691,78 @@ async function handleWebSocketMessage(data) {
 
             if (typeof data.revision === 'number') chat.serverRevision = data.revision;
 
-            streamFinalizing = true;
+            // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-07 08:26 +08:00 harness:Codex
+            const gen = stream.generation;
+            finalizingGeneration = gen;
 
-            const foldEl = document.querySelector('.agent-chain.is-streaming .agent-chain-body');
-            if (foldEl && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                const foldMsgs = document.getElementById('messages');
-                foldEl.style.overflow = 'hidden';
-                const foldBubble = foldEl.closest('.message.assistant');
-                if (foldBubble) { foldBubble.style.minHeight = ''; }
-                foldEl.style.minHeight = '';
-                const fold = foldEl.animate(
-                    [{ height: foldEl.offsetHeight + 'px' }, { height: '0px' }],
-                    { duration: 250, easing: 'ease-in-out', fill: 'forwards' }
-                );
-                let foldCancelled = false;
-                const cancelFoldPin = () => { foldCancelled = true; };
-                foldMsgs.addEventListener('wheel', cancelFoldPin, { passive: true });
-                foldMsgs.addEventListener('touchstart', cancelFoldPin, { passive: true });
-                const pinBottom = () => {
-                    if (foldCancelled || !ui.shouldScroll) return;
-                    foldMsgs.scrollTo({ top: foldMsgs.scrollHeight - foldMsgs.clientHeight, behavior: 'instant' });
-                    if (fold.playState === 'running') requestAnimationFrame(pinBottom);
-                };
-                requestAnimationFrame(pinBottom);
-                try { await fold.finished; } catch (err) { /* cancelled or gone: fine */ }
-                foldMsgs.removeEventListener('wheel', cancelFoldPin);
-                foldMsgs.removeEventListener('touchstart', cancelFoldPin);
-            }
-
-            if (!belongsToActiveChat(data)) break;
-            const hist = chat.turnHistory;
-            const hasLiveTail = hist.length > 0 && hist[hist.length - 1] && hist[hist.length - 1].live === true;
-            const lastTurn = hist[hist.length - 1 - (hasLiveTail ? 1 : 0)];
-            const userAlreadyShown = lastTurn && lastTurn.role === 'user' &&
-                stream.userMsg && lastTurn.messages?.[0]?.index === stream.userMsg.index;
-
-            if (!userAlreadyShown && stream.userMsg) {
-                const userTurn = {"role": "user", "messages": [stream.userMsg]};
-                if (hasLiveTail) hist.splice(hist.length - 1, 0, userTurn);
-                else hist.push(userTurn);
-            }
-
-            (stream.turn.steps ?? []).forEach(s => {
-                s.reasoning_live = false;
-                s.is_tail = false;
-                if (s.status === 'thinking' && (!s.tool_calls || s.tool_calls.length === 0)) {
-                    s.status = 'thoughts';
+            try {
+                const foldEl = document.querySelector('.agent-chain.is-streaming .agent-chain-body');
+                if (foldEl && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                    const foldMsgs = document.getElementById('messages');
+                    foldEl.style.overflow = 'hidden';
+                    const foldBubble = foldEl.closest('.message.assistant');
+                    if (foldBubble) { foldBubble.style.minHeight = ''; }
+                    foldEl.style.minHeight = '';
+                    const fold = foldEl.animate(
+                        [{ height: foldEl.offsetHeight + 'px' }, { height: '0px' }],
+                        { duration: 250, easing: 'ease-in-out', fill: 'forwards' }
+                    );
+                    let foldCancelled = false;
+                    const cancelFoldPin = () => { foldCancelled = true; };
+                    foldMsgs.addEventListener('wheel', cancelFoldPin, { passive: true });
+                    foldMsgs.addEventListener('touchstart', cancelFoldPin, { passive: true });
+                    const pinBottom = () => {
+                        if (foldCancelled || !ui.shouldScroll || stream.generation !== gen) return;
+                        foldMsgs.scrollTo({ top: foldMsgs.scrollHeight - foldMsgs.clientHeight, behavior: 'instant' });
+                        if (fold.playState === 'running') requestAnimationFrame(pinBottom);
+                    };
+                    requestAnimationFrame(pinBottom);
+                    try { await fold.finished; } catch (err) { /* cancelled or gone: fine */ }
+                    foldMsgs.removeEventListener('wheel', cancelFoldPin);
+                    foldMsgs.removeEventListener('touchstart', cancelFoldPin);
+                    fold.cancel();
+                    foldEl.style.overflow = '';
                 }
-                if (s.label === 'Thinking..') {
-                    s.label = 'Thoughts';
+
+                if (stream.generation !== gen || !belongsToActiveChat(data)) break;
+                const hist = chat.turnHistory;
+                const hasLiveTail = hist.length > 0 && hist[hist.length - 1] && hist[hist.length - 1].live === true;
+                const lastTurn = hist[hist.length - 1 - (hasLiveTail ? 1 : 0)];
+                const userAlreadyShown = lastTurn && lastTurn.role === 'user' &&
+                    stream.userMsg && lastTurn.messages?.[0]?.index === stream.userMsg.index;
+
+                if (!userAlreadyShown && stream.userMsg) {
+                    const userTurn = {"role": "user", "messages": [stream.userMsg]};
+                    if (hasLiveTail) hist.splice(hist.length - 1, 0, userTurn);
+                    else hist.push(userTurn);
                 }
-            });
 
-            if (hist.length > 0 && hist[hist.length - 1] && hist[hist.length - 1].live === true) {
-                stream.turn.live = false;
-            } else {
-                chat.turnHistory.push(stream.turn);
+                settleSteps(stream.turn);
+
+                if (hist.length > 0 && hist[hist.length - 1] && hist[hist.length - 1].live === true) {
+                    stream.turn.live = false;
+                } else if (stream.turn.live) {
+                    stream.turn.live = false;
+                    chat.turnHistory.push(stream.turn);
+                }
+
+                // then clear the user message placeholder and the current turn
+                await stream.clear();
+
+                // finalize the stream
+                responseSoundPlayed = false;
+                AudioManager.play("completion");
+                await ui.scrollToBottom('messages');
+
+                // and finally, sync back up with the backend
+                await chat.queueReloadChat();
+                await chat.reloadChats();
+
+                await ui.scrollToBottom('messages');
+            } finally {
+                if (finalizingGeneration === gen) finalizingGeneration = null;
             }
-
-            // then clear the user message placeholder and the current turn
-            await stream.clear();
-
-            // finalize the stream
-            responseSoundPlayed = false;
-            AudioManager.play("completion");
-            await ui.scrollToBottom('messages');
-
-            // and finally, sync back up with the backend
-            await chat.queueReloadChat();
-            await chat.reloadChats();
-
-            await ui.scrollToBottom('messages');
-
             break;
+        }
     }
 }

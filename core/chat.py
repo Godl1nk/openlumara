@@ -196,7 +196,7 @@ class Chat:
                         user_message = usr_msg_result
 
         # apply multimodal content if applicable
-        user_message_processed = await core.processors.process_multimodal(self, message=user_message, files=files)
+        user_message_processed = await core.processors.process_multimodal(self.channel, message=user_message, files=files)
 
         # and add the user's message to context
         add_success = await self.messages.add(user_message_processed)
@@ -504,9 +504,12 @@ class Chat:
     async def _push_consumer(self):
         """Consumes messages from the queue and triggers on_push sequentially"""
         while not getattr(self, "_shutting_down", False):
+            got = False
+
             try:
                 # wait with pushing messages into the channel until the turn is complete
                 message, defer, add_to_chat = await self.push_queue.get()
+                got = True
                 if defer and add_to_chat:
                     await self._chain_idle.wait()
                     # add to context only after the gate opens, so the message
@@ -514,7 +517,6 @@ class Chat:
                     await self.messages.add(message)
 
                 await self.channel.on_push(self, self.channel.format_message(message))
-                self.push_queue.task_done()
             except asyncio.CancelledError:
                 break
             except Exception as e:
@@ -522,6 +524,9 @@ class Chat:
                 self.channel.log(self.name, traceback.format_exc())
                 self.channel.log(self.name, f"error in message consumer: {str(e)}")
                 await asyncio.sleep(0.5)
+            finally:
+                if got:
+                    self.push_queue.task_done()
 
     # Pushing / announcements / notifications
     async def push(self, message, defer=True, add_to_context=None, *, add_to_chat=True):
