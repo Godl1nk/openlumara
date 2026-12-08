@@ -62,3 +62,15 @@ async function simpleSocketSend(data) {
         return false
     }
 }
+
+// -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
+async function logoutWebUI() {
+    if (!window.confirm('Log out?')) return;
+    try {
+        const response = await fetch('/logout', { method: 'POST', headers: { 'X-OpenLumara': '1' } });
+        if (!response.ok) throw new Error('Logout request failed');
+        window.location.assign('/login');
+    } catch {
+        await Alpine.store('ui').toast('Could not log out. Please try again.');
+    }
+}

@@ -272,33 +272,37 @@ class Manager:
 
         if not self.args.disable_auto_installer:
             # uninstall dependencies for disabled modules (only if deps are still installed)
-            disabled_channels = core.config.get("channels", "disabled", [])
-            disabled_user_channels = core.config.get("user_channels", "disabled", [])
-            disabled_modules = core.config.get("modules", "disabled", [])
-            disabled_user_modules = core.config.get("user_modules", "disabled", [])
-
-            # every section is checked, so that even when nothing in it is enabled,
-            # it still cleans up loose dependencies
-            removals = (
-                ("channels", disabled_channels),
-                ("user_channels", disabled_user_channels),
-                ("modules", disabled_modules),
-                ("user_modules", disabled_user_modules),
-            )
-
+            # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
+            enabled_by_package = {
+                "channels": set(enabled_channels),
+                "user_channels": set(enabled_user_channels),
+                "modules": set(enabled_modules),
+                "user_modules": set(enabled_user_modules),
+            }
+            removals = {
+                package_name: sorted(set(core.config.get(package_name, "disabled", [])) - enabled)
+                for package_name, enabled in enabled_by_package.items()
+            }
             system_changed = False
-            for package_name, names in removals:
-                if not names:
-                    continue
-
-                try:
-                    package = importlib.import_module(package_name)
-                except Exception:
-                    # the user_* folders only exist after creation
-                    continue
-                for name in names:
-                    if await core.modules.uninstall_module_deps(package, name, self):
-                        system_changed = True
+            if any(removals.values()):
+                protected_deps = {
+                    dep
+                    for package_name, enabled in enabled_by_package.items()
+                    for dep in core.modules.deps_of_names(
+                        package_name, enabled.union(core.config.get(package_name, "enabled", []))
+                    )
+                }
+                for package_name, names in removals.items():
+                    if not names:
+                        continue
+                    try:
+                        package = importlib.import_module(package_name)
+                    except Exception:
+                        # the user_* folders only exist after creation
+                        continue
+                    for name in names:
+                        if await core.modules.uninstall_module_deps(package, name, self, exclude=protected_deps):
+                            system_changed = True
 
             if system_changed:
                 # reload config

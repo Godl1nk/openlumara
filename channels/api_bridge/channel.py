@@ -7,7 +7,6 @@ import json
 import socket
 import fastapi
 import fastapi.responses
-import fastapi.middleware.cors
 
 # -------------------------
 #   CONFIGURATION
@@ -39,7 +38,7 @@ class ApiBridge(core.channel.Channel):
         },
         "api_key_required": {
             "type": "boolean",
-            "description": "Whether to require an API key to use this api endpoint. Recommended for public instances, otherwise anyone can use your AI!",
+            "description": "Require an API key for the API bridge. An API key is mandatory when the bridge is exposed to the network.",
             "default": True
         },
         "api_key": {
@@ -95,14 +94,6 @@ class ApiBridge(core.channel.Channel):
 
         app = fastapi.FastAPI(title="OpenLumara OpenAI Bridge")
 
-        # allow requests from any origin
-        app.add_middleware(
-            fastapi.middleware.cors.CORSMiddleware,
-            allow_origins=["*"],
-            allow_methods=["*"],
-            allow_headers=["*"]
-        )
-
         # require API key if set up that way
         @app.middleware("http")
         async def auth_middleware(request: fastapi.Request, call_next):
@@ -149,12 +140,20 @@ class ApiBridge(core.channel.Channel):
 
         @app.post("/v1/chat/completions")
         async def chat_completions(request: fastapi.Request):
-            body = await request.json()
-            
-            if not body.get("messages"):
-                raise fastapi.HTTPException(status_code=400, detail="No messages provided")
-            
-            last_msg = body["messages"][-1]
+            # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
+            content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if content_type != "application/json":
+                raise fastapi.HTTPException(status_code=415, detail="Content-Type must be application/json")
+            try:
+                body = await request.json()
+            except ValueError:
+                raise fastapi.HTTPException(status_code=400, detail="Invalid JSON") from None
+
+            messages = body.get("messages") if isinstance(body, dict) else None
+            if not isinstance(messages, list) or not messages or not isinstance(messages[-1], dict):
+                raise fastapi.HTTPException(status_code=400, detail="Expected a non-empty list of messages")
+
+            last_msg = messages[-1]
             stream = body.get("stream", False)
 
             if stream:

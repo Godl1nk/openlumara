@@ -94,6 +94,8 @@ CHAT_STORE = {
     _switchingTo: null,
     selectedCategory: 'general',
 
+    _sendingFirstMessage: false,
+
     activityChats: {},
 
     flagChatActivity(chatId) {
@@ -681,10 +683,7 @@ CHAT_STORE = {
 
         await categoriesReady;
 
-        const saved = localStorage.getItem('lastSelectedChat');
-        if (saved) {
-            await this.loadChat(saved);
-        }
+        localStorage.removeItem('lastSelectedChat');
 
         await this.reloadChats(true);
     },
@@ -739,7 +738,6 @@ CHAT_STORE = {
         try {
             const result = await simpleApiFetch(`/api/chat/load/${chatId}?limit=${this.turnPageSize}`);
             if (!result) {
-                localStorage.removeItem('lastSelectedChat');
                 if (this.selectedChat === chatId) {
                     this._switchingTo = null;
                     this.selectedChat = previous;
@@ -757,7 +755,6 @@ CHAT_STORE = {
 
             this.chat = result;
             this.selectedCategory = result.category;
-            localStorage.setItem('lastSelectedChat', chatId);
             if (typeof result.revision === 'number') this.serverRevision = result.revision;
             this.applyTurnPage(result, false);
             this.currentTokenUsage = result.token_usage;
@@ -1198,6 +1195,7 @@ CHAT_STORE = {
         this.collapsedDays[this.todayKey()] = false;
         await this.loadChat(created.id);
         await this.reloadChats(true);
+        return created.id;
     },
 
     async renameChat(chat_id, newTitle) {
@@ -1289,7 +1287,6 @@ CHAT_STORE = {
         this.chat = result;
         this.selectedChat = result.id;
         this.selectedCategory = result.category;
-        localStorage.setItem('lastSelectedChat', result.id);
         if (typeof result.revision === 'number') this.serverRevision = result.revision;
 
         this.applyTurnPage(result, true);
@@ -1353,7 +1350,22 @@ CHAT_STORE = {
 
 
     async send(text) {
-        const chatId = this.selectedChat;
+        // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
+        if (this._sendingFirstMessage) return;
+        let chatId = this.selectedChat;
+        if (!chatId) {
+            this._sendingFirstMessage = true;
+            try {
+                chatId = await this.newChat();
+                if (!chatId) throw new Error('Could not create a chat');
+            } catch (error) {
+                console.error('chat creation failed:', error);
+                await Alpine.store('ui').toast('Could not create a chat. Please try again.');
+                return;
+            } finally {
+                this._sendingFirstMessage = false;
+            }
+        }
         this.pushInputHistory(text);
 
         await this.clearInput();

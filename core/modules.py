@@ -297,32 +297,33 @@ async def install_module_deps(package, module_name, manager):
 
     return False
 
-def _deps_of_enabled(section, package_name):
-    """gather declared dependencies from every enabled module/channel in a config section"""
+def deps_of_names(package_name, names):
+    """gather declared dependencies from the given module/channel names within a package"""
+    if not names:
+        return []
     try:
         package = importlib.import_module(package_name)
-        enabled = core.config.get(section, "enabled", [])
     except Exception:
         # a missing or broken package only costs us this section's protections
         return []
 
     deps = []
-    for mod_name in enabled:
+    for mod_name in names:
         file_path = _get_module_file_path(package, mod_name)
         if file_path:
             deps.extend(_extract_deps_from_file(file_path))
     return deps
 
+
+# -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
 async def uninstall_module_deps(package, module_name, manager, exclude=None):
-    """uninstall dependencies for a module together with the packages they pulled in,
-    but only those that no enabled module and no base dependency still needs"""
-    # figure out which dependencies are still required by other enabled modules
+    """Uninstall dependencies that no enabled entry or base requirement still needs."""
     if exclude is None:
-        exclude = set()
-        exclude.update(_deps_of_enabled("modules", "modules"))
-        exclude.update(_deps_of_enabled("user_modules", "user_modules"))
-        exclude.update(_deps_of_enabled("channels", "channels"))
-        exclude.update(_deps_of_enabled("user_channels", "user_channels"))
+        exclude = {
+            dep
+            for section in ("modules", "user_modules", "channels", "user_channels")
+            for dep in deps_of_names(section, core.config.get(section, "enabled", []))
+        }
 
     file_path = _get_module_file_path(package, module_name)
     if not file_path:
@@ -373,18 +374,17 @@ async def uninstall_module_deps(package, module_name, manager, exclude=None):
                 break
 
             if module_class:
-                # create a temporary instance
-                if is_channel:
-                    instance = module_class(manager)
-                else:
-                    is_user = package.__name__ == 'user_modules'
-                    instance = module_class(manager, is_user_module=is_user)
-
-                # run the uninstall hook
-                if hasattr(instance, 'on_uninstall'):
+                base_hook = core.channel.Channel.on_uninstall if is_channel else core.module.Module.on_uninstall
+                hook = getattr(module_class, "on_uninstall", None)
+                if callable(hook) and hook is not base_hook:
+                    if is_channel:
+                        instance = module_class(manager, is_user_channel=package.__name__ == "user_channels")
+                    else:
+                        instance = module_class(manager, is_user_module=package.__name__ == "user_modules")
                     await instance.on_uninstall()
 
         await asyncio.to_thread(_uninstall_deps, module_name, sorted(removable), manager)
+
         return True
 
 

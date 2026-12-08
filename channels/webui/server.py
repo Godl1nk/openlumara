@@ -72,6 +72,28 @@ async def create_fastapi(channel):
         response = await call_next(request)
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         response.headers["Cross-Origin-Embedder-Policy"] = "credentialless"
+
+        if channel.config.get("allow_external_media"):
+            media_sources = "'self' data: blob: https: http:"
+        else:
+            media_sources = "'self' data: blob:"
+
+        # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
+        csp = (
+            "default-src 'self'; "
+            "script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            f"img-src {media_sources}; "
+            f"media-src {media_sources}; "
+            "font-src 'self' data: blob: https://fonts.gstatic.com; "
+            "connect-src 'self'; "
+            "worker-src 'self'; manifest-src 'self'; "
+            "form-action 'self'; base-uri 'self' about:; "
+            "object-src 'none'; frame-ancestors 'self'"
+        )
+
+        response.headers["Content-Security-Policy"] = csp
+
         return response
 
     # -- AI GENERATED CODE (Qwen3.8 Flash Next) :: (11-06-2026) harness:openlumara
@@ -103,7 +125,7 @@ async def create_fastapi(channel):
     @app.middleware("http")
     async def auth_middleware(request: fastapi.Request, call_next):
         # the custom header blocks API data leaks via plain GETs from injected HTML (<img src=".../api/settings/load">)
-        if request.url.path.startswith("/api") and request.headers.get("x-openlumara") != "1":
+        if (request.url.path.startswith("/api") or request.url.path == "/logout") and request.headers.get("x-openlumara") != "1":
             return fastapi.responses.JSONResponse(
                 status_code=403,
                 content={"data": "Missing request header", "success": False}

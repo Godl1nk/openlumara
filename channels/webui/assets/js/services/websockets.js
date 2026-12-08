@@ -63,8 +63,11 @@ async function connectWebSocket() {
 
         Alpine.store('stream').pendingPrompts = [];
         const chat = Alpine.store('chat');
-        if (chat.selectedChat) await simpleSocketSend({ type: 'attach_stream', chat_id: chat.selectedChat });
-        await chat.reloadChat();
+        // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
+        if (chat.selectedChat) {
+            await simpleSocketSend({ type: 'attach_stream', chat_id: chat.selectedChat });
+            await chat.reloadChat();
+        }
     };
 
     wsSocket.onmessage = async (event) => {

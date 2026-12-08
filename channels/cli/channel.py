@@ -1007,15 +1007,19 @@ class Cli(core.channel.Channel):
             max_tokens = max(1, int(max_tokens))
         except (TypeError, ValueError):
             max_tokens = 16768
-        api_url = core.config.get('api', 'url')
+        api_url = core.config.get('api', 'url') or ""
+        escape = prompt_toolkit.formatted_text.html.html_escape
 
         tokens_percent = self._token_usage / max_tokens
         token_bar = self._token_bar(tokens_percent, width=20)
 
-        title_str = chat_title[:25] + (".." if len(chat_title)>25 else "") if self.config.get("show_chat_title") else ""
-        model_str = f"▣ {model}" if self.config.get("show_model_name") else ""
+        # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
+        if len(chat_title) > 25:
+            chat_title = chat_title[:25] + ".."
+        title_str = escape(chat_title) if self.config.get("show_chat_title") else ""
+        model_str = f"▣ {escape(model)}" if self.config.get("show_model_name") else ""
         token_bar_str = f"◉ Tokens: {token_bar} {self._token_usage}/{max_tokens}" if self.config.get("show_token_usage") else ""
-        api_url_str = f"⇄ {api_url}" if self.config.get("show_api_url") else ""
+        api_url_str = f"⇄ {escape(api_url)}" if self.config.get("show_api_url") else ""
 
         total_bar = [s for s in (title_str, model_str, token_bar_str, api_url_str) if s]
         total_bar_str = " | ".join(total_bar)

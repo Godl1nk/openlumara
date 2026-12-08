@@ -316,11 +316,14 @@ class ToolcallManager:
 
                 self.channel.log("toolcall", func_response.get("content"))
 
-            func_response_str = None
-            if isinstance(func_response, str):
-                func_response_str = func_response
-            else:
-                func_response_str = json.dumps(func_response)
+            # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
+            try:
+                func_response_str = func_response if isinstance(func_response, str) else json.dumps(func_response)
+            except (TypeError, ValueError, RecursionError) as error:
+                detail = core.detail_error(error) if core.debug else str(error)
+                message = f"Tool returned an invalid result: {detail}"
+                self.channel.log("toolcall", message)
+                func_response_str = json.dumps({"status": "error", "content": message})
 
             tool_response = {
                 "role": "tool",
@@ -328,8 +331,8 @@ class ToolcallManager:
                 "content": func_response_str
             }
 
-            yield {"type": "tool", "tool_call_id": tool_call_dict['id'], "content": func_response_str}
             await ctx_add(tool_response)
+            yield {"type": "tool", "tool_call_id": tool_call_dict['id'], "content": func_response_str}
 
         if self.channel.manager.API.is_cancelled(chat):
             await chat.push("toolcalling chain cancelled", defer=False)

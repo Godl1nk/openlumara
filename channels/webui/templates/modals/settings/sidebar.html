@@ -95,7 +95,7 @@
         {% if login_enabled %}
             <button
                 class="item"
-                @click="if(confirm('Log out?')) window.location.href='/logout'"
+                @click="logoutWebUI()"
             >
                 <span class="item-icon">{% include 'svg/logout.svg' %}</span>
                 <span>Logout</span>

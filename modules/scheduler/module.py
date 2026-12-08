@@ -16,7 +16,12 @@ class Scheduler(core.module.Module):
             "type": "select",
             "default": "webui",
             "description": "Which channel to send notifications to by default",
-            "options": {name: f"Send notifications via {name}" for name in core.channel.get_available_channels()}
+            "options": {
+                name: f"Send notifications via {name}"
+                for name in dict.fromkeys(
+                    core.config.get("channels", "enabled", []) + core.config.get("user_channels", "enabled", [])
+                )
+            }
         },
         "insert_system_prompt": {
             "description": "Whether to insert a list of all currently scheduled jobs in the system prompt. This will make your AI aware of upcoming scheduled jobs at all times!",
@@ -36,12 +41,18 @@ class Scheduler(core.module.Module):
 
     async def on_ready(self, *args, **kwargs):
         """Initialize storage, start dispatcher, and schedule existing jobs."""
+        # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
+        if self.config.get("insert_system_prompt"):
+            if "list_jobs" not in self.disabled_tools:
+                self.disabled_tools.append("list_jobs")
+        elif "list_jobs" in self.disabled_tools:
+            self.disabled_tools.remove("list_jobs")
+
+        if getattr(self, "_dispatcher_task", None) and not self._dispatcher_task.done():
+            return
+
         self.schedule = core.storage.StorageList("schedule", type="json")
-
-        # Event used to signal the dispatcher that the schedule has changed
         self._reschedule_event = asyncio.Event()
-
-        # The single dispatcher task
         self._dispatcher_task = asyncio.create_task(self._dispatcher_loop())
 
     async def on_unload(self, *args, **kwargs):
@@ -70,37 +81,13 @@ class Scheduler(core.module.Module):
                     self._reschedule_event.clear()
                     continue
 
-                if delay <= 0:
-                    # Job is overdue — handle it
-                    job_id = next_job.get("id")
-                    idx = self._get_index(job_id)
-                    if idx == -1:
-                        continue
-
-                    job = self.schedule[idx]
-
-                    if job.get("recurring"):
-                        # Advance recurring job to future without executing missed instances
-                        self._advance_recurring_to_future(job)
-                        self.log("scheduler", f"advanced missed recurring job {job_id} to next future time")
-                    else:
-                        # Overdue one-time job: execute immediately
-                        await self._job_wrapper(job)
-                    continue
-
-                # Wait until the job is due or until the schedule changes
-                self._reschedule_event.clear()
-                try:
-                    await asyncio.wait_for(
-                        self._reschedule_event.wait(),
-                        timeout=delay
-                    )
-                    # Event was set — schedule changed, restart loop
+                if delay > 0:
                     self._reschedule_event.clear()
-                    continue
-                except asyncio.TimeoutError:
-                    # Timer expired — time to execute the job
-                    pass
+                    try:
+                        await asyncio.wait_for(self._reschedule_event.wait(), timeout=delay)
+                        continue
+                    except asyncio.TimeoutError:
+                        pass
 
                 # Re-fetch job from storage (might have been edited/removed)
                 job_id = next_job.get("id")
@@ -168,14 +155,10 @@ class Scheduler(core.module.Module):
             if idx == -1:
                 return
 
-            if job.get("recurring"):
-                # Refresh job data from storage to catch any edits made during execution
-                idx = self._get_index(job_id)
-                if idx >= 0:
-                    current_job = self.schedule[idx]
-                    self._reschedule_recurring_job(current_job)
+            current_job = self.schedule[idx]
+            if current_job.get("recurring"):
+                self._reschedule_recurring_job(current_job)
             else:
-                # One-time job: remove from storage
                 self._remove_job_from_storage(job_id)
 
         except Exception as e:
@@ -198,8 +181,12 @@ class Scheduler(core.module.Module):
             self.log("scheduler", f"could not reschedule recurring job {job.get('id')}: invalid interval")
             return
 
-        # If next_time is still in the past, advance until it's in the future
+        # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
         now = datetime.datetime.now()
+        if next_time <= now and recur.get("target_hour") is None:
+            interval = next_time - current_trigger
+            next_time += interval * ((now - next_time) // interval + 1)
+
         max_iterations = 10000
         iteration = 0
         while next_time <= now and iteration < max_iterations:
@@ -220,41 +207,6 @@ class Scheduler(core.module.Module):
             self.schedule.save()
 
         # Signal dispatcher to pick up the new time
-        self._signal_reschedule()
-
-    def _advance_recurring_to_future(self, job: dict) -> None:
-        """Advance a recurring job's trigger_time until it's in the future (without executing)."""
-        recur = job.get("recurs_in", {})
-
-        try:
-            current_trigger = datetime.datetime.fromisoformat(job.get("trigger_time", ""))
-        except (ValueError, TypeError):
-            current_trigger = datetime.datetime.now()
-
-        now = datetime.datetime.now()
-        next_time = current_trigger
-        max_iterations = 10000
-        iteration = 0
-
-        while next_time <= now and iteration < max_iterations:
-            candidate = self._calculate_next_from(next_time, recur)
-            if candidate is None:
-                self.log("scheduler", f"could not advance job {job.get('id')}: invalid interval")
-                return
-            next_time = candidate
-            iteration += 1
-
-        if next_time <= now:
-            self.log("scheduler", f"could not advance job {job.get('id')} to future after {max_iterations} iterations")
-            return
-
-        # Update in storage
-        idx = self._get_index(job.get("id"))
-        if idx >= 0:
-            self.schedule[idx]["trigger_time"] = next_time.isoformat()
-            self.schedule.save()
-
-        # Signal dispatcher
         self._signal_reschedule()
 
     def _remove_job_from_storage(self, job_id: str) -> None:
@@ -413,7 +365,7 @@ Use tools if needed. For simple reminders, do not use tools.
             seconds=recur.get("seconds", 0)
         )
 
-        if delta.total_seconds() == 0:
+        if delta <= datetime.timedelta(0):
             return None
 
         return base + delta
@@ -494,6 +446,10 @@ Use tools if needed. For simple reminders, do not use tools.
     # ---------------------------------------------------------
     # Tools (LLM Interface)
     # ---------------------------------------------------------
+
+    @core.module.tool
+    async def list_jobs(self):
+        return self.result(str(self))
 
     @core.module.tool
     async def add_job(
@@ -859,7 +815,7 @@ Use tools if needed. For simple reminders, do not use tools.
     @webui.route("channels")
     async def _route_channels(self, body=None, query=None):
         """available channels for the job form"""
-        return core.channel.get_available_channels()
+        return sorted(self.manager.channels)
 
     @webui.route("create", method="POST", admin_only=True)
     async def _route_create(self, body=None, query=None, chat=None):

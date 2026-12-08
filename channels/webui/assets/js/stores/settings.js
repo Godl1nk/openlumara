@@ -86,7 +86,7 @@ SETTINGS_STORE = {
 
             this.showUnsafe = payload.show_unsafe_settings;
 
-            this.systemPrompt = await simpleApiFetch("/api/chat/prompt");
+            await this.refreshSystemPrompt();
 
             await this.checkApiConnection();
         } catch (err) {
@@ -94,6 +94,21 @@ SETTINGS_STORE = {
             this.error = err.message || 'Failed to load settings';
         } finally {
             this.loading = false;
+        }
+    },
+
+    // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
+    async refreshSystemPrompt() {
+        const chatId = currentChatId();
+        if (!chatId) {
+            this.systemPrompt = 'Select a chat to see its system prompt.';
+            return;
+        }
+        try {
+            const prompt = await simpleApiFetch("/api/chat/prompt");
+            if (currentChatId() === chatId) this.systemPrompt = prompt;
+        } catch {
+            if (currentChatId() === chatId) this.systemPrompt = '';
         }
     },
 
@@ -171,7 +186,7 @@ SETTINGS_STORE = {
             const thinking = this.categories?.model?.settings?.enable_thinking?.value;
             if (modelManager && typeof thinking === 'boolean') modelManager.globalThinking = thinking;
 
-            this.systemPrompt = await simpleApiFetch("/api/chat/prompt");
+            await this.refreshSystemPrompt();
 
             const ui = Alpine.store('ui');
             localStorage.setItem('expandReasoning', ui.expandReasoning);

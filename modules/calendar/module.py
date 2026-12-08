@@ -145,6 +145,16 @@ class Calendar(core.module.Module):
 
         return -1
 
+    # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
+    def _parse_date_bound(self, value, end_of_day=False):
+        text = str(value).strip()
+        try:
+            date_only = datetime.date.fromisoformat(text)
+        except ValueError:
+            timestamp = datetime.datetime.fromisoformat(text)
+            return timestamp.astimezone().replace(tzinfo=None) if timestamp.tzinfo else timestamp
+        return datetime.datetime.combine(date_only, datetime.time.max if end_of_day else datetime.time.min)
+
     async def on_system_prompt(self):
         matches = await self._get_events_in_range()
         output = []
@@ -239,15 +249,18 @@ class Calendar(core.module.Module):
         else:
             # Custom range
             try:
-                past_boundary = datetime.datetime.fromisoformat(args[0])
-                future_boundary = datetime.datetime.fromisoformat(args[1]) if len(args) > 1 else past_boundary + datetime.timedelta(days=1)
+                past_boundary = self._parse_date_bound(args[0])
+                if len(args) > 1:
+                    future_boundary = self._parse_date_bound(args[1], end_of_day=True)
+                else:
+                    future_boundary = datetime.datetime.combine(past_boundary.date(), datetime.time.max)
             except ValueError:
                 return "Error: Invalid date format. Use ISO format (e.g., 2024-01-15)."
 
         matches = []
         for event in self.events:
             try:
-                event_date = datetime.datetime.fromisoformat(event["date"])
+                event_date = self._parse_date_bound(event["date"])
                 if past_boundary <= event_date <= future_boundary:
                     matches.append(event)
             except (ValueError, KeyError):
@@ -258,7 +271,7 @@ class Calendar(core.module.Module):
 
         output = []
         for event in matches:
-            date_str = datetime.datetime.fromisoformat(event['date']).strftime("%x at %X")
+            date_str = self._parse_date_bound(event['date']).strftime("%x at %X")
             output.append(f"{date_str}: {event['title']}")
 
         return "\n".join(output)
@@ -266,18 +279,16 @@ class Calendar(core.module.Module):
     @core.module.tool
     async def read_calendar_range(self, start_date: str, end_date: str):
         """Read calendar events within a date range. Both dates are required."""
-        today = datetime.datetime.today()
-
         try:
-            past_boundary = datetime.datetime.fromisoformat(start_date)
-            future_boundary = datetime.datetime.fromisoformat(end_date)
+            past_boundary = self._parse_date_bound(start_date)
+            future_boundary = self._parse_date_bound(end_date, end_of_day=True)
         except ValueError:
             return self.result("Error: Invalid date format. Use ISO format (e.g., 2024-01-15).", success=False)
 
         matches = []
         for event in self.events:
             try:
-                event_date = datetime.datetime.fromisoformat(event["date"])
+                event_date = self._parse_date_bound(event["date"])
                 if past_boundary <= event_date <= future_boundary:
                     matches.append(event)
             except (ValueError, KeyError):
