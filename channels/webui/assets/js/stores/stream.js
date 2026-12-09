@@ -189,7 +189,8 @@ function tokRatePopover() {
         popupStyle: '',
 
         positionPopup() {
-            const rect = this.$el.getBoundingClientRect();
+            const trigger = this.$refs.tokTrigger || this.$el;
+            const rect = trigger.getBoundingClientRect();
             const top = Math.round(rect.bottom + 10);
             const maxRight = Math.max(12, window.innerWidth - 310);
             const right = Math.max(12, Math.min(Math.round(window.innerWidth - rect.right), maxRight));
@@ -200,6 +201,10 @@ function tokRatePopover() {
             clearTimeout(this.closeTimer);
             this.positionPopup();
             this.open = true;
+        },
+
+        keepOpen() {
+            clearTimeout(this.closeTimer);
         },
 
         scheduleHide() {
