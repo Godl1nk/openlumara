@@ -45,13 +45,16 @@
               @focus="show()"
               @blur="scheduleHide()"
               @click="togglePin()"
-              @click.outside="closeAll()"
+              @mousedown.window="if (open && !$el.contains($event.target) && !$refs.tokPopup?.contains($event.target)) closeAll()"
               @keydown.escape.window="if (open) closeAll()">
             <span class="tok-rate-value" x-text="decodeRate !== null ? decodeRate.toFixed(1) : '—'"></span>
             <span class="tok-rate-unit">tok/s</span>
 
-            <template x-if="open">
+            <template x-teleport="body">
                 <div class="tok-rate-popup"
+                     x-ref="tokPopup"
+                     x-show="open"
+                     x-cloak
                      :style="popupStyle"
                      @mouseenter="show()"
                      @mouseleave="scheduleHide()"

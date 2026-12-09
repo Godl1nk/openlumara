@@ -163,7 +163,7 @@
                             <div class="cache-head">
                                 <span class="popup-key">prompt cache</span>
                                 <span class="cache-hit-pct"
-                                      x-text="`${Math.round(details.cache_stats.last_hit_rate)}% hit`"></span>
+                                      x-text="`${details.cache_stats.last_hit_rate.toFixed(1)}% hit`"></span>
                             </div>
                             <div class="cache-bar" role="img"
                                  :aria-label="`Prompt cache hit rate ${details.cache_stats.last_hit_rate}%`">

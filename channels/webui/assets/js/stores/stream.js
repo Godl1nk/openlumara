@@ -190,8 +190,9 @@ function tokRatePopover() {
 
         positionPopup() {
             const rect = this.$el.getBoundingClientRect();
-            const top = Math.round(rect.bottom + 8);
-            const right = Math.max(12, Math.round(window.innerWidth - rect.right));
+            const top = Math.round(rect.bottom + 10);
+            const maxRight = Math.max(12, window.innerWidth - 310);
+            const right = Math.max(12, Math.min(Math.round(window.innerWidth - rect.right), maxRight));
             this.popupStyle = `top: ${top}px; right: ${right}px;`;
         },
 
