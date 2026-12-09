@@ -46,16 +46,52 @@ let STREAM_STORE = {
 
     finalMessage: [],
 
-    // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-24 09:29 +08:00 harness:Codex
+    // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-09 14:42 +08:00 harness:Antigravity
     tokens_per_second: null,
+    lastTimings: null,
 
     resetTokenRate() {
         this.tokens_per_second = null;
+        this.lastTimings = null;
     },
 
     applyServerTimings(timings) {
-        const rate = timings?.predicted_per_second;
+        if (!timings || typeof timings !== 'object') return;
+        const next = { ...(this.lastTimings || {}) };
+        for (const key of ['predicted_per_second', 'predicted_n', 'predicted_ms', 'prompt_per_second', 'prompt_n', 'prompt_ms', 'cache_n']) {
+            const val = Number(timings[key]);
+            if (Number.isFinite(val) && val >= 0) next[key] = val;
+        }
+        if (!(next.prompt_per_second > 0) && next.prompt_n > 0 && next.prompt_ms > 0) {
+            next.prompt_per_second = (next.prompt_n / next.prompt_ms) * 1000;
+        }
+        if (!(next.predicted_per_second > 0) && next.predicted_n > 0 && next.predicted_ms > 0) {
+            next.predicted_per_second = (next.predicted_n / next.predicted_ms) * 1000;
+        }
+        this.lastTimings = next;
+        const rate = next.predicted_per_second;
         if (Number.isFinite(rate) && rate > 0) this.tokens_per_second = rate;
+    },
+
+    applyPromptProgress(progress) {
+        if (!progress || typeof progress !== 'object') return;
+        const cache = Number(progress.cache) || 0;
+        const processed = Number(progress.processed) || 0;
+        const total = Number(progress.total) || 0;
+        const timeMs = Number(progress.time_ms) || 0;
+        const newTokens = Math.max(0, processed - cache);
+        const update = {};
+        if (cache >= 0 && total > 0) update.cache_n = cache;
+        if (newTokens > 0) update.prompt_n = newTokens;
+        if (timeMs > 0) update.prompt_ms = timeMs;
+        if (newTokens > 0 && timeMs > 0) update.prompt_per_second = (newTokens / timeMs) * 1000;
+        if (Object.keys(update).length) this.applyServerTimings(update);
+    },
+
+    hydrateChatTimings(timings) {
+        if (!timings || typeof timings !== 'object') return;
+        if (this.lastTimings !== null || this.tokens_per_second !== null) return;
+        this.applyServerTimings(timings);
     },
 
     // -- AI GENERATED CODE (GPT-6) :: 2026-12-04 17:48 +08:00 harness:Codex
@@ -140,6 +176,113 @@ function peekVisibilityData(chatId) {
                 this.peekObserver = null;
             }
             Alpine.store('stream').setEntryVisible(chatId, false);
+        }
+    };
+}
+
+// -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-09 14:42 +08:00 harness:Antigravity
+function tokRatePopover() {
+    return {
+        open: false,
+        pinned: false,
+        closeTimer: null,
+        popupStyle: '',
+
+        positionPopup() {
+            const rect = this.$el.getBoundingClientRect();
+            const top = Math.round(rect.bottom + 8);
+            const right = Math.max(12, Math.round(window.innerWidth - rect.right));
+            this.popupStyle = `top: ${top}px; right: ${right}px;`;
+        },
+
+        show() {
+            clearTimeout(this.closeTimer);
+            this.positionPopup();
+            this.open = true;
+        },
+
+        scheduleHide() {
+            if (this.pinned) return;
+            clearTimeout(this.closeTimer);
+            this.closeTimer = setTimeout(() => { this.open = false; }, 140);
+        },
+
+        togglePin() {
+            clearTimeout(this.closeTimer);
+            if (this.pinned) {
+                this.pinned = false;
+                this.open = false;
+            } else {
+                this.positionPopup();
+                this.pinned = true;
+                this.open = true;
+            }
+        },
+
+        closeAll() {
+            clearTimeout(this.closeTimer);
+            this.pinned = false;
+            this.open = false;
+        },
+
+        get timings() {
+            return Alpine.store('stream').lastTimings || Alpine.store('chat').contextBreakdown?.last_timings || null;
+        },
+
+        get cacheStats() {
+            return Alpine.store('chat').contextBreakdown?.cache_stats || null;
+        },
+
+        get isLive() {
+            return Alpine.store('stream').isStreamingChat(Alpine.store('chat').selectedChat);
+        },
+
+        get decodeRate() {
+            const rate = Alpine.store('stream').tokens_per_second ?? this.timings?.predicted_per_second;
+            return Number.isFinite(rate) && rate > 0 ? rate : null;
+        },
+
+        get prefillRate() {
+            const rate = this.timings?.prompt_per_second;
+            return Number.isFinite(rate) && rate > 0 ? rate : null;
+        },
+
+        get liveCache() {
+            const t = this.timings;
+            if (t && Number.isFinite(t.cache_n) && Number.isFinite(t.prompt_n)) {
+                const total = t.cache_n + t.prompt_n;
+                if (total > 0) {
+                    return { cached: t.cache_n, total, hitRate: (t.cache_n / total) * 100 };
+                }
+            }
+            const c = this.cacheStats;
+            if (c && c.last_total > 0) {
+                return { cached: c.last_cached, total: c.last_total, hitRate: c.last_hit_rate };
+            }
+            return null;
+        },
+
+        get timeSplit() {
+            const promptMs = this.timings?.prompt_ms || 0;
+            const genMs = this.timings?.predicted_ms || 0;
+            const total = promptMs + genMs;
+            if (total <= 0) return null;
+            const prefillPct = Math.round((promptMs / total) * 100);
+            return { promptMs, genMs, total, prefillPct, genPct: 100 - prefillPct };
+        },
+
+        fmtNum(val) {
+            return Number.isFinite(val) ? Math.round(val).toLocaleString() : '—';
+        },
+
+        fmtRate(val) {
+            if (!Number.isFinite(val) || val <= 0) return '—';
+            return (val >= 1000 ? Math.round(val).toLocaleString() : val.toFixed(1)) + ' tok/s';
+        },
+
+        fmtMs(ms) {
+            if (!Number.isFinite(ms) || ms <= 0) return '—';
+            return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)} ms`;
         }
     };
 }

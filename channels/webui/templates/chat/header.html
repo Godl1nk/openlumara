@@ -29,17 +29,109 @@
         <!-- extension slot: modules fill this via a right() macro in <module>/chat/header.html -->
         {{ extension_slot("right") }}
 
-        {# -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-24 09:29 +08:00 harness:Codex #}
+        {# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-09 14:43 +08:00 harness:Antigravity #}
         <span id="tok-rate"
+              x-data="tokRatePopover()"
               x-cloak
-              :class="{ 'is-empty': $store.stream.tokens_per_second === null }"
-              :title="$store.stream.tokens_per_second !== null ? 'Server-measured decode rate' :
-                  $store.stream.state === 'idle' ? 'Decode rate unavailable' : 'Waiting for server decode timing'"
-              :aria-label="$store.stream.tokens_per_second !== null
-                  ? 'Decode rate ' + $store.stream.tokens_per_second.toFixed(1) + ' tokens per second'
-                  : 'Decode rate unavailable'">
-            <span class="tok-rate-value" x-text="$store.stream.tokens_per_second?.toFixed(1) ?? '—'"></span>
+              tabindex="0"
+              role="button"
+              :class="{ 'is-empty': decodeRate === null, 'is-open': open }"
+              :aria-expanded="open"
+              :aria-label="decodeRate !== null
+                  ? 'Decode rate ' + decodeRate.toFixed(1) + ' tokens per second'
+                  : 'Decode rate unavailable'"
+              @mouseenter="show()"
+              @mouseleave="scheduleHide()"
+              @focus="show()"
+              @blur="scheduleHide()"
+              @click="togglePin()"
+              @click.outside="closeAll()"
+              @keydown.escape.window="if (open) closeAll()">
+            <span class="tok-rate-value" x-text="decodeRate !== null ? decodeRate.toFixed(1) : '—'"></span>
             <span class="tok-rate-unit">tok/s</span>
+
+            <template x-if="open">
+                <div class="tok-rate-popup"
+                     :style="popupStyle"
+                     @mouseenter="show()"
+                     @mouseleave="scheduleHide()"
+                     @click.stop>
+                    <div class="tok-popup-header">
+                        <span class="tok-popup-title">Throughput</span>
+                        <span class="tok-popup-badge" :class="{ 'is-live': isLive }">
+                            <span class="tok-badge-dot" x-show="isLive"></span>
+                            <span x-text="isLive ? 'LIVE' : (timings ? 'LAST TURN' : 'IDLE')"></span>
+                        </span>
+                    </div>
+
+                    <div class="tok-popup-body">
+                        <div class="tok-popup-hero">
+                            <span class="tok-hero-value" x-text="decodeRate !== null ? decodeRate.toFixed(1) : '—'"></span>
+                            <span class="tok-hero-unit">tok/s</span>
+                            <span class="tok-hero-sub"
+                                  x-text="timings?.predicted_n > 0
+                                      ? `${fmtNum(timings.predicted_n)} tok · ${fmtMs(timings.predicted_ms)}`
+                                      : (isLive ? 'evaluating prompt…' : 'no timing data yet')"></span>
+                        </div>
+
+                        <template x-if="timeSplit">
+                            <div class="tok-split-block">
+                                <div class="tok-split-bar" role="img"
+                                     :aria-label="`Prefill ${timeSplit.prefillPct}%, generation ${timeSplit.genPct}%`">
+                                    <div class="tok-bar-seg seg-prefill" :style="`width: ${timeSplit.prefillPct}%`"
+                                         :title="`Prompt eval: ${fmtMs(timeSplit.promptMs)} (${timeSplit.prefillPct}%)`"></div>
+                                    <div class="tok-bar-seg seg-decode" :style="`width: ${timeSplit.genPct}%`"
+                                         :title="`Generation: ${fmtMs(timeSplit.genMs)} (${timeSplit.genPct}%)`"></div>
+                                </div>
+                                <div class="tok-split-legend">
+                                    <span class="tok-legend-item seg-prefill">
+                                        <span class="tok-legend-dot"></span>
+                                        <span>prompt eval</span>
+                                        <span class="tok-legend-pct" x-text="`${timeSplit.prefillPct}%`"></span>
+                                    </span>
+                                    <span class="tok-legend-item seg-decode">
+                                        <span class="tok-legend-dot"></span>
+                                        <span>decode</span>
+                                        <span class="tok-legend-pct" x-text="`${timeSplit.genPct}%`"></span>
+                                    </span>
+                                </div>
+                            </div>
+                        </template>
+
+                        <div class="tok-popup-rows">
+                            <div class="tok-popup-row">
+                                <span class="tok-popup-key">prompt speed</span>
+                                <span class="tok-popup-value is-highlight" x-text="fmtRate(prefillRate)"></span>
+                            </div>
+                            <div class="tok-popup-row">
+                                <span class="tok-popup-key">decode speed</span>
+                                <span class="tok-popup-value" x-text="fmtRate(decodeRate)"></span>
+                            </div>
+                            <template x-if="timings && (timings.prompt_n > 0 || timings.prompt_ms > 0)">
+                                <div class="tok-popup-row">
+                                    <span class="tok-popup-key">prompt eval</span>
+                                    <span class="tok-popup-value"
+                                          x-text="`${fmtNum(timings.prompt_n)} new · ${fmtMs(timings.prompt_ms)}`"></span>
+                                </div>
+                            </template>
+                            <template x-if="liveCache">
+                                <div class="tok-popup-row">
+                                    <span class="tok-popup-key">prompt cache</span>
+                                    <span class="tok-popup-value is-accent"
+                                          x-text="`${liveCache.hitRate.toFixed(1)}% · ${fmtNum(liveCache.cached)} cached`"></span>
+                                </div>
+                            </template>
+                            <template x-if="cacheStats && cacheStats.turns > 1">
+                                <div class="tok-popup-row">
+                                    <span class="tok-popup-key">chat avg cache</span>
+                                    <span class="tok-popup-value"
+                                          x-text="`${cacheStats.avg_hit_rate.toFixed(1)}% · ${cacheStats.turns} turns`"></span>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+            </template>
         </span>
 
 

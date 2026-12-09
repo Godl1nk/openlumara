@@ -569,6 +569,7 @@ async function handleWebSocketMessage(data) {
                     stream.modelLoad = null;
 
                     stream.processing = token_content;
+                    stream.applyPromptProgress(token_content);
 
                     AudioManager.playProcessingSound();
                     break;
@@ -605,6 +606,7 @@ async function handleWebSocketMessage(data) {
         case "context_size":
             if (!belongsToActiveChat(data)) break;
             chat.contextBreakdown = data.content;
+            if (data.content?.last_timings) stream.hydrateChatTimings(data.content.last_timings);
             break;
 
         case "sync":

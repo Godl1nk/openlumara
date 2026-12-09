@@ -357,8 +357,17 @@ class ToolcallManager:
                 "tools": tools if tools is not None else getattr(chat, "override_tools", None),
             }
             fixed = self.channel._apply_request_tool_policy(tool_options, chat=chat)
+            round_timings = None
+            round_cache = None
+            round_metrics_saved = False
             async for token in self.channel.manager.API.send_stream(request_context, owner=chat, **tool_options):
                 token_type = token.get("type")
+
+                cache_sample = chat.extract_cache_sample(token)
+                if cache_sample is not None:
+                    round_cache = cache_sample
+                if token_type == "timings" and isinstance(token.get("content"), dict):
+                    round_timings = token.get("content")
 
                 if token_type == "content":
                     final_content.append(token.get("content"))
@@ -376,6 +385,9 @@ class ToolcallManager:
                     yield token
 
                 if token_type == "tool_calls":
+                    if not round_metrics_saved and (round_timings or round_cache):
+                        await chat.record_request_metrics(timings=round_timings, cache=round_cache)
+                        round_metrics_saved = True
                     # re-calculate current token use and yield it
                     yield {"type": "token_usage", "content": await chat.context.get_total_tokens(), "source": "estimation"}
 
@@ -390,6 +402,10 @@ class ToolcallManager:
                         tools=fixed
                     ):
                         yield sub_token
+
+            if not round_metrics_saved and (round_timings or round_cache):
+                await chat.record_request_metrics(timings=round_timings, cache=round_cache)
+                round_metrics_saved = True
 
             # if we're finally out of the recursive call loop (so, this was the last toolcall)
             # we return the final message for the caller (usually the channel) to do stuff with

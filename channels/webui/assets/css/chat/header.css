@@ -44,6 +44,7 @@ header {
         }
 
         #tok-rate {
+            position: relative;
             display: inline-flex;
             align-items: baseline;
             justify-content: center;
@@ -60,6 +61,17 @@ header {
             font-variant-numeric: tabular-nums;
             white-space: nowrap;
             color: var(--text-secondary);
+            cursor: pointer;
+            transition: border-color 160ms ease, background-color 160ms ease, box-shadow 180ms ease;
+
+            &:hover,
+            &.is-open,
+            &:focus-visible {
+                border-color: color-mix(in srgb, var(--accent) 68%, var(--border-color));
+                background: color-mix(in srgb, var(--accent) 9%, var(--bg-secondary));
+                box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+                outline: none;
+            }
 
             .tok-rate-value {
                 color: var(--accent);
@@ -74,6 +86,202 @@ header {
             &.is-empty .tok-rate-value {
                 color: var(--text-secondary);
                 opacity: 0.55;
+            }
+
+            /* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-09 14:43 +08:00 harness:Antigravity */
+            .tok-rate-popup {
+                position: fixed;
+                z-index: 90;
+                min-width: 276px;
+                max-width: min(320px, calc(100vw - 24px));
+                padding: 12px 14px;
+                background: color-mix(in srgb, var(--bg-secondary) 94%, var(--bg-primary));
+                backdrop-filter: blur(14px);
+                -webkit-backdrop-filter: blur(14px);
+                border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border-color));
+                border-radius: var(--radius-md);
+                box-shadow:
+                    0 12px 30px rgba(0, 0, 0, 0.38),
+                    0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent) inset;
+                font-size: 0.75rem;
+                line-height: 1.35;
+                color: var(--text-primary);
+                white-space: normal;
+                text-align: left;
+                cursor: default;
+                transform-origin: top right;
+                animation: tokPopupIn 160ms cubic-bezier(0.22, 1, 0.36, 1);
+
+                --tok-prefill: color-mix(in srgb, var(--accent) 45%, #6fd3e8);
+                --tok-decode: var(--accent);
+
+                .tok-popup-header {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 8px;
+                    margin-bottom: 8px;
+                }
+
+                .tok-popup-title {
+                    font-weight: 700;
+                    color: var(--text-secondary);
+                    text-transform: uppercase;
+                    letter-spacing: 0.05em;
+                    font-size: 0.65rem;
+                }
+
+                .tok-popup-badge {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 5px;
+                    padding: 2px 6px;
+                    border-radius: var(--radius-full, 999px);
+                    background: var(--bg-tertiary);
+                    border: 1px solid var(--border-color);
+                    color: var(--text-muted);
+                    font-size: 0.62rem;
+                    font-weight: 600;
+                    letter-spacing: 0.04em;
+
+                    &.is-live {
+                        color: var(--accent);
+                        border-color: color-mix(in srgb, var(--accent) 40%, var(--border-color));
+                        background: color-mix(in srgb, var(--accent) 12%, transparent);
+                    }
+
+                    .tok-badge-dot {
+                        width: 5px;
+                        height: 5px;
+                        border-radius: 50%;
+                        background: var(--accent);
+                        box-shadow: 0 0 6px var(--accent);
+                    }
+                }
+
+                .tok-popup-body {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 11px;
+                }
+
+                .tok-popup-hero {
+                    display: flex;
+                    align-items: baseline;
+                    flex-wrap: wrap;
+                    gap: 4px 7px;
+
+                    .tok-hero-value {
+                        font-size: 1.75rem;
+                        font-weight: 700;
+                        line-height: 1;
+                        letter-spacing: -0.02em;
+                        color: var(--accent);
+                        font-variant-numeric: tabular-nums;
+                    }
+
+                    .tok-hero-unit {
+                        font-size: 0.85rem;
+                        font-weight: 600;
+                        color: var(--text-secondary);
+                    }
+
+                    .tok-hero-sub {
+                        color: var(--text-muted);
+                        font-size: 0.7rem;
+                        margin-left: auto;
+                        font-variant-numeric: tabular-nums;
+                    }
+                }
+
+                .tok-split-block {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 6px;
+                }
+
+                .tok-split-bar {
+                    display: flex;
+                    width: 100%;
+                    height: 10px;
+                    border-radius: var(--radius-full);
+                    overflow: hidden;
+                    background: var(--bg-tertiary);
+                    border: 1px solid var(--border-color);
+
+                    .tok-bar-seg {
+                        height: 100%;
+                        min-width: 0;
+                        transition: width 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+
+                        &.seg-prefill { background: var(--tok-prefill); }
+                        &.seg-decode { background: var(--tok-decode); }
+                    }
+                }
+
+                .tok-split-legend {
+                    display: flex;
+                    justify-content: space-between;
+                    gap: 12px;
+
+                    .tok-legend-item {
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 6px;
+                        font-size: 0.69rem;
+                        color: var(--text-secondary);
+
+                        .tok-legend-dot {
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 2px;
+                            flex-shrink: 0;
+                        }
+
+                        &.seg-prefill .tok-legend-dot { background: var(--tok-prefill); }
+                        &.seg-decode .tok-legend-dot { background: var(--tok-decode); }
+
+                        .tok-legend-pct {
+                            color: var(--text-muted);
+                            font-variant-numeric: tabular-nums;
+                        }
+                    }
+                }
+
+                .tok-popup-rows {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 5px;
+                    padding-top: 10px;
+                    border-top: 1px solid var(--border-color);
+
+                    .tok-popup-row {
+                        display: flex;
+                        justify-content: space-between;
+                        align-items: baseline;
+                        gap: 12px;
+
+                        .tok-popup-key {
+                            color: var(--text-muted);
+                            white-space: nowrap;
+                        }
+
+                        .tok-popup-value {
+                            text-align: right;
+                            color: var(--text-primary);
+                            font-variant-numeric: tabular-nums;
+
+                            &.is-highlight {
+                                font-weight: 600;
+                            }
+
+                            &.is-accent {
+                                color: var(--accent);
+                                font-weight: 600;
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -143,6 +351,17 @@ header {
             width: 20px;
             height: 20px;
         }
+    }
+}
+
+@keyframes tokPopupIn {
+    from {
+        opacity: 0;
+        transform: translateY(-5px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
     }
 }
 

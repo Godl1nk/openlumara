@@ -33,6 +33,14 @@ def _generation_timings(packet):
         if count and elapsed:
             rate = _positive_number(count / elapsed * 1000)
 
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-09 14:38 +08:00 harness:Antigravity
+    prompt_rate = _positive_number(timings.pop("prompt_per_second", None))
+    if prompt_rate is None:
+        prompt_count = _positive_number(timings.get("prompt_n"))
+        prompt_elapsed = _positive_number(timings.get("prompt_ms"))
+        if prompt_count and prompt_elapsed:
+            prompt_rate = _positive_number(prompt_count / prompt_elapsed * 1000)
+
     metrics, usage = packet.get("metrics"), packet.get("usage")
     if rate is None and isinstance(metrics, dict) and isinstance(usage, dict):
         elapsed = _positive_number(metrics.get("generation_time_ms"))
@@ -43,9 +51,19 @@ def _generation_timings(packet):
             rate = _positive_number(intervals / elapsed * 1000)
             if rate is not None:
                 timings["predicted_ms"] = elapsed
+    if prompt_rate is None and isinstance(metrics, dict) and isinstance(usage, dict):
+        prompt_elapsed = _positive_number(metrics.get("prompt_time_ms"))
+        prompt_count = _positive_number(usage.get("prompt_tokens"))
+        if prompt_elapsed and prompt_count:
+            prompt_rate = _positive_number(prompt_count / prompt_elapsed * 1000)
+            if prompt_rate is not None:
+                timings["prompt_ms"] = prompt_elapsed
+                timings["prompt_n"] = int(prompt_count)
 
     if rate is not None:
         timings["predicted_per_second"] = rate
+    if prompt_rate is not None:
+        timings["prompt_per_second"] = prompt_rate
     return timings
 
 

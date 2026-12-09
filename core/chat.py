@@ -82,6 +82,72 @@ class Chat:
             self.data["token_usage_mark"] = 0
 
         await self.save()
+
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-09 14:38 +08:00 harness:Antigravity
+    @staticmethod
+    def extract_cache_sample(token):
+        """Extract (cached_tokens, total_prompt_tokens) from a stream token or None."""
+        if not isinstance(token, dict):
+            return None
+        token_type = token.get("type")
+        content = token.get("content")
+        if token_type == "timings" and isinstance(content, dict):
+            cached = content.get("cache_n")
+            prompt_new = content.get("prompt_n")
+            if isinstance(cached, (int, float)) and isinstance(prompt_new, (int, float)):
+                total = int(cached) + int(prompt_new)
+                if total > 0 and cached >= 0:
+                    return (int(cached), total)
+        elif token_type == "token_usage":
+            usage = token.get("usage")
+            if isinstance(usage, dict):
+                details = usage.get("prompt_tokens_details") or {}
+                cached = details.get("cached_tokens")
+                total = usage.get("prompt_tokens")
+                if isinstance(cached, (int, float)) and isinstance(total, (int, float)) and total > 0 and cached >= 0:
+                    return (min(int(cached), int(total)), int(total))
+        elif token_type == "prompt_progress" and isinstance(content, dict):
+            cached = content.get("cache")
+            total = content.get("total")
+            if isinstance(cached, (int, float)) and isinstance(total, (int, float)) and total > 0 and cached >= 0:
+                return (min(int(cached), int(total)), int(total))
+        return None
+
+    async def record_request_metrics(self, timings=None, cache=None):
+        """Persist per-chat prompt cache hit stats and latest server timing breakdown."""
+        changed = False
+        if cache is not None:
+            cached, total = int(cache[0]), int(cache[1])
+            if total > 0 and 0 <= cached <= total:
+                prev = self.data.get("cache_stats") if isinstance(self.data.get("cache_stats"), dict) else {}
+                total_cached = int(prev.get("total_cached", 0)) + cached
+                total_prompt = int(prev.get("total_prompt", 0)) + total
+                turns = int(prev.get("turns", 0)) + 1
+                self.data["cache_stats"] = {
+                    "last_cached": cached,
+                    "last_total": total,
+                    "last_hit_rate": round((cached / total) * 100, 1),
+                    "total_cached": total_cached,
+                    "total_prompt": total_prompt,
+                    "avg_hit_rate": round((total_cached / total_prompt) * 100, 1) if total_prompt > 0 else 0.0,
+                    "turns": turns,
+                }
+                changed = True
+
+        if isinstance(timings, dict):
+            keep = ("predicted_per_second", "predicted_n", "predicted_ms",
+                    "prompt_per_second", "prompt_n", "prompt_ms", "cache_n")
+            compact = {}
+            for key in keep:
+                val = timings.get(key)
+                if isinstance(val, (int, float)) and not isinstance(val, bool) and val >= 0:
+                    compact[key] = round(val, 2) if isinstance(val, float) else val
+            if compact:
+                self.data["last_timings"] = compact
+                changed = True
+
+        if changed:
+            await self.save()
     # ----------------
 
     # ----------------
@@ -96,6 +162,8 @@ class Chat:
         # reset stored token usage data
         await self.set("token_usage", 0)
         self.data["token_usage_mark"] = 0
+        self.data["cache_stats"] = None
+        self.data["last_timings"] = None
 
         await self.save()
 
@@ -397,6 +465,9 @@ class Chat:
         tc_response = None
         tool_calls_occurred = False
         fetched_token_usage = False
+        round_timings = None
+        round_cache = None
+        round_metrics_saved = False
 
         # and stream the response to the caller of this method
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:53 +08:00 harness:Antigravity
@@ -425,6 +496,12 @@ class Chat:
                 # always yield the token to the caller
                 yield token
 
+                cache_sample = self.extract_cache_sample(token)
+                if cache_sample is not None:
+                    round_cache = cache_sample
+                if token_type == "timings" and isinstance(token.get("content"), dict):
+                    round_timings = token.get("content")
+
                 if token_type == "content":
                     # this is a normal piece of streamed text
                     final_content.append(token.get("content"))
@@ -434,6 +511,9 @@ class Chat:
                     # yay toolcall arg streaming!
                     pass
                 elif token_type == "tool_calls":
+                    if not round_metrics_saved and (round_timings or round_cache):
+                        await self.record_request_metrics(timings=round_timings, cache=round_cache)
+                        round_metrics_saved = True
                     tool_calls_occurred = True
                     async for subtoken in self._handle_streaming_toolcalls(token, final_content, final_reasoning, fixed_tools):
                         if subtoken.get("type") == "final":
@@ -465,6 +545,10 @@ class Chat:
                 pass
         except Exception as e:
             yield await self.throw_stream_error(core.detail_error(e))
+
+        if not round_metrics_saved and (round_timings or round_cache):
+            await self.record_request_metrics(timings=round_timings, cache=round_cache)
+            round_metrics_saved = True
 
         if tool_calls_occurred:
             # if tool calls occurred, tc_manager has already added the final

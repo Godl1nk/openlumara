@@ -526,7 +526,9 @@ Hard rules:
             "system_prompt": {"tokens": sysprompt_size_tokens, "words": sysprompt_size_words},
             "tools": {"active": tools_amount, "tokens": tool_array_size_tokens, "words": tool_array_size_words},
             "message_history": {"tokens": message_hist_size_tokens, "words": message_hist_size_words},
-            "end_prompt": {"tokens": histend_size_tokens, "words": histend_size_words}
+            "end_prompt": {"tokens": histend_size_tokens, "words": histend_size_words},
+            "cache_stats": self.chat.data.get("cache_stats"),
+            "last_timings": self.chat.data.get("last_timings"),
         }
 
         return size
