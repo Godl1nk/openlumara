@@ -136,6 +136,24 @@ def _extract_tool_patch(tool_name: str, args: dict) -> dict | None:
     if not isinstance(args, dict):
         return None
     if tool_name == "edit":
+        edits = args.get("edits")
+        if isinstance(edits, list) and edits:
+            old_parts = []
+            new_parts = []
+            for block in edits[:6]:
+                if isinstance(block, dict):
+                    old_val = str(block.get("oldText") or block.get("old_string") or block.get("old") or "")
+                    new_val = str(block.get("newText") or block.get("new_string") or block.get("new") or "")
+                    if old_val:
+                        old_parts.append(old_val)
+                    if new_val:
+                        new_parts.append(new_val)
+            if old_parts or new_parts:
+                return {
+                    "kind": "edit",
+                    "old": "\n---\n".join(old_parts)[:1400],
+                    "new": "\n---\n".join(new_parts)[:1400],
+                }
         old_text = str(args.get("oldText") or args.get("old_string") or args.get("old") or "")
         new_text = str(args.get("newText") or args.get("new_string") or args.get("new") or "")
         if old_text or new_text:
@@ -881,7 +899,8 @@ class PiCoderRunner:
             call_id = str(event.get("toolCallId") or "")
             is_error = bool(event.get("isError"))
             duration_ms = event.get("durationMs")
-            preview = _extract_result_text(event.get("result"))
+            result_obj = event.get("result")
+            preview = _extract_result_text(result_obj)
             record = active_tools.get(call_id)
             if record is not None:
                 record["status"] = "error" if is_error else "done"
@@ -890,6 +909,14 @@ class PiCoderRunner:
                     record["duration_ms"] = int(round(duration_ms))
                 if preview:
                     record["output_preview"] = preview[:_MAX_PREVIEW_CHARS]
+                if isinstance(result_obj, dict) and isinstance(result_obj.get("details"), dict):
+                    details = result_obj["details"]
+                    diff_text = str(details.get("diff") or details.get("patch") or "").strip()
+                    if diff_text:
+                        record["patch"] = {
+                            "kind": "diff",
+                            "diff": diff_text[:2800],
+                        }
             state.current_tool = ""
 
     async def run_task(

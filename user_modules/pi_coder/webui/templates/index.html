@@ -142,6 +142,15 @@
                                     </button>
                                     <div class="pi-step-body"
                                          x-show="$store.piCoder.stepExpanded(step)">
+                                        <template x-if="step.patch && step.patch.kind === 'diff'">
+                                            <div class="pi-diff-lines">
+                                                <template x-for="(line, lineIdx) in (step.patch.diff || '').split('\n')" :key="lineIdx">
+                                                    <div class="pi-diff-line"
+                                                         :class="line.startsWith('+') ? 'is-add' : (line.startsWith('-') ? 'is-del' : '')"
+                                                         x-text="line"></div>
+                                                </template>
+                                            </div>
+                                        </template>
                                         <template x-if="step.patch && step.patch.kind === 'edit'">
                                             <div class="pi-diff-box">
                                                 <pre class="pi-diff-old" x-show="step.patch.old" x-text="'- ' + step.patch.old.replace(/\n/g, '\n- ')"></pre>
@@ -152,7 +161,7 @@
                                             <pre class="pi-step-out" x-text="step.patch.content"></pre>
                                         </template>
                                         <pre class="pi-step-out"
-                                             x-show="step.output_preview"
+                                             x-show="step.output_preview && !(step.patch && step.patch.kind === 'diff')"
                                              x-text="step.output_preview"></pre>
                                     </div>
                                 </div>
