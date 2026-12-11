@@ -1,4 +1,4 @@
-// -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:20 +08:00 harness:Antigravity
+// -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:26 +08:00 harness:Antigravity
 (() => {
     const prefix = "/api/ext/pi_coder/";
     const endpoint = (route, params = {}) => {
@@ -6,6 +6,11 @@
         return prefix + route + (qs ? "?" + qs : "");
     };
     const errMsg = error => typeof error === "string" ? error : error?.message || "Pi Coder request failed.";
+    const esc = value => String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
 
     const PI_ICON_SVG =
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" ' +
@@ -80,6 +85,254 @@
         }, { once: true });
     }
 
+    // -- Live Pi Terminal HTML renderer (shared by inline Process view) --------
+    function toolPromptSymbol(toolName) {
+        if (toolName === "bash" || toolName === "powershell") return "$";
+        if (toolName === "edit" || toolName === "write") return "✎";
+        if (toolName === "read") return "◉";
+        if (toolName === "grep" || toolName === "find") return "⌕";
+        if (toolName === "ls") return "⊞";
+        return "▸";
+    }
+
+    function renderDiffHtml(diffText) {
+        return String(diffText || "").split("\n").map(line => {
+            const cls = line.startsWith("+") ? "is-add" : (line.startsWith("-") ? "is-del" : "");
+            return `<div class="pi-diff-line ${cls}">${esc(line)}</div>`;
+        }).join("");
+    }
+
+    function renderStreamEntriesHtml(run) {
+        const entries = Array.isArray(run.stream_log) && run.stream_log.length
+            ? run.stream_log
+            : (run.tool_events || []).map(ev => ({...ev, kind: "tool"}));
+
+        const parts = [];
+        for (const item of entries) {
+            if (item.kind === "thinking") {
+                const text = String(item.text || "").trim();
+                if (!text) continue;
+                parts.push(
+                    `<div class="pi-term-think">` +
+                    `<div class="pi-term-think-label">thinking</div>` +
+                    `<pre class="pi-term-think-text">${esc(text)}</pre>` +
+                    `</div>`
+                );
+                continue;
+            }
+            if (item.kind === "text") {
+                const text = String(item.text || "").trim();
+                if (!text) continue;
+                parts.push(`<pre class="pi-term-text">${esc(text)}</pre>`);
+                continue;
+            }
+            // Tool execution block
+            const toolName = item.tool || "tool";
+            const sym = toolPromptSymbol(toolName);
+            const dur = item.status === "running"
+                ? "live…"
+                : (item.duration_ms != null ? `${item.duration_ms}ms` : "");
+            const statusCls = item.status === "running" ? "is-running" : (item.is_error ? "is-error" : "is-done");
+
+            let bodyHtml = "";
+            if (item.patch?.kind === "diff" && item.patch.diff) {
+                bodyHtml += `<div class="pi-diff-lines">${renderDiffHtml(item.patch.diff)}</div>`;
+            } else if (item.patch?.kind === "edit") {
+                let editLines = "";
+                if (item.patch.old) {
+                    editLines += renderDiffHtml("- " + String(item.patch.old).replace(/\n/g, "\n- "));
+                }
+                if (item.patch.new) {
+                    editLines += renderDiffHtml("+ " + String(item.patch.new).replace(/\n/g, "\n+ "));
+                }
+                if (editLines) bodyHtml += `<div class="pi-diff-lines">${editLines}</div>`;
+            } else if (item.patch?.kind === "write" && item.patch.content) {
+                const allLines = String(item.patch.content).split("\n");
+                const shown = allLines.slice(0, 26).join("\n");
+                const extra = allLines.length > 26 ? `\n… (+${allLines.length - 26} more lines)` : "";
+                bodyHtml += `<pre class="pi-term-code">${esc(shown + extra)}</pre>`;
+            }
+
+            if (item.output_preview && !(item.patch?.kind === "diff") && (toolName === "bash" || toolName === "powershell" || item.is_error || item.status === "running")) {
+                bodyHtml += `<pre class="pi-term-out">${esc(item.output_preview)}</pre>`;
+            }
+
+            parts.push(
+                `<div class="pi-term-tool ${statusCls}">` +
+                `<div class="pi-term-tool-line">` +
+                `<span class="pi-term-sym">${esc(sym)}</span>` +
+                `<span class="pi-term-cmd">${esc(toolName === "bash" || toolName === "powershell" ? (item.summary || toolName) : `${toolName} ${item.summary || ""}`.trim())}</span>` +
+                `<span class="pi-term-dur">${esc(dur)}</span>` +
+                `</div>` +
+                (bodyHtml ? `<div class="pi-term-tool-body">${bodyHtml}</div>` : "") +
+                `</div>`
+            );
+        }
+
+        if (!parts.length) {
+            const msg = run.status === "running"
+                ? (run.current_tool === "thinking" ? "Thinking…" : "Starting Pi agent…")
+                : (run.assistant_text || "Completed.");
+            parts.push(`<div class="pi-term-waiting">${esc(msg)}</div>`);
+        }
+
+        if (run.error) {
+            parts.push(`<div class="pi-term-error">${esc(run.error)}</div>`);
+        }
+        if (run.status === "running") {
+            parts.push(`<div class="pi-term-cursor-line"><span class="pi-term-cursor">▋</span></div>`);
+        }
+        return parts.join("");
+    }
+
+    function runSignature(run) {
+        if (!run) return "none";
+        const log = Array.isArray(run.stream_log) ? run.stream_log : [];
+        const last = log.length ? log[log.length - 1] : null;
+        const lastSig = last
+            ? `${last.id}:${last.status || ""}:${(last.text || "").length}:${(last.output_preview || "").length}:${last.patch?.kind || ""}`
+            : "";
+        return `${run.run_id}|${run.status}|${run.elapsed_sec}|${run.turns}|${log.length}|${lastSig}|${run.current_tool || ""}|${run.usage?.totalTokens || 0}`;
+    }
+
+    function renderInlineTerminal(container, run) {
+        const sig = runSignature(run);
+        if (container.dataset.piSig === sig) return;
+        container.dataset.piSig = sig;
+        if (run?.run_id) container.dataset.piRunId = run.run_id;
+
+        const prevScroll = container.querySelector(".pi-term-scroll");
+        const wasAtBottom = !prevScroll || (prevScroll.scrollHeight - prevScroll.scrollTop - prevScroll.clientHeight) < 36;
+        const savedTop = prevScroll ? prevScroll.scrollTop : 0;
+
+        if (!run) {
+            container.innerHTML =
+                `<div class="pi-term-head">` +
+                `<div class="pi-term-title"><span class="pi-dot is-running"></span><strong>pi</strong><span class="pi-term-sub">connecting…</span></div>` +
+                `</div>` +
+                `<div class="pi-term-scroll"><div class="pi-term-waiting">Starting Pi coding session… <span class="pi-term-cursor">▋</span></div></div>`;
+            return;
+        }
+
+        const isRunning = run.status === "running";
+        const dotCls = isRunning ? "is-running" : (run.status === "done" ? "is-done" : "is-error");
+        const tok = run.usage?.totalTokens ? `${Number(run.usage.totalTokens).toLocaleString()} tok` : "";
+        const contBadge = run.continued_session ? `<span class="pi-tag">continued</span>` : "";
+        const stopBtn = isRunning
+            ? `<button type="button" class="pi-btn pi-btn-xs pi-btn-danger" data-pi-action="stop" data-run-id="${esc(run.run_id)}">Stop</button>`
+            : "";
+        const drawerBtn = run.run_id
+            ? `<button type="button" class="pi-btn pi-btn-xs" data-pi-action="drawer" data-run-id="${esc(run.run_id)}">Drawer</button>`
+            : "";
+
+        container.innerHTML =
+            `<div class="pi-term-head">` +
+            `<div class="pi-term-title">` +
+            `<span class="pi-term-dot ${dotCls}"></span>` +
+            `<strong>pi</strong>` +
+            `<span class="pi-term-ws">${esc(run.workspace || "default")}</span>` +
+            `<span class="pi-term-sub">${esc(run.model || "")}</span>` +
+            contBadge +
+            `</div>` +
+            `<div class="pi-term-actions">` +
+            (tok ? `<span class="pi-term-stat">${esc(tok)}</span>` : "") +
+            `<span class="pi-term-stat">${esc((run.elapsed_sec ?? 0) + "s")}</span>` +
+            drawerBtn +
+            stopBtn +
+            `</div>` +
+            `</div>` +
+            `<div class="pi-term-scroll">${renderStreamEntriesHtml(run)}</div>`;
+
+        const scrollEl = container.querySelector(".pi-term-scroll");
+        if (scrollEl) {
+            if (wasAtBottom) {
+                scrollEl.scrollTop = scrollEl.scrollHeight;
+            } else {
+                scrollEl.scrollTop = savedTop;
+            }
+        }
+    }
+
+    function extractRunIdFromCard(card) {
+        if (card.dataset.piRunId) return card.dataset.piRunId;
+        const resp = card.querySelector(".response-row");
+        if (!resp) return "";
+        const text = resp.textContent || "";
+        const match = text.match(/\brun_id\b[\s:="']*([a-f0-9]{8,16})/i);
+        return match ? match[1] : "";
+    }
+
+    function isPiCoderRunCard(card) {
+        const nameEl = card.querySelector(":scope > .header .name");
+        if (!nameEl) return false;
+        const label = (nameEl.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+        return label === "pi: coder run" || label === "pi_coder_run";
+    }
+
+    function syncInlineProcessTerminals(store) {
+        const root = document.getElementById("messages");
+        if (!root || !store) return;
+
+        const cards = root.querySelectorAll(".tool-call-card");
+        for (const card of cards) {
+            if (!isPiCoderRunCard(card)) continue;
+            const body = card.querySelector(":scope > .body");
+            if (!body) continue;
+
+            let term = body.querySelector(":scope > .pi-inline-term");
+            if (!term) {
+                term = document.createElement("div");
+                term.className = "pi-inline-term";
+                term.addEventListener("click", event => {
+                    const btn = event.target.closest("[data-pi-action]");
+                    if (!btn) return;
+                    event.stopPropagation();
+                    const action = btn.dataset.piAction;
+                    const runId = btn.dataset.runId;
+                    if (action === "stop" && runId) store.cancel(runId);
+                    if (action === "drawer" && runId) store.openRun(runId);
+                });
+                body.prepend(term);
+            }
+
+            const isPending = card.classList.contains("tool-pending");
+            if (isPending) {
+                const liveRun = store.activeDetail || store.activeRun;
+                if (liveRun?.run_id) card.dataset.piRunId = liveRun.run_id;
+                renderInlineTerminal(term, liveRun);
+            } else {
+                const runId = extractRunIdFromCard(card);
+                if (runId) {
+                    card.dataset.piRunId = runId;
+                    const cached = store.runCache[runId];
+                    if (cached) {
+                        renderInlineTerminal(term, cached);
+                    } else {
+                        store.fetchRunCached(runId);
+                    }
+                }
+            }
+        }
+    }
+
+    function watchProcessCards() {
+        const attach = () => {
+            const messagesEl = document.getElementById("messages");
+            if (!messagesEl) return false;
+            const observer = new MutationObserver(() => {
+                const store = window.Alpine?.store?.("piCoder");
+                if (store) syncInlineProcessTerminals(store);
+            });
+            observer.observe(messagesEl, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+            return true;
+        };
+        if (attach()) return;
+        const bodyObs = new MutationObserver(() => {
+            if (attach()) bodyObs.disconnect();
+        });
+        bodyObs.observe(document.body, { childList: true, subtree: true });
+    }
+
     document.addEventListener("alpine:init", () => {
         Alpine.store("piCoder", {
             open: false,
@@ -89,11 +342,14 @@
             piError: "",
             binding: null,
             active: [],
+            activeDetail: null,
             recent: [],
             sessions: [],
             workspaces: [],
             selectedId: "",
             selected: null,
+            runCache: {},
+            _fetchingRuns: {},
             expandedSteps: {},
             filePreview: null,
             filesWorkspace: "",
@@ -104,6 +360,7 @@
 
             init() {
                 mountSidebarButton();
+                watchProcessCards();
                 this._watchTimer = setInterval(() => {
                     const streamStore = Alpine.store("stream");
                     const chatStore = Alpine.store("chat");
@@ -115,7 +372,7 @@
                     if (chatChanged || this.open || this.active.length > 0 || generating) {
                         this.refresh(false);
                     }
-                }, 900);
+                }, 450);
                 this.refresh(false);
             },
 
@@ -198,7 +455,6 @@
             stepExpanded(step) {
                 if (!step) return false;
                 if (step.id in this.expandedSteps) return Boolean(this.expandedSteps[step.id]);
-                // Auto-expand running tools and edit/write diffs so live coding stays visible.
                 return step.status === "running" || Boolean(step.patch);
             },
 
@@ -257,12 +513,28 @@
                 await this.refresh(false);
             },
 
+            async fetchRunCached(runId) {
+                if (!runId || this._fetchingRuns[runId]) return;
+                this._fetchingRuns[runId] = true;
+                try {
+                    const detail = await simpleApiFetch(endpoint("run", {id: runId}));
+                    this.runCache = {...this.runCache, [runId]: detail};
+                    syncInlineProcessTerminals(this);
+                } catch (_) {
+                    // Ignore missing historical runs.
+                } finally {
+                    delete this._fetchingRuns[runId];
+                }
+            },
+
             async selectRun(runId) {
                 if (!runId) return;
                 this.selectedId = runId;
                 this.filePreview = null;
                 try {
-                    this.selected = await simpleApiFetch(endpoint("run", {id: runId}));
+                    const detail = await simpleApiFetch(endpoint("run", {id: runId}));
+                    this.selected = detail;
+                    this.runCache = {...this.runCache, [runId]: detail};
                 } catch (error) {
                     Alpine.store("ui").toast(errMsg(error));
                 }
@@ -326,6 +598,7 @@
 
             async refresh(forceDetail) {
                 try {
+                    const prevActiveId = this.activeRun?.run_id || "";
                     const snap = await simpleApiFetch(endpoint("status"));
                     this.piAvailable = snap.pi_available;
                     this.piError = snap.pi_error || "";
@@ -336,19 +609,39 @@
                     this.workspaces = snap.workspaces || [];
                     syncSidebarButton(this);
 
+                    const currentActiveId = this.activeRun?.run_id || "";
+                    if (currentActiveId) {
+                        const detail = await simpleApiFetch(endpoint("run", {id: currentActiveId}));
+                        this.activeDetail = detail;
+                        this.runCache = {...this.runCache, [currentActiveId]: detail};
+                    } else {
+                        this.activeDetail = null;
+                        if (prevActiveId) {
+                            await this.fetchRunCached(prevActiveId);
+                        }
+                    }
+
                     if (this.active.length > 0 && (!this.selectedId || this.selected?.status !== "running")) {
                         this.selectedId = this.active[0].run_id;
                     } else if (!this.selectedId && this.recent.length > 0) {
                         this.selectedId = this.recent[0].run_id;
                     }
 
-                    if (this.open && this.tab === "live" && this.selectedId && (forceDetail || this.selected?.status === "running" || this.selected?.run_id !== this.selectedId || this.active.some(item => item.run_id === this.selectedId))) {
-                        this.selected = await simpleApiFetch(endpoint("run", {id: this.selectedId}));
+                    if (this.open && this.tab === "live" && this.selectedId) {
+                        if (this.activeDetail && this.activeDetail.run_id === this.selectedId) {
+                            this.selected = this.activeDetail;
+                        } else if (forceDetail || this.selected?.status === "running" || this.selected?.run_id !== this.selectedId) {
+                            const detail = await simpleApiFetch(endpoint("run", {id: this.selectedId}));
+                            this.selected = detail;
+                            this.runCache = {...this.runCache, [this.selectedId]: detail};
+                        }
                     }
                     if (this.open && this.tab === "files" && !this.filesWorkspace && this.workspaces.length > 0) {
                         this.filesWorkspace = this.binding?.workspace_path || this.workspaces[0].path;
                         this.loadFiles(this.filesWorkspace);
                     }
+
+                    syncInlineProcessTerminals(this);
                 } catch (_) {
                     // Ignore transient polling failures.
                 }
@@ -357,8 +650,12 @@
     });
 
     if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", mountSidebarButton, { once: true });
+        document.addEventListener("DOMContentLoaded", () => {
+            mountSidebarButton();
+            watchProcessCards();
+        }, { once: true });
     } else {
         mountSidebarButton();
+        watchProcessCards();
     }
 })();

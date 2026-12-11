@@ -229,6 +229,7 @@ class PiRunState:
     current_tool: str = ""
     last_line: str = ""
     tool_events: list = field(default_factory=list)
+    stream_log: list = field(default_factory=list)
     files_changed: list = field(default_factory=list)
     thinking_text: str = ""
     assistant_text: str = ""
@@ -272,6 +273,7 @@ class PiRunState:
         payload.update({
             "task": self.task,
             "tool_events": list(self.tool_events),
+            "stream_log": list(self.stream_log),
             "thinking_text": self.thinking_text,
             "assistant_text": self.assistant_text or self.live_text,
             "live_text": self.live_text,
@@ -800,6 +802,7 @@ class PiCoderRunner:
 
         if event_type == "turn_start":
             state.turns += 1
+            stream_blocks.clear()
             return
 
         if event_type == "message_update":
@@ -816,22 +819,46 @@ class PiCoderRunner:
                         state.current_tool = "thinking"
                     if delta:
                         state.thinking_text = (state.thinking_text + delta)[-_MAX_THINKING_CHARS:]
+                        # Append to current trailing thinking block in chronological terminal log.
+                        if state.stream_log and state.stream_log[-1].get("kind") == "thinking":
+                            prev_text = state.stream_log[-1].get("text", "")
+                            state.stream_log[-1]["text"] = (prev_text + delta)[-_MAX_THINKING_CHARS:]
+                        else:
+                            state.stream_log.append({
+                                "id": f"think-{state.turns}-{len(state.stream_log)}",
+                                "kind": "thinking",
+                                "text": delta[-_MAX_THINKING_CHARS:],
+                            })
                         tail = state.thinking_text.strip().splitlines()
                         if tail:
                             state.last_line = tail[-1][:140]
                 elif sub_type == "text_delta":
                     if state.current_tool == "thinking":
                         state.current_tool = ""
-                    stream_blocks[idx] = stream_blocks.get(idx, "") + str(sub.get("delta") or "")
+                    delta = str(sub.get("delta") or "")
+                    stream_blocks[idx] = stream_blocks.get(idx, "") + delta
                     state.live_text = "".join(stream_blocks[key] for key in sorted(stream_blocks))
+                    if delta:
+                        if state.stream_log and state.stream_log[-1].get("kind") == "text":
+                            prev_text = state.stream_log[-1].get("text", "")
+                            state.stream_log[-1]["text"] = (prev_text + delta)[-6000:]
+                        else:
+                            state.stream_log.append({
+                                "id": f"text-{state.turns}-{len(state.stream_log)}",
+                                "kind": "text",
+                                "text": delta[-6000:],
+                            })
                     tail = state.live_text.strip().splitlines()
                     if tail:
                         state.last_line = tail[-1][:140]
                 elif sub_type == "text_end":
                     if state.current_tool == "thinking":
                         state.current_tool = ""
-                    stream_blocks[idx] = str(sub.get("content") or "")
+                    final_text = str(sub.get("content") or "")
+                    stream_blocks[idx] = final_text
                     state.live_text = "".join(stream_blocks[key] for key in sorted(stream_blocks))
+                    if final_text and state.stream_log and state.stream_log[-1].get("kind") == "text":
+                        state.stream_log[-1]["text"] = final_text[-6000:]
                 elif sub_type == "error":
                     err_obj = sub.get("error")
                     if isinstance(err_obj, dict):
@@ -863,6 +890,7 @@ class PiCoderRunner:
             state.last_line = state.current_tool[:140]
             record = {
                 "id": call_id,
+                "kind": "tool",
                 "tool": tool_name,
                 "summary": summary,
                 "status": "running",
@@ -873,8 +901,11 @@ class PiCoderRunner:
             }
             active_tools[call_id] = record
             state.tool_events.append(record)
+            state.stream_log.append(record)
             if len(state.tool_events) > _MAX_TOOL_EVENTS:
                 state.tool_events = state.tool_events[-_MAX_TOOL_EVENTS:]
+            if len(state.stream_log) > _MAX_TOOL_EVENTS * 2:
+                state.stream_log = state.stream_log[-_MAX_TOOL_EVENTS * 2:]
             if tool_name in ("write", "edit"):
                 changed_path = _normalize_workspace_relpath(
                     state.workspace_path, args.get("path") or args.get("file_path") or ""
