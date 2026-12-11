@@ -3,6 +3,7 @@
 
 import asyncio
 import hashlib
+import io
 import json
 import os
 import re
@@ -10,6 +11,7 @@ import shutil
 import signal
 import time
 import uuid
+import zipfile
 from dataclasses import dataclass, field
 
 
@@ -449,6 +451,21 @@ class PiCoderRunner:
             return True
         return False
 
+    def delete_session(self, session_id: str) -> bool:
+        cleaned = str(session_id or "").strip()
+        if not cleaned or cleaned not in self._sessions:
+            return False
+        self._sessions.pop(cleaned, None)
+        self._persist_sessions()
+        changed_bindings = False
+        for cid in list(self._bindings.keys()):
+            if self._bindings[cid].get("session_id") == cleaned:
+                self._bindings.pop(cid, None)
+                changed_bindings = True
+        if changed_bindings:
+            self._persist_bindings()
+        return True
+
     def list_sessions(self) -> list[dict]:
         return sorted(self._sessions.values(), key=lambda item: item.get("updated_at", 0), reverse=True)
 
@@ -577,6 +594,48 @@ class PiCoderRunner:
             "truncated": truncated,
         }
 
+    def build_workspace_zip(
+        self,
+        workspace: str,
+        configured_root: str = "",
+        allowed_paths_raw: str = "",
+        max_bytes: int = 25 * 1024 * 1024,
+        max_files: int = 500,
+    ) -> tuple[str, bytes]:
+        ws_name, ws_real = self.resolve_workspace(
+            workspace,
+            configured_root=configured_root,
+            allowed_paths_raw=allowed_paths_raw,
+            create_if_named=False,
+        )
+        buf = io.BytesIO()
+        total_bytes = 0
+        count = 0
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for current_root, dirnames, filenames in os.walk(ws_real):
+                dirnames[:] = sorted(
+                    name for name in dirnames if name not in _IGNORED_DIRS and not name.startswith(".")
+                )
+                for filename in sorted(filenames):
+                    if filename.startswith("."):
+                        continue
+                    full_path = os.path.join(current_root, filename)
+                    real_file = os.path.realpath(full_path)
+                    if not _is_within(ws_real, real_file) or not os.path.isfile(real_file):
+                        continue
+                    try:
+                        file_size = os.path.getsize(real_file)
+                    except OSError:
+                        continue
+                    if count >= max_files or (total_bytes + file_size) > max_bytes:
+                        continue
+                    rel = os.path.relpath(full_path, ws_real).replace(os.sep, "/")
+                    archive.write(real_file, arcname=rel)
+                    total_bytes += file_size
+                    count += 1
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", ws_name).strip("_") or "workspace"
+        return f"{safe_name}.zip", buf.getvalue()
+
     def list_workspaces(self, configured_root: str = "", allowed_paths_raw: str = "") -> list[dict]:
         root_real = self.workspace_root(configured_root)
         items = []
@@ -610,6 +669,7 @@ class PiCoderRunner:
         context_window: int,
         use_developer_role: bool,
         enable_reasoning: bool,
+        target_agent_dir: str = "",
     ) -> str:
         base_url = api_url.rstrip("/")
         if base_url.endswith("/chat/completions"):
@@ -646,7 +706,9 @@ class PiCoderRunner:
                 }
             }
         }
-        models_file = os.path.join(self.agent_dir, "models.json")
+        dest_dir = target_agent_dir or self.agent_dir
+        os.makedirs(dest_dir, exist_ok=True)
+        models_file = os.path.join(dest_dir, "models.json")
         _atomic_write_json(models_file, payload)
         return models_file
 
@@ -672,7 +734,12 @@ class PiCoderRunner:
         active_states = [state for state in self._runs.values() if state.status == "running"]
         active_states.sort(key=lambda item: item.started_at, reverse=True)
         active = [state.summary_dict() for state in active_states]
-        active_detail = active_states[0].detail_dict() if active_states else None
+        cleaned_chat = str(chat_id or "").strip()
+        preferred_active = next(
+            (state for state in active_states if cleaned_chat and state.chat_id == cleaned_chat),
+            active_states[0] if active_states else None,
+        )
+        active_detail = preferred_active.detail_dict() if preferred_active else None
 
         recent = []
         seen = {item["run_id"] for item in active}
@@ -1040,14 +1107,17 @@ class PiCoderRunner:
         env["PI_OFFLINE"] = "1"
         env["PI_TELEMETRY"] = "0"
 
+        run_id = uuid.uuid4().hex[:10]
         provider_name = (provider_override or "").strip()
         model_name = (model_override or "").strip()
+        run_agent_dir = ""
 
         if not provider_name:
             if not llm_target or not llm_target.get("api_url") or not (model_name or llm_target.get("model")):
                 raise PiCoderError("No active OpenLumara model/endpoint configured, and no provider_override set.")
             provider_name = "openlumara"
             model_name = model_name or llm_target["model"]
+            run_agent_dir = os.path.join(self.agent_dir, f"run_{run_id}")
             self.write_isolated_models_json(
                 api_url=llm_target["api_url"],
                 api_key=llm_target.get("api_key") or "",
@@ -1055,8 +1125,9 @@ class PiCoderRunner:
                 context_window=int(llm_target.get("context_window") or 131072),
                 use_developer_role=bool(llm_target.get("use_developer_role", False)),
                 enable_reasoning=(thinking != "off"),
+                target_agent_dir=run_agent_dir,
             )
-            env["PI_CODING_AGENT_DIR"] = self.agent_dir
+            env["PI_CODING_AGENT_DIR"] = run_agent_dir
         else:
             if not model_name and llm_target:
                 model_name = llm_target.get("model") or ""
@@ -1091,7 +1162,6 @@ class PiCoderRunner:
 
         cmd_args.extend(["--", prompt])
 
-        run_id = uuid.uuid4().hex[:10]
         state = PiRunState(
             run_id=run_id,
             chat_id=cleaned_chat,
@@ -1196,6 +1266,8 @@ class PiCoderRunner:
             state.git_diff = await self._capture_git_diff(ws_path)
             self._save_history(state)
             self._runs.pop(run_id, None)
+            if run_agent_dir:
+                shutil.rmtree(run_agent_dir, ignore_errors=True)
 
         if state.status == "cancelled":
             raise PiCoderError(state.error or "Pi Coder run was cancelled.")

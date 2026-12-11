@@ -119,7 +119,11 @@
                         <div class="pi-file-preview" x-show="$store.piCoder.filePreview" x-cloak>
                             <div class="pi-file-preview-head">
                                 <span class="pi-mono" x-text="$store.piCoder.filePreview?.path"></span>
-                                <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.filePreview = null">Close</button>
+                                <div class="pi-file-preview-actions">
+                                    <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.copyPreview()">Copy</button>
+                                    <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.downloadPreview()">Download</button>
+                                    <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.filePreview = null">Close</button>
+                                </div>
                             </div>
                             <pre><code x-text="$store.piCoder.filePreview?.content || ''"></code></pre>
                         </div>
@@ -194,18 +198,29 @@
                 </template>
             </select>
             <button type="button" class="pi-btn" @click="$store.piCoder.loadFiles($store.piCoder.filesWorkspace)">Reload</button>
+            <button type="button" class="pi-btn"
+                    x-show="$store.piCoder.filesWorkspace"
+                    @click="$store.piCoder.downloadWorkspaceZip($store.piCoder.filesWorkspace)"
+                    title="Download entire workspace as ZIP">ZIP</button>
+        </div>
+        <div class="pi-toolbar pi-filter-bar" x-show="$store.piCoder.filesList.length > 5">
+            <input type="text"
+                   class="pi-filter-input"
+                   placeholder="Filter files…"
+                   aria-label="Filter workspace files"
+                   x-model="$store.piCoder.filesFilter">
         </div>
         <div class="pi-drawer-body">
             <template x-if="$store.piCoder.filesError">
                 <div class="pi-error-box" x-text="$store.piCoder.filesError"></div>
             </template>
-            <template x-if="!$store.piCoder.filesError && !$store.piCoder.filesList.length">
+            <template x-if="!$store.piCoder.filesError && !$store.piCoder.filteredFiles().length">
                 <div class="pi-empty">
-                    <p>No files in this workspace.</p>
+                    <p x-text="$store.piCoder.filesList.length ? 'No matching files.' : 'No files in this workspace.'"></p>
                 </div>
             </template>
-            <div class="pi-file-tree" x-show="$store.piCoder.filesList.length > 0">
-                <template x-for="entry in $store.piCoder.filesList" :key="entry.path">
+            <div class="pi-file-tree" x-show="$store.piCoder.filteredFiles().length > 0">
+                <template x-for="entry in $store.piCoder.filteredFiles()" :key="entry.path">
                     <button type="button"
                             class="pi-tree-row"
                             :class="{ 'is-active': $store.piCoder.filePreview?.path === entry.path }"
@@ -218,7 +233,11 @@
             <div class="pi-file-preview" x-show="$store.piCoder.filePreview" x-cloak>
                 <div class="pi-file-preview-head">
                     <span class="pi-mono" x-text="$store.piCoder.filePreview?.path"></span>
-                    <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.filePreview = null">Close</button>
+                    <div class="pi-file-preview-actions">
+                        <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.copyPreview()">Copy</button>
+                        <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.downloadPreview()">Download</button>
+                        <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.filePreview = null">Close</button>
+                    </div>
                 </div>
                 <pre><code x-text="$store.piCoder.filePreview?.content || ''"></code></pre>
             </div>
@@ -243,9 +262,25 @@
                 </template>
                 <template x-if="!$store.piCoder.binding">
                     <div class="pi-muted pi-small">
-                        This chat is unbound. The next coding task creates a new Pi session, or attach any saved session below to continue it here.
+                        This chat is unbound. The next coding task creates a new Pi session, or attach any workspace/session below.
                     </div>
                 </template>
+                <div class="pi-bind-ws-row">
+                    <input type="text"
+                           class="pi-filter-input"
+                           list="pi-workspaces-datalist"
+                           placeholder="Bind workspace name or allowed path…"
+                           aria-label="Workspace to bind to this chat"
+                           x-model="$store.piCoder.bindWorkspaceInput"
+                           @keydown.enter.prevent="$store.piCoder.bindWorkspace($store.piCoder.bindWorkspaceInput)">
+                    <datalist id="pi-workspaces-datalist">
+                        <template x-for="ws in $store.piCoder.workspaces" :key="ws.path">
+                            <option :value="ws.scope === 'allowed' ? ws.path : ws.name"></option>
+                        </template>
+                    </datalist>
+                    <button type="button" class="pi-btn pi-btn-xs"
+                            @click="$store.piCoder.bindWorkspace($store.piCoder.bindWorkspaceInput)">Bind</button>
+                </div>
             </div>
 
             <div class="pi-section">
@@ -277,6 +312,8 @@
                                         @click="$store.piCoder.attachSession(sess)">Continue in this chat</button>
                                 <button type="button" class="pi-btn pi-btn-xs"
                                         @click="$store.piCoder.openFiles(sess.workspace_path || sess.workspace)">Files</button>
+                                <button type="button" class="pi-btn pi-btn-xs pi-btn-danger"
+                                        @click="$store.piCoder.deleteSession(sess.session_id)">Remove</button>
                             </div>
                         </div>
                     </template>

@@ -401,8 +401,10 @@
             expandedSteps: {},
             filePreview: null,
             filesWorkspace: "",
+            filesFilter: "",
             filesList: [],
             filesError: "",
+            bindWorkspaceInput: "",
             _lastChatId: "",
             _watchTimer: null,
             _refreshInFlight: false,
@@ -602,9 +604,73 @@
                 }
             },
 
+            filteredFiles() {
+                const query = (this.filesFilter || "").trim().toLowerCase();
+                if (!query) return this.filesList;
+                return this.filesList.filter(entry => String(entry.path || "").toLowerCase().includes(query));
+            },
+
             async viewFile(workspace, path) {
                 try {
                     this.filePreview = await simpleApiFetch(endpoint("file", {workspace, path}));
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                }
+            },
+
+            async copyPreview() {
+                if (!this.filePreview) return;
+                try {
+                    await navigator.clipboard.writeText(this.filePreview.content || "");
+                    Alpine.store("ui").toast(`Copied ${this.filePreview.path}`);
+                } catch (_) {
+                    Alpine.store("ui").toast("Clipboard access unavailable.");
+                }
+            },
+
+            downloadPreview() {
+                if (!this.filePreview) return;
+                const link = document.createElement("a");
+                link.href = endpoint("download", {
+                    workspace: this.filePreview.workspace || this.filesWorkspace || "",
+                    path: this.filePreview.path || "",
+                });
+                link.download = (this.filePreview.path || "file").split("/").pop();
+                link.click();
+            },
+
+            downloadWorkspaceZip(workspace) {
+                if (!workspace) return;
+                const link = document.createElement("a");
+                link.href = endpoint("download_zip", {workspace});
+                link.download = "workspace.zip";
+                link.click();
+            },
+
+            async bindWorkspace(workspace) {
+                const target = String(workspace || "").trim();
+                if (!target) {
+                    Alpine.store("ui").toast("Enter a workspace name or allowed path.");
+                    return;
+                }
+                try {
+                    const res = await simpleApiPost(prefix + "bind", {workspace: target});
+                    this.binding = res.binding;
+                    this.bindWorkspaceInput = "";
+                    syncSidebarButton(this);
+                    await this.refresh(false);
+                    Alpine.store("ui").toast(`Bound workspace "${res.binding.workspace}" to this chat.`);
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                }
+            },
+
+            async deleteSession(sessionId) {
+                try {
+                    await simpleApiPost(prefix + "delete_session", {session_id: sessionId});
+                    if (this.binding?.session_id === sessionId) this.binding = null;
+                    await this.refresh(false);
+                    Alpine.store("ui").toast("Removed Pi session from history.");
                 } catch (error) {
                     Alpine.store("ui").toast(errMsg(error));
                 }

@@ -1,8 +1,12 @@
 # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:18 +08:00 harness:Antigravity
 """External OpenLumara module adapting the Pi Coding Agent CLI without modifying core."""
 
+import mimetypes
 import os
 from importlib import reload
+from urllib.parse import quote
+
+from fastapi import Response
 
 import channels.webui.api as webui
 import core
@@ -375,3 +379,62 @@ class PiCoder(core.module.Module):
             })
         except (runner.PiCoderError, OSError) as error:
             return self.result(str(error), success=False)
+
+    @webui.route("download", admin_only=True)
+    async def _route_download(self, body=None, query=None):
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        query = query or {}
+        workspace = str(query.get("workspace") or "").strip()
+        rel_path = str(query.get("path") or "").strip()
+        opts = self._runner_options()
+        try:
+            resolved = self.runner.resolve_workspace_file(
+                workspace,
+                rel_path,
+                configured_root=opts["configured_root"],
+                allowed_paths_raw=opts["allowed_paths_raw"],
+            )
+            with open(resolved, "rb") as handle:
+                content = handle.read(25 * 1024 * 1024)
+            filename = os.path.basename(resolved) or "file"
+            media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+            return Response(content, media_type=media_type, headers={
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": "attachment; filename*=utf-8''" + quote(filename, safe=""),
+            })
+        except (runner.PiCoderError, OSError) as error:
+            return self.result(str(error), success=False)
+
+    @webui.route("download_zip", admin_only=True)
+    async def _route_download_zip(self, body=None, query=None):
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        query = query or {}
+        workspace = str(query.get("workspace") or "").strip()
+        opts = self._runner_options()
+        try:
+            zip_name, zip_bytes = self.runner.build_workspace_zip(
+                workspace,
+                configured_root=opts["configured_root"],
+                allowed_paths_raw=opts["allowed_paths_raw"],
+            )
+            return Response(zip_bytes, media_type="application/zip", headers={
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": "attachment; filename*=utf-8''" + quote(zip_name, safe=""),
+            })
+        except (runner.PiCoderError, OSError) as error:
+            return self.result(str(error), success=False)
+
+    @webui.route("delete_session", method="POST", admin_only=True)
+    async def _route_delete_session(self, body=None, query=None):
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        body = body if isinstance(body, dict) else {}
+        session_id = str(body.get("session_id") or "").strip()
+        removed = self.runner.delete_session(session_id)
+        if not removed:
+            return self.result("Session not found.", success=False)
+        return self.result({"session_id": session_id, "deleted": True})
