@@ -669,8 +669,10 @@ class PiCoderRunner:
             pi_ok = False
             pi_error = str(error)
 
-        active = [state.summary_dict() for state in self._runs.values() if state.status == "running"]
-        active.sort(key=lambda item: item["started_at"], reverse=True)
+        active_states = [state for state in self._runs.values() if state.status == "running"]
+        active_states.sort(key=lambda item: item.started_at, reverse=True)
+        active = [state.summary_dict() for state in active_states]
+        active_detail = active_states[0].detail_dict() if active_states else None
 
         recent = []
         seen = {item["run_id"] for item in active}
@@ -702,6 +704,7 @@ class PiCoderRunner:
             "chat_id": str(chat_id or ""),
             "binding": self.get_chat_binding(chat_id),
             "active": active,
+            "active_detail": active_detail,
             "recent": recent[:20],
             "sessions": self.list_sessions()[:30],
             "workspaces": self.list_workspaces(configured_root, allowed_paths_raw),

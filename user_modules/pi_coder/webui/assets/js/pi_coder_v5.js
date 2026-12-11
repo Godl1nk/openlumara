@@ -255,10 +255,19 @@
 
     function extractRunIdFromCard(card) {
         if (card.dataset.piRunId) return card.dataset.piRunId;
-        const resp = card.querySelector(".response-row");
-        if (!resp) return "";
-        const text = resp.textContent || "";
-        const match = text.match(/\brun_id\b[\s:="']*([a-f0-9]{8,16})/i);
+        try {
+            const data = window.Alpine?.$data?.(card);
+            const resp = data?.tool ? toolResponse(data.tool) : null;
+            if (typeof resp?.content?.run_id === "string" && resp.content.run_id) {
+                return resp.content.run_id;
+            }
+        } catch (_) {
+            // Fall through to text fallback.
+        }
+        const respEl = card.querySelector(".response-row");
+        if (!respEl) return "";
+        const text = respEl.textContent || "";
+        const match = text.match(/run_id[\s:="']*([a-f0-9]{8,16})/i);
         return match ? match[1] : "";
     }
 
@@ -300,6 +309,9 @@
                 const liveRun = store.activeDetail || store.activeRun;
                 if (liveRun?.run_id) card.dataset.piRunId = liveRun.run_id;
                 renderInlineTerminal(term, liveRun);
+                if (!liveRun && !store._refreshInFlight) {
+                    store.refresh(false);
+                }
             } else {
                 const runId = extractRunIdFromCard(card);
                 if (runId) {
@@ -308,6 +320,7 @@
                     if (cached) {
                         renderInlineTerminal(term, cached);
                     } else {
+                        term.innerHTML = `<div class="pi-term-head"><div class="pi-term-title"><span class="pi-term-dot"></span><strong>pi</strong><span class="pi-term-sub">loading transcript…</span></div></div>`;
                         store.fetchRunCached(runId);
                     }
                 }
@@ -357,6 +370,7 @@
             filesError: "",
             _lastChatId: "",
             _watchTimer: null,
+            _refreshInFlight: false,
 
             init() {
                 mountSidebarButton();
@@ -372,7 +386,7 @@
                     if (chatChanged || this.open || this.active.length > 0 || generating) {
                         this.refresh(false);
                     }
-                }, 450);
+                }, 350);
                 this.refresh(false);
             },
 
@@ -597,6 +611,8 @@
             },
 
             async refresh(forceDetail) {
+                if (this._refreshInFlight && !forceDetail) return;
+                this._refreshInFlight = true;
                 try {
                     const prevActiveId = this.activeRun?.run_id || "";
                     const snap = await simpleApiFetch(endpoint("status"));
@@ -610,7 +626,10 @@
                     syncSidebarButton(this);
 
                     const currentActiveId = this.activeRun?.run_id || "";
-                    if (currentActiveId) {
+                    if (snap.active_detail && snap.active_detail.run_id) {
+                        this.activeDetail = snap.active_detail;
+                        this.runCache = {...this.runCache, [snap.active_detail.run_id]: snap.active_detail};
+                    } else if (currentActiveId) {
                         const detail = await simpleApiFetch(endpoint("run", {id: currentActiveId}));
                         this.activeDetail = detail;
                         this.runCache = {...this.runCache, [currentActiveId]: detail};
@@ -644,6 +663,8 @@
                     syncInlineProcessTerminals(this);
                 } catch (_) {
                     // Ignore transient polling failures.
+                } finally {
+                    this._refreshInFlight = false;
                 }
             },
         });
