@@ -628,23 +628,43 @@
                 }
             },
 
-            downloadPreview() {
+            async downloadPreview() {
                 if (!this.filePreview) return;
-                const link = document.createElement("a");
-                link.href = endpoint("download", {
-                    workspace: this.filePreview.workspace || this.filesWorkspace || "",
-                    path: this.filePreview.path || "",
-                });
-                link.download = (this.filePreview.path || "file").split("/").pop();
-                link.click();
+                try {
+                    const response = await fetch(endpoint("download", {
+                        workspace: this.filePreview.workspace || this.filesWorkspace || "",
+                        path: this.filePreview.path || "",
+                    }), { headers: { "X-OpenLumara": "1" } });
+                    if (!response.ok) throw Error("Download failed.");
+                    const blob = await response.blob();
+                    const link = document.createElement("a");
+                    link.href = URL.createObjectURL(blob);
+                    link.download = (this.filePreview.path || "file").split("/").pop();
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                }
             },
 
-            downloadWorkspaceZip(workspace) {
+            async downloadWorkspaceZip(workspace) {
                 if (!workspace) return;
-                const link = document.createElement("a");
-                link.href = endpoint("download_zip", {workspace});
-                link.download = "workspace.zip";
-                link.click();
+                try {
+                    const response = await fetch(endpoint("download_zip", {workspace}), {
+                        headers: { "X-OpenLumara": "1" },
+                    });
+                    if (!response.ok) throw Error("ZIP download failed.");
+                    const blob = await response.blob();
+                    const match = this.workspaces.find(ws => ws.path === workspace || ws.name === workspace);
+                    const safeName = (match?.name || "workspace").replace(/[^A-Za-z0-9._-]+/g, "_");
+                    const link = document.createElement("a");
+                    link.href = URL.createObjectURL(blob);
+                    link.download = `${safeName}.zip`;
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                }
             },
 
             async bindWorkspace(workspace) {
