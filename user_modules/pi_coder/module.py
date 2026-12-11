@@ -267,6 +267,7 @@ class PiCoder(core.module.Module):
         )
         lines = [
             f"Pi binary: {snap['pi_binary'] if snap['pi_available'] else 'NOT FOUND (' + snap['pi_error'] + ')'}",
+            f"agent-browser: {snap['agent_browser_binary'] if snap.get('agent_browser_available') else 'not installed'}",
             f"Chat Pi session: {bound_str} | Active runs: {len(snap['active'])} | Sessions: {len(snap['sessions'])}",
         ]
         for ws in snap["workspaces"][:10]:

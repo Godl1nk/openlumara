@@ -84,6 +84,41 @@ def find_pi_binary(configured: str = "") -> tuple[str, list[str]]:
     )
 
 
+def find_agent_browser_binary(preferred_dirs: list[str] | None = None) -> tuple[str, str]:
+    """Return (agent_browser_path, bin_dir) or ('', '') when not installed."""
+    for directory in preferred_dirs or []:
+        if not directory:
+            continue
+        candidate = os.path.join(directory, "agent-browser")
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate, directory
+
+    direct = shutil.which("agent-browser")
+    if direct:
+        return direct, os.path.dirname(os.path.abspath(direct))
+
+    candidates = []
+    home_dir = os.path.expanduser("~")
+    nvm_root = os.path.join(home_dir, ".nvm", "versions", "node")
+    if os.path.isdir(nvm_root):
+        try:
+            versions = sorted(os.listdir(nvm_root), key=_semver_key, reverse=True)
+        except OSError:
+            versions = []
+        for version in versions:
+            candidates.append(os.path.join(nvm_root, version, "bin", "agent-browser"))
+
+    candidates.extend([
+        os.path.join(home_dir, ".local", "bin", "agent-browser"),
+        "/usr/local/bin/agent-browser",
+        "/usr/bin/agent-browser",
+    ])
+    for candidate in candidates:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate, os.path.dirname(os.path.abspath(candidate))
+    return "", ""
+
+
 def _is_within(root_real: str, target_real: str) -> bool:
     try:
         return os.path.commonpath([root_real, target_real]) == root_real
@@ -724,12 +759,14 @@ class PiCoderRunner:
     ) -> dict:
         pi_ok = True
         pi_path = ""
+        pi_dirs = []
         pi_error = ""
         try:
-            pi_path, _ = find_pi_binary(configured_pi)
+            pi_path, pi_dirs = find_pi_binary(configured_pi)
         except PiCoderError as error:
             pi_ok = False
             pi_error = str(error)
+        agent_browser_path, _ = find_agent_browser_binary(pi_dirs)
 
         active_states = [state for state in self._runs.values() if state.status == "running"]
         active_states.sort(key=lambda item: item.started_at, reverse=True)
@@ -768,6 +805,8 @@ class PiCoderRunner:
             "pi_available": pi_ok,
             "pi_binary": pi_path,
             "pi_error": pi_error,
+            "agent_browser_available": bool(agent_browser_path),
+            "agent_browser_binary": agent_browser_path,
             "chat_id": str(chat_id or ""),
             "binding": self.get_chat_binding(chat_id),
             "active": active,
@@ -1087,6 +1126,7 @@ class PiCoderRunner:
                     continued_session = True
 
         pi_bin, pi_bin_dirs = find_pi_binary(configured_pi)
+        agent_browser_bin, agent_browser_dir = find_agent_browser_binary(pi_bin_dirs)
         ws_name, ws_path = self.resolve_workspace(
             requested_ws,
             configured_root=configured_root,
@@ -1100,7 +1140,10 @@ class PiCoderRunner:
 
         env = os.environ.copy()
         path_parts = env.get("PATH", "").split(os.pathsep) if env.get("PATH") else []
-        for extra_dir in reversed(pi_bin_dirs):
+        extra_dirs = list(pi_bin_dirs)
+        if agent_browser_dir and agent_browser_dir not in extra_dirs:
+            extra_dirs.append(agent_browser_dir)
+        for extra_dir in reversed(extra_dirs):
             if extra_dir and extra_dir not in path_parts:
                 path_parts.insert(0, extra_dir)
         env["PATH"] = os.pathsep.join(path_parts)
@@ -1159,6 +1202,13 @@ class PiCoderRunner:
             cmd_args.extend(["--model", model_name])
         if cleaned_session:
             cmd_args.extend(["--session-id", cleaned_session])
+        if agent_browser_bin and allow_bash and not read_only:
+            cmd_args.extend([
+                "--append-system-prompt",
+                "Headless browser automation is available via the 'agent-browser' CLI in bash "
+                "(open <url>, snapshot -i, click @e1, screenshot <file>, console, errors, close; "
+                "run 'agent-browser skills get core' for full usage). Always run 'agent-browser close' when done.",
+            ])
 
         cmd_args.extend(["--", prompt])
 
