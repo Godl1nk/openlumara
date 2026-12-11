@@ -1,0 +1,21 @@
+{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:10 +08:00 harness:Antigravity #}
+{% macro before_timestamp(ctx) %}
+{% if ctx.config.get("enable_admin_settings", true) %}
+<template x-for="run in $store.piCoder.outputs(turn)" :key="run.run_id">
+    <div class="pi-output-row">
+        <div class="pi-chat-card">
+            <div class="pi-chat-head">
+                <span class="pi-badge" data-status="done">PI CODER</span>
+                <span class="pi-chat-meta">
+                    <strong x-text="run.workspace || 'default'"></strong>
+                    <small x-text="$store.piCoder.cardSubtitle(run)"></small>
+                </span>
+            </div>
+            <button type="button" class="pi-chat-action" @click="$store.piCoder.openRun(run.run_id)">
+                Inspect
+            </button>
+        </div>
+    </div>
+</template>
+{% endif %}
+{% endmacro %}
