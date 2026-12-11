@@ -325,7 +325,13 @@
         return "▸";
     }
 
-    function renderStreamEntriesHtml(run) {
+    function imageKey(img) {
+        if (!img) return "";
+        if (img.kind === "capture" && img.capture) return `cap:${img.capture}`;
+        return `ws:${img.workspace || ""}::${img.path || ""}`;
+    }
+
+    function renderStreamEntriesHtml(run, store) {
         const entries = Array.isArray(run.stream_log) && run.stream_log.length
             ? run.stream_log
             : (run.tool_events || []).map(ev => ({...ev, kind: "tool"}));
@@ -378,6 +384,23 @@
                 bodyHtml += `<pre class="pi-term-out">${renderAnsiHtml(item.output_preview)}</pre>`;
             }
 
+            if (Array.isArray(item.images) && item.images.length) {
+                const thumbs = item.images.map(img => {
+                    const key = imageKey(img);
+                    const blobUrl = store?.imageUrls?.[key] || "";
+                    if (!blobUrl && store) store.loadImage(img);
+                    const label = img.label || img.path || img.capture || "image";
+                    const dataAttrs = img.kind === "capture"
+                        ? `data-img-kind="capture" data-img-capture="${esc(img.capture)}" data-img-label="${esc(label)}"`
+                        : `data-img-kind="workspace" data-img-ws="${esc(img.workspace || wsRef)}" data-img-path="${esc(img.path)}" data-img-label="${esc(label)}"`;
+                    const inner = blobUrl
+                        ? `<img src="${esc(blobUrl)}" alt="${esc(label)}" loading="lazy">`
+                        : `<span class="pi-img-loading">Loading ${esc(label)}…</span>`;
+                    return `<button type="button" class="pi-img-thumb" data-pi-action="lightbox" ${dataAttrs} title="Click to inspect ${esc(label)}">${inner}<span class="pi-img-cap">${esc(label)}</span></button>`;
+                }).join("");
+                bodyHtml += `<div class="pi-term-images">${thumbs}</div>`;
+            }
+
             const cmdHtml = isFileTool
                 ? `<span class="pi-term-cmd"><span class="pi-term-verb">${esc(toolName)}</span> <button type="button" class="pi-file-link" data-pi-action="file" data-ws="${esc(wsRef)}" data-path="${esc(item.summary)}">${esc(item.summary)}</button></span>`
                 : `<span class="pi-term-cmd">${esc(toolName === "bash" || toolName === "powershell" ? (item.summary || toolName) : `${toolName} ${item.summary || ""}`.trim())}</span>`;
@@ -410,18 +433,22 @@
         return parts.join("");
     }
 
-    function runSignature(run) {
+    function runSignature(run, store) {
         if (!run) return "none";
         const log = Array.isArray(run.stream_log) ? run.stream_log : [];
         const last = log.length ? log[log.length - 1] : null;
         const lastSig = last
-            ? `${last.id}:${last.status || ""}:${(last.text || "").length}:${(last.output_preview || "").length}:${last.patch?.kind || ""}`
+            ? `${last.id}:${last.status || ""}:${(last.text || "").length}:${(last.output_preview || "").length}:${last.patch?.kind || ""}:${(last.images || []).length}`
             : "";
-        return `${run.run_id}|${run.status}|${run.elapsed_sec}|${run.turns}|${log.length}|${lastSig}|${run.current_tool || ""}|${run.usage?.totalTokens || 0}`;
+        let loadedImgs = 0;
+        for (const img of run.images || []) {
+            if (store?.imageUrls?.[imageKey(img)]) loadedImgs++;
+        }
+        return `${run.run_id}|${run.status}|${run.elapsed_sec}|${run.turns}|${log.length}|${lastSig}|${run.current_tool || ""}|${run.usage?.totalTokens || 0}|${loadedImgs}`;
     }
 
-    function renderInlineTerminal(container, run) {
-        const sig = runSignature(run);
+    function renderInlineTerminal(container, run, store) {
+        const sig = runSignature(run, store);
         if (container.dataset.piSig === sig) return;
         container.dataset.piSig = sig;
         if (run?.run_id) container.dataset.piRunId = run.run_id;
@@ -466,7 +493,7 @@
             stopBtn +
             `</div>` +
             `</div>` +
-            `<div class="pi-term-scroll">${renderStreamEntriesHtml(run)}</div>`;
+            `<div class="pi-term-scroll">${renderStreamEntriesHtml(run, store)}</div>`;
 
         const scrollEl = container.querySelector(".pi-term-scroll");
         if (scrollEl) {
@@ -534,6 +561,12 @@
                         if (action === "file" && btn.dataset.ws && btn.dataset.path) {
                             store.openFilePreview(btn.dataset.ws, btn.dataset.path);
                         }
+                        if (action === "lightbox") {
+                            const spec = btn.dataset.imgKind === "capture"
+                                ? {kind: "capture", capture: btn.dataset.imgCapture, label: btn.dataset.imgLabel}
+                                : {kind: "workspace", workspace: btn.dataset.imgWs, path: btn.dataset.imgPath, label: btn.dataset.imgLabel};
+                            store.openLightbox(spec);
+                        }
                     });
                     body.prepend(term);
                 }
@@ -542,7 +575,7 @@
                 if (isPending) {
                     const liveRun = store.activeDetail || store.activeRun;
                     if (liveRun?.run_id) card.dataset.piRunId = liveRun.run_id;
-                    renderInlineTerminal(term, liveRun);
+                    renderInlineTerminal(term, liveRun, store);
                     if (!liveRun && !store._refreshInFlight) {
                         store.refresh(false);
                     }
@@ -552,7 +585,7 @@
                         card.dataset.piRunId = runId;
                         const cached = store.runCache[runId];
                         if (cached) {
-                            renderInlineTerminal(term, cached);
+                            renderInlineTerminal(term, cached, store);
                         } else {
                             const loadSig = "loading:" + runId;
                             if (term.dataset.piSig !== loadSig) {
@@ -625,6 +658,9 @@
             selected: null,
             runCache: {},
             _fetchingRuns: {},
+            imageUrls: {},
+            _loadingImages: {},
+            lightbox: null,
             expandedSteps: {},
             filePreview: null,
             filesWorkspace: "",
@@ -762,7 +798,7 @@
             stepExpanded(step) {
                 if (!step) return false;
                 if (step.id in this.expandedSteps) return Boolean(this.expandedSteps[step.id]);
-                return step.status === "running" || Boolean(step.patch);
+                return step.status === "running" || Boolean(step.patch) || (step.images || []).length > 0;
             },
 
             toggleStep(stepId) {
@@ -878,9 +914,75 @@
                 return this.filesList.filter(entry => String(entry.path || "").toLowerCase().includes(query));
             },
 
+            imageUrl(img) {
+                if (!img) return "";
+                const key = imageKey(img);
+                if (!key) return "";
+                if (this.imageUrls[key]) return this.imageUrls[key];
+                this.loadImage(img);
+                return "";
+            },
+
+            async loadImage(img) {
+                const key = imageKey(img);
+                if (!key || this.imageUrls[key] || this._loadingImages[key]) return;
+                this._loadingImages[key] = true;
+                try {
+                    const params = img.kind === "capture"
+                        ? {capture: img.capture}
+                        : {workspace: img.workspace || this.filesWorkspace || "", path: img.path || ""};
+                    const response = await fetch(endpoint("image", params), {
+                        headers: { "X-OpenLumara": "1" },
+                    });
+                    if (!response.ok) return;
+                    const blob = await response.blob();
+                    this.imageUrls = {...this.imageUrls, [key]: URL.createObjectURL(blob)};
+                    scheduleTerminalSync(this);
+                } catch (_) {
+                    // Ignore transient image fetch failures.
+                } finally {
+                    delete this._loadingImages[key];
+                }
+            },
+
+            async openLightbox(img) {
+                if (!img) return;
+                this.lightbox = img;
+                await this.loadImage(img);
+            },
+
+            closeLightbox() {
+                this.lightbox = null;
+            },
+
+            async downloadImage(img) {
+                if (!img) return;
+                try {
+                    const params = img.kind === "capture"
+                        ? {capture: img.capture}
+                        : {workspace: img.workspace || this.filesWorkspace || "", path: img.path || ""};
+                    const response = await fetch(endpoint("image", params), {
+                        headers: { "X-OpenLumara": "1" },
+                    });
+                    if (!response.ok) throw Error("Image download failed.");
+                    const blob = await response.blob();
+                    const link = document.createElement("a");
+                    link.href = URL.createObjectURL(blob);
+                    link.download = img.label || (img.path || img.capture || "screenshot.png").split("/").pop();
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                }
+            },
+
             async viewFile(workspace, path) {
                 try {
-                    this.filePreview = await simpleApiFetch(endpoint("file", {workspace, path}));
+                    const data = await simpleApiFetch(endpoint("file", {workspace, path}));
+                    this.filePreview = data;
+                    if (data?.is_image) {
+                        this.loadImage({kind: "workspace", workspace: data.workspace || workspace, path: data.path, label: (data.path || "").split("/").pop()});
+                    }
                 } catch (error) {
                     Alpine.store("ui").toast(errMsg(error));
                 }

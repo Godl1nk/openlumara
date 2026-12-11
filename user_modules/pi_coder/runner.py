@@ -2,9 +2,11 @@
 """Subprocess runner, workspace sandbox, chat-session bindings, and JSONL stream tracker for Pi Coder."""
 
 import asyncio
+import base64
 import hashlib
 import io
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -21,6 +23,9 @@ class PiCoderError(Exception):
 
 _SAFE_WORKSPACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{4,80}$")
+_SAFE_CAPTURE_RE = re.compile(r"^[a-f0-9]{8,16}_\d+\.(png|jpg|jpeg|webp|gif)$")
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+_IMAGE_PATH_RE = re.compile(r"""(?:^|[\s"'=:(])((?:[A-Za-z0-9_./~-]+\.(?:png|jpe?g|webp|gif)))""", re.IGNORECASE)
 _VALID_THINKING = {"off", "minimal", "low", "medium", "high", "xhigh"}
 _IGNORED_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".pytest_cache", ".mypy_cache", "dist", "build"}
 _MAX_RUN_HISTORY = 50
@@ -28,6 +33,28 @@ _MAX_SESSION_HISTORY = 60
 _MAX_TOOL_EVENTS = 140
 _MAX_PREVIEW_CHARS = 2400
 _MAX_THINKING_CHARS = 4000
+_MAX_CAPTURES_PER_RUN = 8
+_MAX_CAPTURE_BYTES = 5 * 1024 * 1024
+
+
+def is_raster_image_path(path: str) -> bool:
+    _, ext = os.path.splitext(str(path or "").lower())
+    return ext in _IMAGE_EXTS
+
+
+def _extract_image_blocks(result_obj) -> list[tuple[str, str]]:
+    """Return list of (mime_type, base64_data) from Pi tool result content blocks."""
+    if not isinstance(result_obj, dict):
+        return []
+    blocks = result_obj.get("content")
+    if not isinstance(blocks, list):
+        return []
+    found = []
+    for block in blocks:
+        if isinstance(block, dict) and block.get("type") == "image" and block.get("data"):
+            mime = str(block.get("mimeType") or "image/png").lower()
+            found.append((mime, str(block["data"])))
+    return found
 
 
 def _semver_key(path_segment: str):
@@ -268,6 +295,7 @@ class PiRunState:
     tool_events: list = field(default_factory=list)
     stream_log: list = field(default_factory=list)
     files_changed: list = field(default_factory=list)
+    images: list = field(default_factory=list)
     thinking_text: str = ""
     assistant_text: str = ""
     live_text: str = ""
@@ -302,15 +330,21 @@ class PiRunState:
             "last_line": self.last_line,
             "tool_count": len(self.tool_events),
             "files_changed": list(self.files_changed),
+            "images": list(self.images),
             "error": self.error,
         }
 
     def detail_dict(self) -> dict:
         payload = self.summary_dict()
+        clean_tools = [{k: v for k, v in item.items() if k != "_args"} for item in self.tool_events]
+        clean_stream = [
+            ({k: v for k, v in item.items() if k != "_args"} if isinstance(item, dict) else item)
+            for item in self.stream_log
+        ]
         payload.update({
             "task": self.task,
-            "tool_events": list(self.tool_events),
-            "stream_log": list(self.stream_log),
+            "tool_events": clean_tools,
+            "stream_log": clean_stream,
             "thinking_text": self.thinking_text,
             "assistant_text": self.assistant_text or self.live_text,
             "live_text": self.live_text,
@@ -330,6 +364,7 @@ class PiCoderRunner:
         self.state_dir = os.path.join(self.data_dir, "pi_coder")
         self.agent_dir = os.path.join(self.state_dir, "agent")
         self.sessions_dir = os.path.join(self.state_dir, "sessions")
+        self.captures_dir = os.path.join(self.state_dir, "captures")
         self.default_workspace_root = os.path.join(self.data_dir, "pi_workspaces")
         self.history_path = os.path.join(self.state_dir, "runs.json")
         self.sessions_index_path = os.path.join(self.state_dir, "sessions.json")
@@ -337,6 +372,7 @@ class PiCoderRunner:
 
         os.makedirs(self.agent_dir, exist_ok=True)
         os.makedirs(self.sessions_dir, exist_ok=True)
+        os.makedirs(self.captures_dir, exist_ok=True)
         os.makedirs(self.default_workspace_root, exist_ok=True)
 
         self._runs: dict[str, PiRunState] = {}
@@ -584,6 +620,100 @@ class PiCoderRunner:
             raise PiCoderError(f"File not found: {raw_path}")
         return candidate
 
+    def resolve_capture_file(self, capture_id: str) -> str:
+        cleaned = str(capture_id or "").strip()
+        if not _SAFE_CAPTURE_RE.match(cleaned):
+            raise PiCoderError("Invalid capture ID.")
+        candidate = os.path.realpath(os.path.join(self.captures_dir, cleaned))
+        captures_real = os.path.realpath(self.captures_dir)
+        if not _is_within(captures_real, candidate) or not os.path.isfile(candidate):
+            raise PiCoderError("Captured image not found.")
+        return candidate
+
+    def _register_tool_images(
+        self,
+        state: PiRunState,
+        record: dict,
+        tool_name: str,
+        args: dict,
+        result_obj,
+        preview_text: str,
+    ):
+        """Attach workspace or captured raster images produced/read by a Pi tool call."""
+        ws_real = os.path.realpath(state.workspace_path)
+        found: list[dict] = []
+        seen_keys: set[str] = set()
+
+        def _add_workspace_image(raw_candidate: str):
+            candidate = str(raw_candidate or "").strip().strip("\"'`.,;:()[]")
+            if not candidate or not is_raster_image_path(candidate):
+                return
+            full = os.path.realpath(candidate) if os.path.isabs(candidate) else os.path.realpath(os.path.join(ws_real, candidate))
+            if not _is_within(ws_real, full) or not os.path.isfile(full):
+                return
+            rel = os.path.relpath(full, ws_real).replace(os.sep, "/")
+            key = f"ws:{rel}"
+            if key in seen_keys:
+                return
+            seen_keys.add(key)
+            found.append({
+                "kind": "workspace",
+                "workspace": state.workspace_path,
+                "path": rel,
+                "label": os.path.basename(rel),
+            })
+            if rel not in state.files_changed and tool_name in ("bash", "powershell", "write"):
+                state.files_changed.append(rel)
+
+        # 1. Explicit path argument (read / write / edit on an image)
+        if isinstance(args, dict):
+            _add_workspace_image(args.get("path") or args.get("file_path") or "")
+            cmd = str(args.get("command") or "")
+            for match in _IMAGE_PATH_RE.findall(cmd):
+                _add_workspace_image(match)
+
+        # 2. Image paths reported in tool stdout (e.g. "Screenshot saved to shot.png")
+        for match in _IMAGE_PATH_RE.findall(preview_text or ""):
+            _add_workspace_image(match)
+
+        # 3. Inline base64 image blocks from Pi tool results (e.g. read on image outside/inside workspace)
+        if not found:
+            mime_to_ext = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
+            for mime, b64_data in _extract_image_blocks(result_obj):
+                if len(state.images) >= _MAX_CAPTURES_PER_RUN:
+                    break
+                ext = mime_to_ext.get(mime, "png")
+                try:
+                    raw_bytes = base64.b64decode(b64_data, validate=False)
+                except Exception:
+                    continue
+                if not raw_bytes or len(raw_bytes) > _MAX_CAPTURE_BYTES:
+                    continue
+                capture_name = f"{state.run_id}_{len(state.images) + 1}.{ext}"
+                dest_path = os.path.join(self.captures_dir, capture_name)
+                try:
+                    with open(dest_path, "wb") as handle:
+                        handle.write(raw_bytes)
+                except OSError:
+                    continue
+                found.append({
+                    "kind": "capture",
+                    "capture": capture_name,
+                    "label": capture_name,
+                })
+
+        if found:
+            record["images"] = found
+            existing_keys = {
+                f"ws:{img.get('path')}" if img.get("kind") == "workspace" else f"cap:{img.get('capture')}"
+                for img in state.images
+            }
+            for img in found:
+                key = f"ws:{img.get('path')}" if img.get("kind") == "workspace" else f"cap:{img.get('capture')}"
+                if key not in existing_keys:
+                    existing_keys.add(key)
+                    state.images.append(img)
+
     def list_workspace_files(
         self,
         workspace: str,
@@ -704,6 +834,7 @@ class PiCoderRunner:
         context_window: int,
         use_developer_role: bool,
         enable_reasoning: bool,
+        enable_vision: bool = True,
         target_agent_dir: str = "",
     ) -> str:
         base_url = api_url.rstrip("/")
@@ -732,7 +863,7 @@ class PiCoderRunner:
                             "id": model_id,
                             "name": model_id,
                             "reasoning": bool(enable_reasoning),
-                            "input": ["text"],
+                            "input": ["text", "image"] if enable_vision else ["text"],
                             "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
                             "contextWindow": ctx,
                             "maxTokens": max_tokens,
@@ -1007,6 +1138,8 @@ class PiCoderRunner:
                 "duration_ms": None,
                 "output_preview": "",
                 "patch": _extract_tool_patch(tool_name, args),
+                "images": [],
+                "_args": args,
             }
             active_tools[call_id] = record
             state.tool_events.append(record)
@@ -1057,6 +1190,8 @@ class PiCoderRunner:
                             "kind": "diff",
                             "diff": diff_text[:2800],
                         }
+                saved_args = record.pop("_args", {})
+                self._register_tool_images(state, record, record.get("tool", ""), saved_args, result_obj, preview)
             state.current_tool = ""
 
     async def run_task(
@@ -1072,6 +1207,7 @@ class PiCoderRunner:
         configured_root: str = "",
         allowed_paths_raw: str = "",
         allow_bash: bool = True,
+        enable_vision: bool = True,
         provider_override: str = "",
         model_override: str = "",
         thinking_level: str = "off",
@@ -1168,6 +1304,7 @@ class PiCoderRunner:
                 context_window=int(llm_target.get("context_window") or 131072),
                 use_developer_role=bool(llm_target.get("use_developer_role", False)),
                 enable_reasoning=(thinking != "off"),
+                enable_vision=bool(enable_vision),
                 target_agent_dir=run_agent_dir,
             )
             env["PI_CODING_AGENT_DIR"] = run_agent_dir
@@ -1206,8 +1343,9 @@ class PiCoderRunner:
             cmd_args.extend([
                 "--append-system-prompt",
                 "Headless browser automation is available via the 'agent-browser' CLI in bash "
-                "(open <url>, snapshot -i, click @e1, screenshot <file>, console, errors, close; "
-                "run 'agent-browser skills get core' for full usage). Always run 'agent-browser close' when done.",
+                "(open <url>, snapshot -i, click @e1, screenshot <file.png>, console, errors, close; "
+                "run 'agent-browser skills get core' for full usage). Save screenshots inside the workspace "
+                "so they render inline for the user, and always run 'agent-browser close' when done.",
             ])
 
         cmd_args.extend(["--", prompt])
@@ -1339,6 +1477,7 @@ class PiCoderRunner:
             "turns": state.turns,
             "tool_count": len(state.tool_events),
             "files_changed": state.files_changed,
+            "images": state.images,
             "git_diff": state.git_diff,
             "summary": final_summary or "(Pi completed with no text output.)",
         }

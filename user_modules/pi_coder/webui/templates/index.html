@@ -120,13 +120,39 @@
                             <div class="pi-file-preview-head">
                                 <span class="pi-mono" x-text="$store.piCoder.filePreview?.path"></span>
                                 <div class="pi-file-preview-actions">
-                                    <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.copyPreview()">Copy</button>
+                                    <button type="button" class="pi-btn pi-btn-xs"
+                                            x-show="!$store.piCoder.filePreview?.is_image"
+                                            @click="$store.piCoder.copyPreview()">Copy</button>
                                     <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.downloadPreview()">Download</button>
                                     <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.filePreview = null">Close</button>
                                 </div>
                             </div>
-                            <div class="pi-code-scroll"
-                                 x-html="$store.piCoder.renderCode($store.piCoder.filePreview?.content || '', $store.piCoder.filePreview?.path || '')"></div>
+                            <template x-if="$store.piCoder.filePreview?.is_image">
+                                <div class="pi-img-preview-box">
+                                    <button type="button" class="pi-img-preview-btn"
+                                            @click="$store.piCoder.openLightbox({kind:'workspace', workspace:$store.piCoder.filePreview.workspace, path:$store.piCoder.filePreview.path, label:$store.piCoder.filePreview.path})">
+                                        <img :src="$store.piCoder.imageUrl({kind:'workspace', workspace:$store.piCoder.filePreview.workspace, path:$store.piCoder.filePreview.path})"
+                                             :alt="$store.piCoder.filePreview.path">
+                                    </button>
+                                </div>
+                            </template>
+                            <template x-if="!$store.piCoder.filePreview?.is_image">
+                                <div class="pi-code-scroll"
+                                     x-html="$store.piCoder.renderCode($store.piCoder.filePreview?.content || '', $store.piCoder.filePreview?.path || '')"></div>
+                            </template>
+                        </div>
+                    </div>
+
+                    <div class="pi-section" x-show="($store.piCoder.selected.images || []).length > 0">
+                        <div class="pi-section-title">Screenshots &amp; Images</div>
+                        <div class="pi-term-images">
+                            <template x-for="img in $store.piCoder.selected.images || []" :key="img.path || img.capture">
+                                <button type="button" class="pi-img-thumb" @click="$store.piCoder.openLightbox(img)">
+                                    <img x-show="$store.piCoder.imageUrl(img)" :src="$store.piCoder.imageUrl(img)" :alt="img.label || 'image'">
+                                    <span class="pi-img-loading" x-show="!$store.piCoder.imageUrl(img)" x-text="'Loading ' + (img.label || 'image') + '…'"></span>
+                                    <span class="pi-img-cap" x-text="img.label || img.path || img.capture"></span>
+                                </button>
+                            </template>
                         </div>
                     </div>
 
@@ -168,6 +194,15 @@
                                         <pre class="pi-step-out"
                                              x-show="step.output_preview && !(step.patch && step.patch.kind === 'diff')"
                                              x-html="$store.piCoder.renderAnsi(step.output_preview)"></pre>
+                                        <div class="pi-term-images" x-show="(step.images || []).length > 0">
+                                            <template x-for="img in step.images || []" :key="img.path || img.capture">
+                                                <button type="button" class="pi-img-thumb" @click="$store.piCoder.openLightbox(img)">
+                                                    <img x-show="$store.piCoder.imageUrl(img)" :src="$store.piCoder.imageUrl(img)" :alt="img.label || 'image'">
+                                                    <span class="pi-img-loading" x-show="!$store.piCoder.imageUrl(img)" x-text="'Loading ' + (img.label || 'image') + '…'"></span>
+                                                    <span class="pi-img-cap" x-text="img.label || img.path || img.capture"></span>
+                                                </button>
+                                            </template>
+                                        </div>
                                     </div>
                                 </div>
                             </template>
@@ -236,13 +271,26 @@
                 <div class="pi-file-preview-head">
                     <span class="pi-mono" x-text="$store.piCoder.filePreview?.path"></span>
                     <div class="pi-file-preview-actions">
-                        <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.copyPreview()">Copy</button>
+                        <button type="button" class="pi-btn pi-btn-xs"
+                                x-show="!$store.piCoder.filePreview?.is_image"
+                                @click="$store.piCoder.copyPreview()">Copy</button>
                         <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.downloadPreview()">Download</button>
                         <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.filePreview = null">Close</button>
                     </div>
                 </div>
-                <div class="pi-code-scroll"
-                     x-html="$store.piCoder.renderCode($store.piCoder.filePreview?.content || '', $store.piCoder.filePreview?.path || '')"></div>
+                <template x-if="$store.piCoder.filePreview?.is_image">
+                    <div class="pi-img-preview-box">
+                        <button type="button" class="pi-img-preview-btn"
+                                @click="$store.piCoder.openLightbox({kind:'workspace', workspace:$store.piCoder.filePreview.workspace || $store.piCoder.filesWorkspace, path:$store.piCoder.filePreview.path, label:$store.piCoder.filePreview.path})">
+                            <img :src="$store.piCoder.imageUrl({kind:'workspace', workspace:$store.piCoder.filePreview.workspace || $store.piCoder.filesWorkspace, path:$store.piCoder.filePreview.path})"
+                                 :alt="$store.piCoder.filePreview.path">
+                        </button>
+                    </div>
+                </template>
+                <template x-if="!$store.piCoder.filePreview?.is_image">
+                    <div class="pi-code-scroll"
+                         x-html="$store.piCoder.renderCode($store.piCoder.filePreview?.content || '', $store.piCoder.filePreview?.path || '')"></div>
+                </template>
             </div>
         </div>
     </div>
@@ -325,5 +373,29 @@
         </div>
     </div>
 </aside>
+<div class="pi-lightbox"
+     x-show="$store.piCoder.lightbox"
+     x-cloak
+     role="dialog"
+     aria-label="Pi Coder image preview"
+     @click.self="$store.piCoder.closeLightbox()"
+     @keydown.escape.window="if ($store.piCoder.lightbox) $store.piCoder.closeLightbox()">
+    <div class="pi-lightbox-card" x-show="$store.piCoder.lightbox">
+        <div class="pi-lightbox-head">
+            <span class="pi-mono" x-text="$store.piCoder.lightbox?.label || $store.piCoder.lightbox?.path || 'Screenshot'"></span>
+            <div class="pi-file-preview-actions">
+                <button type="button" class="pi-btn pi-btn-xs"
+                        @click="$store.piCoder.downloadImage($store.piCoder.lightbox)">Download</button>
+                <button type="button" class="pi-btn pi-btn-xs pi-btn-close" aria-label="Close image preview"
+                        @click="$store.piCoder.closeLightbox()">&times;</button>
+            </div>
+        </div>
+        <div class="pi-lightbox-body">
+            <img x-show="$store.piCoder.imageUrl($store.piCoder.lightbox)"
+                 :src="$store.piCoder.imageUrl($store.piCoder.lightbox)"
+                 :alt="$store.piCoder.lightbox?.label || 'Screenshot'">
+        </div>
+    </div>
+</div>
 {% endif %}
 {% endmacro %}

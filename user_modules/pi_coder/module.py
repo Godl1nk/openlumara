@@ -33,6 +33,10 @@ class PiCoder(core.module.Module):
             "default": True,
             "description": "Allow Pi to run shell commands inside workspaces (disable for file-edit-only mode).",
         },
+        "enable_vision": {
+            "default": True,
+            "description": "Advertise image input support in Pi models.json so Pi can inspect screenshots via vision models.",
+        },
         "pi_binary": {
             "default": "",
             "description": "Optional path to the 'pi' executable (blank = auto-discover in PATH and ~/.nvm).",
@@ -137,6 +141,7 @@ class PiCoder(core.module.Module):
             "configured_root": self.config.get("workspace_root") or "",
             "allowed_paths_raw": self.config.get("allowed_paths") or "",
             "allow_bash": bool(self.config.get("allow_bash", True)),
+            "enable_vision": bool(self.config.get("enable_vision", True)),
             "provider_override": self.config.get("provider_override") or "",
             "model_override": self.config.get("model_override") or "",
             "thinking_level": self.config.get("thinking_level") or "off",
@@ -369,14 +374,59 @@ class PiCoder(core.module.Module):
                 allowed_paths_raw=opts["allowed_paths_raw"],
             )
             size = os.path.getsize(resolved)
+            if runner.is_raster_image_path(resolved):
+                mime_type = mimetypes.guess_type(resolved)[0] or "image/png"
+                return self.result({
+                    "workspace": workspace,
+                    "path": rel_path,
+                    "size": size,
+                    "is_image": True,
+                    "mime_type": mime_type,
+                    "content": "",
+                    "truncated": False,
+                })
             with open(resolved, "r", encoding="utf-8", errors="replace") as handle:
                 content = handle.read(65536)
             return self.result({
                 "workspace": workspace,
                 "path": rel_path,
                 "size": size,
+                "is_image": False,
                 "content": content,
                 "truncated": size > len(content.encode("utf-8", errors="replace")),
+            })
+        except (runner.PiCoderError, OSError) as error:
+            return self.result(str(error), success=False)
+
+    @webui.route("image", admin_only=True)
+    async def _route_image(self, body=None, query=None):
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        query = query or {}
+        capture = str(query.get("capture") or "").strip()
+        workspace = str(query.get("workspace") or "").strip()
+        rel_path = str(query.get("path") or "").strip()
+        opts = self._runner_options()
+        try:
+            if capture:
+                resolved = self.runner.resolve_capture_file(capture)
+            else:
+                resolved = self.runner.resolve_workspace_file(
+                    workspace,
+                    rel_path,
+                    configured_root=opts["configured_root"],
+                    allowed_paths_raw=opts["allowed_paths_raw"],
+                )
+            if not runner.is_raster_image_path(resolved):
+                return self.result("Requested file is not a supported raster image.", success=False)
+            with open(resolved, "rb") as handle:
+                content = handle.read(15 * 1024 * 1024)
+            filename = os.path.basename(resolved) or "image.png"
+            media_type = mimetypes.guess_type(filename)[0] or "image/png"
+            return Response(content, media_type=media_type, headers={
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": "inline; filename*=utf-8''" + quote(filename, safe=""),
             })
         except (runner.PiCoderError, OSError) as error:
             return self.result(str(error), success=False)
