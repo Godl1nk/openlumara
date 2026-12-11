@@ -278,65 +278,100 @@
         return label === "pi: coder run" || label === "pi_coder_run";
     }
 
+    let _syncingTerminals = false;
+    let _syncRaf = 0;
+
     function syncInlineProcessTerminals(store) {
+        if (_syncingTerminals) return;
         const root = document.getElementById("messages");
         if (!root || !store) return;
 
-        const cards = root.querySelectorAll(".tool-call-card");
-        for (const card of cards) {
-            if (!isPiCoderRunCard(card)) continue;
-            const body = card.querySelector(":scope > .body");
-            if (!body) continue;
+        _syncingTerminals = true;
+        try {
+            const cards = root.querySelectorAll(".tool-call-card");
+            for (const card of cards) {
+                if (!isPiCoderRunCard(card)) continue;
+                const body = card.querySelector(":scope > .body");
+                if (!body) continue;
 
-            let term = body.querySelector(":scope > .pi-inline-term");
-            if (!term) {
-                term = document.createElement("div");
-                term.className = "pi-inline-term";
-                term.addEventListener("click", event => {
-                    const btn = event.target.closest("[data-pi-action]");
-                    if (!btn) return;
-                    event.stopPropagation();
-                    const action = btn.dataset.piAction;
-                    const runId = btn.dataset.runId;
-                    if (action === "stop" && runId) store.cancel(runId);
-                    if (action === "drawer" && runId) store.openRun(runId);
-                });
-                body.prepend(term);
-            }
-
-            const isPending = card.classList.contains("tool-pending");
-            if (isPending) {
-                const liveRun = store.activeDetail || store.activeRun;
-                if (liveRun?.run_id) card.dataset.piRunId = liveRun.run_id;
-                renderInlineTerminal(term, liveRun);
-                if (!liveRun && !store._refreshInFlight) {
-                    store.refresh(false);
+                let term = body.querySelector(":scope > .pi-inline-term");
+                if (!term) {
+                    term = document.createElement("div");
+                    term.className = "pi-inline-term";
+                    term.addEventListener("click", event => {
+                        const btn = event.target.closest("[data-pi-action]");
+                        if (!btn) return;
+                        event.stopPropagation();
+                        const action = btn.dataset.piAction;
+                        const runId = btn.dataset.runId;
+                        if (action === "stop" && runId) store.cancel(runId);
+                        if (action === "drawer" && runId) store.openRun(runId);
+                    });
+                    body.prepend(term);
                 }
-            } else {
-                const runId = extractRunIdFromCard(card);
-                if (runId) {
-                    card.dataset.piRunId = runId;
-                    const cached = store.runCache[runId];
-                    if (cached) {
-                        renderInlineTerminal(term, cached);
-                    } else {
-                        term.innerHTML = `<div class="pi-term-head"><div class="pi-term-title"><span class="pi-term-dot"></span><strong>pi</strong><span class="pi-term-sub">loading transcript…</span></div></div>`;
-                        store.fetchRunCached(runId);
+
+                const isPending = card.classList.contains("tool-pending");
+                if (isPending) {
+                    const liveRun = store.activeDetail || store.activeRun;
+                    if (liveRun?.run_id) card.dataset.piRunId = liveRun.run_id;
+                    renderInlineTerminal(term, liveRun);
+                    if (!liveRun && !store._refreshInFlight) {
+                        store.refresh(false);
+                    }
+                } else {
+                    const runId = extractRunIdFromCard(card);
+                    if (runId) {
+                        card.dataset.piRunId = runId;
+                        const cached = store.runCache[runId];
+                        if (cached) {
+                            renderInlineTerminal(term, cached);
+                        } else {
+                            const loadSig = "loading:" + runId;
+                            if (term.dataset.piSig !== loadSig) {
+                                term.dataset.piSig = loadSig;
+                                term.innerHTML = `<div class="pi-term-head"><div class="pi-term-title"><span class="pi-term-dot"></span><strong>pi</strong><span class="pi-term-sub">loading transcript…</span></div></div>`;
+                            }
+                            store.fetchRunCached(runId);
+                        }
                     }
                 }
             }
+        } finally {
+            _syncingTerminals = false;
         }
+    }
+
+    function scheduleTerminalSync(store) {
+        if (_syncRaf || _syncingTerminals) return;
+        _syncRaf = requestAnimationFrame(() => {
+            _syncRaf = 0;
+            const activeStore = store || window.Alpine?.store?.("piCoder");
+            if (activeStore) syncInlineProcessTerminals(activeStore);
+        });
     }
 
     function watchProcessCards() {
         const attach = () => {
             const messagesEl = document.getElementById("messages");
             if (!messagesEl) return false;
-            const observer = new MutationObserver(() => {
-                const store = window.Alpine?.store?.("piCoder");
-                if (store) syncInlineProcessTerminals(store);
+            const observer = new MutationObserver(mutations => {
+                if (_syncingTerminals) return;
+                // Ignore all DOM updates inside our own terminal containers.
+                const hasExternalChange = mutations.some(mutation => {
+                    const node = mutation.target;
+                    if (node instanceof Element && node.closest(".pi-inline-term")) return false;
+                    if (mutation.type === "childList" && mutation.addedNodes.length > 0 && mutation.removedNodes.length === 0) {
+                        const onlyOwnTerm = Array.from(mutation.addedNodes).every(
+                            added => added instanceof Element && added.classList.contains("pi-inline-term")
+                        );
+                        if (onlyOwnTerm) return false;
+                    }
+                    return true;
+                });
+                if (!hasExternalChange) return;
+                scheduleTerminalSync();
             });
-            observer.observe(messagesEl, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+            observer.observe(messagesEl, { childList: true, subtree: true });
             return true;
         };
         if (attach()) return;
@@ -533,7 +568,7 @@
                 try {
                     const detail = await simpleApiFetch(endpoint("run", {id: runId}));
                     this.runCache = {...this.runCache, [runId]: detail};
-                    syncInlineProcessTerminals(this);
+                    scheduleTerminalSync(this);
                 } catch (_) {
                     // Ignore missing historical runs.
                 } finally {
@@ -660,7 +695,7 @@
                         this.loadFiles(this.filesWorkspace);
                     }
 
-                    syncInlineProcessTerminals(this);
+                    scheduleTerminalSync(this);
                 } catch (_) {
                     // Ignore transient polling failures.
                 } finally {
