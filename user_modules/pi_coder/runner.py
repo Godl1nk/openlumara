@@ -1,5 +1,5 @@
-# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:05 +08:00 harness:Antigravity
-"""Subprocess runner, workspace sandbox, and JSONL event tracker for Pi Coder."""
+# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:15 +08:00 harness:Antigravity
+"""Subprocess runner, workspace sandbox, chat-session bindings, and JSONL stream tracker for Pi Coder."""
 
 import asyncio
 import hashlib
@@ -20,9 +20,12 @@ class PiCoderError(Exception):
 _SAFE_WORKSPACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{4,80}$")
 _VALID_THINKING = {"off", "minimal", "low", "medium", "high", "xhigh"}
+_IGNORED_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".pytest_cache", ".mypy_cache", "dist", "build"}
 _MAX_RUN_HISTORY = 50
-_MAX_TOOL_EVENTS = 120
-_MAX_PREVIEW_CHARS = 1200
+_MAX_SESSION_HISTORY = 60
+_MAX_TOOL_EVENTS = 140
+_MAX_PREVIEW_CHARS = 2400
+_MAX_THINKING_CHARS = 4000
 
 
 def _semver_key(path_segment: str):
@@ -98,23 +101,58 @@ def _parse_allowed_paths(raw_value: str) -> list[str]:
     return roots
 
 
-def _summarize_tool_args(tool_name: str, args: dict) -> str:
+def _normalize_workspace_relpath(workspace_path: str, raw_path: str) -> str:
+    cleaned = str(raw_path or "").strip()
+    if not cleaned:
+        return ""
+    if os.path.isabs(cleaned):
+        real_path = os.path.realpath(cleaned)
+        if _is_within(workspace_path, real_path):
+            return os.path.relpath(real_path, workspace_path).replace(os.sep, "/")
+    return cleaned
+
+
+def _summarize_tool_args(tool_name: str, args: dict, workspace_path: str = "") -> str:
     if not isinstance(args, dict):
         return ""
     if tool_name in ("read", "write", "edit"):
         path = args.get("path") or args.get("file_path") or ""
-        return str(path)
+        return _normalize_workspace_relpath(workspace_path, path) if workspace_path else str(path)
     if tool_name in ("bash", "powershell"):
         command = str(args.get("command") or "").strip().replace("\n", " ")
-        return command[:160] + ("..." if len(command) > 160 else "")
+        return command[:180] + ("..." if len(command) > 180 else "")
     if tool_name in ("grep", "find"):
         pattern = args.get("pattern") or args.get("query") or ""
         target = args.get("path") or ""
-        return f"{pattern} {target}".strip()[:160]
+        return f"{pattern} {target}".strip()[:180]
     if tool_name == "ls":
         return str(args.get("path") or ".")
     text = json.dumps(args, ensure_ascii=False)
-    return text[:160] + ("..." if len(text) > 160 else "")
+    return text[:180] + ("..." if len(text) > 180 else "")
+
+
+def _extract_tool_patch(tool_name: str, args: dict) -> dict | None:
+    """Extract compact edit diff or write preview for live coding view."""
+    if not isinstance(args, dict):
+        return None
+    if tool_name == "edit":
+        old_text = str(args.get("oldText") or args.get("old_string") or args.get("old") or "")
+        new_text = str(args.get("newText") or args.get("new_string") or args.get("new") or "")
+        if old_text or new_text:
+            return {
+                "kind": "edit",
+                "old": old_text[:1400],
+                "new": new_text[:1400],
+            }
+    elif tool_name == "write":
+        content = str(args.get("content") or "")
+        if content:
+            return {
+                "kind": "write",
+                "content": content[:2200],
+                "truncated": len(content) > 2200,
+            }
+    return None
 
 
 def _extract_result_text(result_obj) -> str:
@@ -147,6 +185,13 @@ def _extract_message_text(message_obj) -> str:
     return ""
 
 
+def _atomic_write_json(path: str, data):
+    temp_path = path + ".tmp"
+    with open(temp_path, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, ensure_ascii=False, indent=2)
+    os.replace(temp_path, path)
+
+
 @dataclass
 class PiRunState:
     run_id: str
@@ -156,14 +201,18 @@ class PiRunState:
     model: str
     provider: str
     read_only: bool
+    chat_id: str = ""
+    continued_session: bool = False
     status: str = "running"
     session_id: str = ""
     started_at: float = field(default_factory=time.time)
     ended_at: float | None = None
     turns: int = 0
     current_tool: str = ""
+    last_line: str = ""
     tool_events: list = field(default_factory=list)
     files_changed: list = field(default_factory=list)
+    thinking_text: str = ""
     assistant_text: str = ""
     live_text: str = ""
     usage: dict = field(default_factory=dict)
@@ -179,6 +228,7 @@ class PiRunState:
     def summary_dict(self) -> dict:
         return {
             "run_id": self.run_id,
+            "chat_id": self.chat_id,
             "status": self.status,
             "task": self.task[:240],
             "workspace": self.workspace_name,
@@ -186,12 +236,14 @@ class PiRunState:
             "model": self.model,
             "provider": self.provider,
             "session_id": self.session_id,
+            "continued_session": self.continued_session,
             "read_only": self.read_only,
             "started_at": self.started_at,
             "ended_at": self.ended_at,
             "elapsed_sec": self.elapsed_sec(),
             "turns": self.turns,
             "current_tool": self.current_tool,
+            "last_line": self.last_line,
             "tool_count": len(self.tool_events),
             "files_changed": list(self.files_changed),
             "error": self.error,
@@ -202,6 +254,7 @@ class PiRunState:
         payload.update({
             "task": self.task,
             "tool_events": list(self.tool_events),
+            "thinking_text": self.thinking_text,
             "assistant_text": self.assistant_text or self.live_text,
             "live_text": self.live_text,
             "usage": dict(self.usage),
@@ -213,7 +266,7 @@ class PiRunState:
 
 
 class PiCoderRunner:
-    """Manages Pi CLI subprocesses, workspace sandboxing, and live run state."""
+    """Manages Pi CLI subprocesses, workspace sandboxing, chat-session bindings, and live run state."""
 
     def __init__(self, data_dir: str):
         self.data_dir = os.path.abspath(data_dir)
@@ -222,6 +275,8 @@ class PiCoderRunner:
         self.sessions_dir = os.path.join(self.state_dir, "sessions")
         self.default_workspace_root = os.path.join(self.data_dir, "pi_workspaces")
         self.history_path = os.path.join(self.state_dir, "runs.json")
+        self.sessions_index_path = os.path.join(self.state_dir, "sessions.json")
+        self.bindings_path = os.path.join(self.state_dir, "chat_bindings.json")
 
         os.makedirs(self.agent_dir, exist_ok=True)
         os.makedirs(self.sessions_dir, exist_ok=True)
@@ -229,30 +284,153 @@ class PiCoderRunner:
 
         self._runs: dict[str, PiRunState] = {}
         self._processes: dict[str, asyncio.subprocess.Process] = {}
-        self._history: list[dict] = self._load_history()
+        self._history: list[dict] = self._load_json(self.history_path, [])
+        self._sessions: dict[str, dict] = self._load_json(self.sessions_index_path, {})
+        self._bindings: dict[str, dict] = self._load_json(self.bindings_path, {})
 
-    def _load_history(self) -> list[dict]:
-        if not os.path.isfile(self.history_path):
-            return []
+        # Backfill sessions index from existing run history on upgrade.
+        if not self._sessions and self._history:
+            for item in reversed(self._history):
+                sid = str(item.get("session_id") or "").strip()
+                if sid:
+                    self._sessions[sid] = {
+                        "session_id": sid,
+                        "workspace": item.get("workspace", "default"),
+                        "workspace_path": item.get("workspace_path", ""),
+                        "model": item.get("model", ""),
+                        "last_task": str(item.get("task", ""))[:220],
+                        "runs": 1,
+                        "turns": int(item.get("turns") or 0),
+                        "files_changed": list(item.get("files_changed") or [])[:30],
+                        "updated_at": float(item.get("ended_at") or item.get("started_at") or time.time()),
+                    }
+            self._persist_sessions()
+
+    def _load_json(self, path: str, default):
+        if not os.path.isfile(path):
+            return default
         try:
-            with open(self.history_path, "r", encoding="utf-8") as handle:
+            with open(path, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
-            return data if isinstance(data, list) else []
+            return data if isinstance(data, type(default)) else default
         except (OSError, json.JSONDecodeError):
-            return []
+            return default
+
+    def _persist_history(self):
+        try:
+            _atomic_write_json(self.history_path, self._history[:_MAX_RUN_HISTORY])
+        except OSError:
+            pass
+
+    def _persist_sessions(self):
+        ordered = sorted(self._sessions.values(), key=lambda item: item.get("updated_at", 0), reverse=True)
+        trimmed = {item["session_id"]: item for item in ordered[:_MAX_SESSION_HISTORY]}
+        self._sessions = trimmed
+        try:
+            _atomic_write_json(self.sessions_index_path, self._sessions)
+        except OSError:
+            pass
+
+    def _persist_bindings(self):
+        try:
+            _atomic_write_json(self.bindings_path, self._bindings)
+        except OSError:
+            pass
+
+    def _record_session_and_binding(self, state: PiRunState):
+        sid = (state.session_id or "").strip()
+        if not sid:
+            return
+        prev = self._sessions.get(sid) or {}
+        merged_files = list(prev.get("files_changed") or [])
+        for file_path in state.files_changed:
+            if file_path not in merged_files:
+                merged_files.append(file_path)
+        self._sessions[sid] = {
+            "session_id": sid,
+            "workspace": state.workspace_name,
+            "workspace_path": state.workspace_path,
+            "model": state.model,
+            "last_task": state.task[:220],
+            "runs": int(prev.get("runs") or 0) + (1 if state.ended_at else 0),
+            "turns": int(prev.get("turns") or 0) + (state.turns if state.ended_at else 0),
+            "files_changed": merged_files[-40:],
+            "updated_at": time.time(),
+        }
+        self._persist_sessions()
+        if state.chat_id:
+            self._bindings[state.chat_id] = {
+                "session_id": sid,
+                "workspace": state.workspace_name,
+                "workspace_path": state.workspace_path,
+                "updated_at": time.time(),
+            }
+            self._persist_bindings()
 
     def _save_history(self, run_state: PiRunState):
         entry = run_state.detail_dict()
         self._history = [item for item in self._history if item.get("run_id") != run_state.run_id]
         self._history.insert(0, entry)
         self._history = self._history[:_MAX_RUN_HISTORY]
-        try:
-            temp_path = self.history_path + ".tmp"
-            with open(temp_path, "w", encoding="utf-8") as handle:
-                json.dump(self._history, handle, ensure_ascii=False, indent=2)
-            os.replace(temp_path, self.history_path)
-        except OSError:
-            pass
+        self._persist_history()
+        self._record_session_and_binding(run_state)
+
+    def get_chat_binding(self, chat_id: str) -> dict | None:
+        cleaned = str(chat_id or "").strip()
+        if not cleaned:
+            return None
+        binding = self._bindings.get(cleaned)
+        return dict(binding) if isinstance(binding, dict) else None
+
+    def bind_chat(
+        self,
+        chat_id: str,
+        *,
+        session_id: str = "",
+        workspace: str = "",
+        configured_root: str = "",
+        allowed_paths_raw: str = "",
+    ) -> dict:
+        cleaned_chat = str(chat_id or "").strip()
+        if not cleaned_chat:
+            raise PiCoderError("No active chat ID available to bind.")
+
+        cleaned_sid = (session_id or "").strip()
+        ws_input = (workspace or "").strip()
+
+        if cleaned_sid:
+            if not _SAFE_SESSION_RE.match(cleaned_sid):
+                raise PiCoderError("Invalid session_id format.")
+            known = self._sessions.get(cleaned_sid)
+            if known and not ws_input:
+                ws_input = known.get("workspace_path") or known.get("workspace") or ""
+
+        ws_name, ws_path = self.resolve_workspace(
+            ws_input,
+            configured_root=configured_root,
+            allowed_paths_raw=allowed_paths_raw,
+            create_if_named=True,
+        )
+        binding = {
+            "session_id": cleaned_sid,
+            "workspace": ws_name,
+            "workspace_path": ws_path,
+            "updated_at": time.time(),
+        }
+        self._bindings[cleaned_chat] = binding
+        self._persist_bindings()
+        return dict(binding)
+
+    def unbind_chat(self, chat_id: str) -> bool:
+        cleaned = str(chat_id or "").strip()
+        if cleaned and cleaned in self._bindings:
+            self._bindings.pop(cleaned, None)
+            self._persist_bindings()
+            return True
+        return False
+
+    def list_sessions(self) -> list[dict]:
+        return sorted(self._sessions.values(), key=lambda item: item.get("updated_at", 0), reverse=True)
 
     def workspace_root(self, configured_root: str = "") -> str:
         chosen = os.path.expanduser(configured_root.strip()) if configured_root else self.default_workspace_root
@@ -280,7 +458,7 @@ class PiCoderRunner:
         if os.path.isabs(requested) or requested.startswith("~"):
             expanded = os.path.expanduser(requested)
             target_real = os.path.realpath(expanded)
-            permitted = [_root for _root in [root_real, *allowed_roots] if _is_within(_root, target_real)]
+            permitted = [root for root in [root_real, *allowed_roots] if _is_within(root, target_real)]
             if not permitted:
                 raise PiCoderError(
                     f"Workspace path '{requested}' is outside the Pi workspace root and allowed_paths."
@@ -333,6 +511,51 @@ class PiCoderRunner:
         if not os.path.isfile(candidate):
             raise PiCoderError(f"File not found: {raw_path}")
         return candidate
+
+    def list_workspace_files(
+        self,
+        workspace: str,
+        configured_root: str = "",
+        allowed_paths_raw: str = "",
+        max_files: int = 250,
+    ) -> dict:
+        ws_name, ws_real = self.resolve_workspace(
+            workspace,
+            configured_root=configured_root,
+            allowed_paths_raw=allowed_paths_raw,
+            create_if_named=False,
+        )
+        files = []
+        truncated = False
+        for current_root, dirnames, filenames in os.walk(ws_real):
+            dirnames[:] = sorted(name for name in dirnames if name not in _IGNORED_DIRS and not name.startswith("."))
+            for filename in sorted(filenames):
+                if filename.startswith("."):
+                    continue
+                full_path = os.path.join(current_root, filename)
+                real_file = os.path.realpath(full_path)
+                if not _is_within(ws_real, real_file) or not os.path.isfile(real_file):
+                    continue
+                rel = os.path.relpath(full_path, ws_real).replace(os.sep, "/")
+                try:
+                    stat_res = os.stat(real_file)
+                    size = stat_res.st_size
+                    mtime = stat_res.st_mtime
+                except OSError:
+                    size = 0
+                    mtime = 0
+                files.append({"path": rel, "size": size, "mtime": mtime})
+                if len(files) >= max_files:
+                    truncated = True
+                    break
+            if truncated:
+                break
+        return {
+            "workspace": ws_name,
+            "workspace_path": ws_real,
+            "files": files,
+            "truncated": truncated,
+        }
 
     def list_workspaces(self, configured_root: str = "", allowed_paths_raw: str = "") -> list[dict]:
         root_real = self.workspace_root(configured_root)
@@ -404,16 +627,19 @@ class PiCoderRunner:
             }
         }
         models_file = os.path.join(self.agent_dir, "models.json")
-        temp_file = models_file + ".tmp"
-        with open(temp_file, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2)
-        os.replace(temp_file, models_file)
+        _atomic_write_json(models_file, payload)
         return models_file
 
     def active_count(self) -> int:
         return sum(1 for state in self._runs.values() if state.status == "running")
 
-    def status_snapshot(self, configured_pi: str = "", configured_root: str = "", allowed_paths_raw: str = "") -> dict:
+    def status_snapshot(
+        self,
+        configured_pi: str = "",
+        configured_root: str = "",
+        allowed_paths_raw: str = "",
+        chat_id: str = "",
+    ) -> dict:
         pi_ok = True
         pi_path = ""
         pi_error = ""
@@ -434,11 +660,14 @@ class PiCoderRunner:
                 seen.add(run_id)
                 recent.append({
                     "run_id": run_id,
+                    "chat_id": entry.get("chat_id", ""),
                     "status": entry.get("status", "done"),
                     "task": str(entry.get("task", ""))[:240],
                     "workspace": entry.get("workspace", ""),
+                    "workspace_path": entry.get("workspace_path", ""),
                     "model": entry.get("model", ""),
                     "session_id": entry.get("session_id", ""),
+                    "continued_session": bool(entry.get("continued_session", False)),
                     "started_at": entry.get("started_at", 0),
                     "elapsed_sec": entry.get("elapsed_sec", 0),
                     "turns": entry.get("turns", 0),
@@ -450,8 +679,11 @@ class PiCoderRunner:
             "pi_available": pi_ok,
             "pi_binary": pi_path,
             "pi_error": pi_error,
+            "chat_id": str(chat_id or ""),
+            "binding": self.get_chat_binding(chat_id),
             "active": active,
             "recent": recent[:20],
+            "sessions": self.list_sessions()[:30],
             "workspaces": self.list_workspaces(configured_root, allowed_paths_raw),
         }
 
@@ -545,6 +777,7 @@ class PiCoderRunner:
             session_id = str(event.get("id") or "").strip()
             if session_id:
                 state.session_id = session_id
+                self._record_session_and_binding(state)
             return
 
         if event_type == "turn_start":
@@ -560,13 +793,22 @@ class PiCoderRunner:
                 sub_type = sub.get("type")
                 idx = sub.get("contentIndex", 0)
                 if sub_type == "thinking_delta":
+                    delta = str(sub.get("delta") or "")
                     if not state.current_tool or state.current_tool == "thinking":
                         state.current_tool = "thinking"
+                    if delta:
+                        state.thinking_text = (state.thinking_text + delta)[-_MAX_THINKING_CHARS:]
+                        tail = state.thinking_text.strip().splitlines()
+                        if tail:
+                            state.last_line = tail[-1][:140]
                 elif sub_type == "text_delta":
                     if state.current_tool == "thinking":
                         state.current_tool = ""
                     stream_blocks[idx] = stream_blocks.get(idx, "") + str(sub.get("delta") or "")
                     state.live_text = "".join(stream_blocks[key] for key in sorted(stream_blocks))
+                    tail = state.live_text.strip().splitlines()
+                    if tail:
+                        state.last_line = tail[-1][:140]
                 elif sub_type == "text_end":
                     if state.current_tool == "thinking":
                         state.current_tool = ""
@@ -598,8 +840,9 @@ class PiCoderRunner:
             call_id = str(event.get("toolCallId") or uuid.uuid4().hex[:8])
             tool_name = str(event.get("toolName") or "tool")
             args = event.get("args") if isinstance(event.get("args"), dict) else {}
-            summary = _summarize_tool_args(tool_name, args)
+            summary = _summarize_tool_args(tool_name, args, state.workspace_path)
             state.current_tool = f"{tool_name}: {summary}" if summary else tool_name
+            state.last_line = state.current_tool[:140]
             record = {
                 "id": call_id,
                 "tool": tool_name,
@@ -608,20 +851,18 @@ class PiCoderRunner:
                 "is_error": False,
                 "duration_ms": None,
                 "output_preview": "",
+                "patch": _extract_tool_patch(tool_name, args),
             }
             active_tools[call_id] = record
             state.tool_events.append(record)
             if len(state.tool_events) > _MAX_TOOL_EVENTS:
                 state.tool_events = state.tool_events[-_MAX_TOOL_EVENTS:]
             if tool_name in ("write", "edit"):
-                changed_path = str(args.get("path") or args.get("file_path") or "").strip()
-                if changed_path:
-                    if os.path.isabs(changed_path):
-                        real_changed = os.path.realpath(changed_path)
-                        if _is_within(state.workspace_path, real_changed):
-                            changed_path = os.path.relpath(real_changed, state.workspace_path).replace(os.sep, "/")
-                    if changed_path not in state.files_changed:
-                        state.files_changed.append(changed_path)
+                changed_path = _normalize_workspace_relpath(
+                    state.workspace_path, args.get("path") or args.get("file_path") or ""
+                )
+                if changed_path and changed_path not in state.files_changed:
+                    state.files_changed.append(changed_path)
             return
 
         if event_type == "tool_execution_update":
@@ -631,6 +872,9 @@ class PiCoderRunner:
                 preview = _extract_result_text(event.get("partialResult"))
                 if preview:
                     record["output_preview"] = preview[-_MAX_PREVIEW_CHARS:]
+                    tail = preview.strip().splitlines()
+                    if tail:
+                        state.last_line = tail[-1][:140]
             return
 
         if event_type == "tool_execution_end":
@@ -654,6 +898,8 @@ class PiCoderRunner:
         task: str,
         workspace: str = "",
         session_id: str = "",
+        new_session: bool = False,
+        chat_id: str = "",
         read_only: bool = False,
         configured_pi: str = "",
         configured_root: str = "",
@@ -673,13 +919,48 @@ class PiCoderRunner:
         if self.active_count() >= max(1, int(max_concurrent or 2)):
             raise PiCoderError("Too many concurrent Pi Coder tasks running. Wait or cancel one first.")
 
+        cleaned_chat = str(chat_id or "").strip()
         cleaned_session = (session_id or "").strip()
+        requested_ws = (workspace or "").strip()
+
         if cleaned_session and not _SAFE_SESSION_RE.match(cleaned_session):
             raise PiCoderError("Invalid session_id format.")
 
+        # Resolve automatic chat-session continuity.
+        binding = None if new_session else self.get_chat_binding(cleaned_chat)
+        continued_session = False
+
+        if new_session:
+            cleaned_session = ""
+        elif cleaned_session:
+            known = self._sessions.get(cleaned_session)
+            if known and not requested_ws:
+                requested_ws = known.get("workspace_path") or known.get("workspace") or ""
+            continued_session = bool(known)
+        elif binding:
+            bound_ws = binding.get("workspace") or ""
+            bound_ws_path = binding.get("workspace_path") or ""
+            bound_sid = binding.get("session_id") or ""
+            if not requested_ws:
+                requested_ws = bound_ws_path or bound_ws
+                if bound_sid:
+                    cleaned_session = bound_sid
+                    continued_session = True
+            else:
+                # Continue bound session if requested workspace matches the bound workspace.
+                _, candidate_path = self.resolve_workspace(
+                    requested_ws,
+                    configured_root=configured_root,
+                    allowed_paths_raw=allowed_paths_raw,
+                    create_if_named=True,
+                )
+                if bound_sid and (requested_ws == bound_ws or candidate_path == bound_ws_path):
+                    cleaned_session = bound_sid
+                    continued_session = True
+
         pi_bin, pi_bin_dirs = find_pi_binary(configured_pi)
         ws_name, ws_path = self.resolve_workspace(
-            workspace,
+            requested_ws,
             configured_root=configured_root,
             allowed_paths_raw=allowed_paths_raw,
             create_if_named=True,
@@ -716,7 +997,6 @@ class PiCoderRunner:
             )
             env["PI_CODING_AGENT_DIR"] = self.agent_dir
         else:
-            # User explicitly chose a built-in/native Pi provider (e.g. anthropic/openai/google)
             if not model_name and llm_target:
                 model_name = llm_target.get("model") or ""
 
@@ -753,6 +1033,8 @@ class PiCoderRunner:
         run_id = uuid.uuid4().hex[:10]
         state = PiRunState(
             run_id=run_id,
+            chat_id=cleaned_chat,
+            continued_session=continued_session,
             task=prompt,
             workspace_name=ws_name,
             workspace_path=ws_path,
@@ -866,6 +1148,7 @@ class PiCoderRunner:
         return {
             "run_id": state.run_id,
             "session_id": state.session_id,
+            "continued_session": state.continued_session,
             "workspace": state.workspace_name,
             "workspace_path": state.workspace_path,
             "model": state.model,

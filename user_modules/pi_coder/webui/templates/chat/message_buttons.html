@@ -1,4 +1,4 @@
-{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:10 +08:00 harness:Antigravity #}
+{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:20 +08:00 harness:Antigravity #}
 {% macro before_timestamp(ctx) %}
 {% if ctx.config.get("enable_admin_settings", true) %}
 <template x-for="run in $store.piCoder.outputs(turn)" :key="run.run_id">
@@ -7,12 +7,19 @@
             <div class="pi-chat-head">
                 <span class="pi-badge" data-status="done">PI CODER</span>
                 <span class="pi-chat-meta">
-                    <strong x-text="run.workspace || 'default'"></strong>
+                    <span class="pi-card-title-row">
+                        <strong x-text="run.workspace || 'default'"></strong>
+                        <span class="pi-tag" x-show="run.continued_session">continued</span>
+                    </span>
                     <small x-text="$store.piCoder.cardSubtitle(run)"></small>
                 </span>
             </div>
             <button type="button" class="pi-chat-action" @click="$store.piCoder.openRun(run.run_id)">
                 Inspect
+            </button>
+            <button type="button" class="pi-chat-action"
+                    @click="$store.piCoder.openFiles(run.workspace_path || run.workspace)">
+                Files
             </button>
         </div>
     </div>

@@ -1,4 +1,4 @@
-# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:05 +08:00 harness:Antigravity
+# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:18 +08:00 harness:Antigravity
 """External OpenLumara module adapting the Pi Coding Agent CLI without modifying core."""
 
 import os
@@ -55,7 +55,7 @@ class PiCoder(core.module.Module):
         },
         "enable_webui_extension": {
             "default": True,
-            "description": "Show the live Pi Coder drawer and run cards in the WebUI.",
+            "description": "Show the live Pi Coder drawer, live bar, and run cards in the WebUI.",
         },
     }
 
@@ -68,12 +68,33 @@ class PiCoder(core.module.Module):
         if active_runner is not None:
             await active_runner.shutdown_all()
 
-    async def on_system_prompt(self):
-        return (
+    async def on_chat_clear(self, chat):
+        active_runner = getattr(self, "runner", None)
+        chat_id = self._chat_id(chat)
+        if active_runner is not None and chat_id:
+            active_runner.unbind_chat(chat_id)
+
+    def _chat_id(self, chat=None) -> str:
+        target = chat if chat is not None else core.module.current_tool_chat.get()
+        if target is None:
+            return ""
+        if hasattr(target, "get"):
+            return str(target.get("id") or "")
+        return ""
+
+    async def on_system_prompt(self, chat=None):
+        base = (
             "Pi Coder delegates coding, multi-file edits, debugging, and project builds to the Pi coding agent via pi_coder_run. "
-            "Pass a workspace name (or allowed path) and reuse session_id for follow-up turns on the same project. "
-            "Use pi_coder_run for non-trivial coding tasks."
+            "Same-chat follow-ups automatically continue this chat's bound Pi session and workspace unless new_session=true or workspace changes. "
+            "Use pi_coder_sessions and pi_coder_attach to inspect or resume prior Pi sessions in any chat."
         )
+        active_runner = getattr(self, "runner", None)
+        chat_id = self._chat_id(chat)
+        binding = active_runner.get_chat_binding(chat_id) if (active_runner and chat_id) else None
+        if binding:
+            sid = binding.get("session_id") or "(new on next run)"
+            base += f"\nBound Pi session for this chat: workspace={binding.get('workspace')}, session_id={sid}."
+        return base
 
     def _resolve_llm_target(self) -> dict:
         api = getattr(self.manager, "API", None)
@@ -120,8 +141,15 @@ class PiCoder(core.module.Module):
         }
 
     @core.module.tool(bypass_timeout=True)
-    async def run(self, task: str, workspace: str = "", session_id: str = "", read_only: bool = False):
-        """Delegate coding, editing, debugging, or repo inspection to Pi agent. Returns summary, changed files, and session_id."""
+    async def run(
+        self,
+        task: str,
+        workspace: str = "",
+        session_id: str = "",
+        new_session: bool = False,
+        read_only: bool = False,
+    ):
+        """Delegate coding/debugging/inspection to Pi. Auto-continues current chat's Pi session unless new_session=true or workspace changes."""
         if getattr(self, "runner", None) is None:
             return self.result("Pi Coder module is not initialized.", success=False)
         try:
@@ -130,6 +158,8 @@ class PiCoder(core.module.Module):
                 task=task,
                 workspace=workspace,
                 session_id=session_id,
+                new_session=bool(new_session),
+                chat_id=self._chat_id(),
                 read_only=bool(read_only),
                 llm_target=self._resolve_llm_target(),
                 **opts,
@@ -139,8 +169,8 @@ class PiCoder(core.module.Module):
             return self.result(str(error), success=False)
 
     @core.module.tool
-    async def workspaces(self):
-        """List allowed Pi workspaces, active runs, and recent resumable sessions."""
+    async def sessions(self):
+        """List current chat's bound Pi session, resumable Pi sessions, active runs, and workspaces."""
         if getattr(self, "runner", None) is None:
             return self.result("Pi Coder module is not initialized.", success=False)
         opts = self._runner_options()
@@ -149,8 +179,33 @@ class PiCoder(core.module.Module):
                 configured_pi=opts["configured_pi"],
                 configured_root=opts["configured_root"],
                 allowed_paths_raw=opts["allowed_paths_raw"],
+                chat_id=self._chat_id(),
             )
         )
+
+    @core.module.tool
+    async def attach(self, session_id: str = "", workspace: str = "", detach: bool = False):
+        """Bind existing Pi session or workspace to current chat (so follow-ups continue it), or detach=true for fresh session."""
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        chat_id = self._chat_id()
+        if not chat_id:
+            return self.result("No active chat context available.", success=False)
+        if detach:
+            self.runner.unbind_chat(chat_id)
+            return self.result({"chat_id": chat_id, "binding": None})
+        opts = self._runner_options()
+        try:
+            binding = self.runner.bind_chat(
+                chat_id,
+                session_id=session_id,
+                workspace=workspace,
+                configured_root=opts["configured_root"],
+                allowed_paths_raw=opts["allowed_paths_raw"],
+            )
+            return self.result({"chat_id": chat_id, "binding": binding})
+        except runner.PiCoderError as error:
+            return self.result(str(error), success=False)
 
     @core.module.tool
     async def read_file(self, workspace: str, path: str, max_chars: int = 12000):
@@ -188,19 +243,27 @@ class PiCoder(core.module.Module):
             return self.result("No active Pi Coder run matched that run_id.", success=False)
         return self.result({"run_id": run_id, "status": "cancelled"})
 
-    @core.module.command("pi", help="Show Pi Coder status, workspaces, and recent runs", send_to_ai=False)
+    @core.module.command("pi", help="Show Pi Coder status, bound session, and workspaces", send_to_ai=False)
     async def _cmd_pi(self, args: str = ""):
         if getattr(self, "runner", None) is None:
             return "Pi Coder is not initialized."
         opts = self._runner_options()
+        chat_id = self._chat_id()
         snap = self.runner.status_snapshot(
             configured_pi=opts["configured_pi"],
             configured_root=opts["configured_root"],
             allowed_paths_raw=opts["allowed_paths_raw"],
+            chat_id=chat_id,
+        )
+        binding = snap.get("binding")
+        bound_str = (
+            f"{binding['workspace']} ({binding['session_id'][:12]})"
+            if binding and binding.get("session_id")
+            else (binding["workspace"] if binding else "none (fresh)")
         )
         lines = [
             f"Pi binary: {snap['pi_binary'] if snap['pi_available'] else 'NOT FOUND (' + snap['pi_error'] + ')'}",
-            f"Active runs: {len(snap['active'])} | Workspaces: {len(snap['workspaces'])}",
+            f"Chat Pi session: {bound_str} | Active runs: {len(snap['active'])} | Sessions: {len(snap['sessions'])}",
         ]
         for ws in snap["workspaces"][:10]:
             lines.append(f"  - {ws['name']} ({ws['scope']}): {ws['path']}")
@@ -210,12 +273,14 @@ class PiCoder(core.module.Module):
     async def _route_status(self, body=None, query=None):
         if getattr(self, "runner", None) is None:
             return self.result("Pi Coder module is not initialized.", success=False)
+        query = query or {}
         opts = self._runner_options()
         return self.result(
             self.runner.status_snapshot(
                 configured_pi=opts["configured_pi"],
                 configured_root=opts["configured_root"],
                 allowed_paths_raw=opts["allowed_paths_raw"],
+                chat_id=str(query.get("chat_id") or ""),
             )
         )
 
@@ -240,6 +305,48 @@ class PiCoder(core.module.Module):
         if not cancelled:
             return self.result("Run is no longer active.", success=False)
         return self.result({"run_id": run_id, "status": "cancelled"})
+
+    @webui.route("bind", method="POST", admin_only=True)
+    async def _route_bind(self, body=None, query=None):
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        body = body if isinstance(body, dict) else {}
+        query = query or {}
+        chat_id = str(body.get("chat_id") or query.get("chat_id") or "").strip()
+        if not chat_id:
+            return self.result("Open or select a chat first to bind a Pi session.", success=False)
+        if body.get("detach"):
+            self.runner.unbind_chat(chat_id)
+            return self.result({"chat_id": chat_id, "binding": None})
+        opts = self._runner_options()
+        try:
+            binding = self.runner.bind_chat(
+                chat_id,
+                session_id=str(body.get("session_id") or ""),
+                workspace=str(body.get("workspace") or ""),
+                configured_root=opts["configured_root"],
+                allowed_paths_raw=opts["allowed_paths_raw"],
+            )
+            return self.result({"chat_id": chat_id, "binding": binding})
+        except runner.PiCoderError as error:
+            return self.result(str(error), success=False)
+
+    @webui.route("files", admin_only=True)
+    async def _route_files(self, body=None, query=None):
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        query = query or {}
+        workspace = str(query.get("workspace") or "").strip()
+        opts = self._runner_options()
+        try:
+            listing = self.runner.list_workspace_files(
+                workspace,
+                configured_root=opts["configured_root"],
+                allowed_paths_raw=opts["allowed_paths_raw"],
+            )
+            return self.result(listing)
+        except runner.PiCoderError as error:
+            return self.result(str(error), success=False)
 
     @webui.route("file", admin_only=True)
     async def _route_file(self, body=None, query=None):
