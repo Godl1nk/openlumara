@@ -94,6 +94,7 @@ class PiCoder(core.module.Module):
         base = (
             "Pi Coder delegates coding, multi-file edits, debugging, and project builds to the Pi coding agent via pi_coder_run. "
             "Same-chat follow-ups automatically continue this chat's bound Pi session and workspace unless new_session=true or workspace changes. "
+            "For a brand-new unrelated project in an unbound chat, choose a new short workspace name (e.g. 'mcdonalds-3d') rather than reusing an unrelated workspace. "
             "Use pi_coder_sessions and pi_coder_attach to inspect or resume prior Pi sessions in any chat."
         )
         active_runner = getattr(self, "runner", None)

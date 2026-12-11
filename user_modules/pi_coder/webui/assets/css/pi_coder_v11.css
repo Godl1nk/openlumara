@@ -613,9 +613,13 @@
 .pi-term-dot.is-done { background: #4ade80; }
 .pi-term-dot.is-error { background: #f87171; }
 
+.pi-term-body-wrap {
+    position: relative;
+}
 .pi-term-scroll {
     max-height: 360px;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 10px 12px;
     display: flex;
     flex-direction: column;
@@ -623,6 +627,30 @@
 }
 .pi-term-scroll > * {
     flex-shrink: 0;
+}
+.pi-term-slot {
+    display: flex;
+    flex-direction: column;
+}
+.pi-term-jump {
+    position: absolute;
+    right: 12px;
+    bottom: 10px;
+    z-index: 4;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(192, 132, 252, .55);
+    background: rgba(15, 18, 26, .92);
+    color: #e9d5ff;
+    font: inherit;
+    font-size: .72rem;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .45);
+}
+.pi-term-jump:hover {
+    background: rgba(168, 85, 247, .28);
+    color: #ffffff;
 }
 .pi-term-think {
     border-inline-start: 2px solid rgba(192, 132, 252, .45);

@@ -331,178 +331,305 @@
         return `ws:${img.workspace || ""}::${img.path || ""}`;
     }
 
-    function renderStreamEntriesHtml(run, store) {
+    function buildEntryHtml(item, wsRef, store) {
+        if (item.kind === "thinking") {
+            const text = String(item.text || "").trim();
+            if (!text) return "";
+            return (
+                `<div class="pi-term-think">` +
+                `<div class="pi-term-think-label">thinking</div>` +
+                `<pre class="pi-term-think-text">${esc(text)}</pre>` +
+                `</div>`
+            );
+        }
+        if (item.kind === "text") {
+            const text = String(item.text || "").trim();
+            if (!text) return "";
+            return `<div class="pi-term-md">${renderMarkdownHtml(text)}</div>`;
+        }
+        const toolName = item.tool || "tool";
+        const sym = toolPromptSymbol(toolName);
+        const dur = item.status === "running"
+            ? "live…"
+            : (item.duration_ms != null ? `${item.duration_ms}ms` : "");
+        const statusCls = item.status === "running" ? "is-running" : (item.is_error ? "is-error" : "is-done");
+        const isFileTool = (toolName === "read" || toolName === "edit" || toolName === "write") && item.summary;
+
+        let bodyHtml = "";
+        if (item.patch?.kind === "diff" && item.patch.diff) {
+            bodyHtml += `<div class="pi-diff-lines">${renderDiffHtml(item.patch.diff, item.summary)}</div>`;
+        } else if (item.patch?.kind === "edit") {
+            let editLines = "";
+            if (item.patch.old) {
+                editLines += renderDiffHtml("- " + String(item.patch.old).replace(/\n/g, "\n- "), item.summary);
+            }
+            if (item.patch.new) {
+                editLines += renderDiffHtml("+ " + String(item.patch.new).replace(/\n/g, "\n+ "), item.summary);
+            }
+            if (editLines) bodyHtml += `<div class="pi-diff-lines">${editLines}</div>`;
+        } else if (item.patch?.kind === "write" && item.patch.content) {
+            bodyHtml += renderCodeBlockHtml(item.patch.content, item.summary, 28);
+        }
+
+        if (item.output_preview && !(item.patch?.kind === "diff") && (toolName === "bash" || toolName === "powershell" || item.is_error || item.status === "running")) {
+            bodyHtml += `<pre class="pi-term-out">${renderAnsiHtml(item.output_preview)}</pre>`;
+        }
+
+        if (Array.isArray(item.images) && item.images.length) {
+            const thumbs = item.images.map(img => {
+                const key = imageKey(img);
+                const blobUrl = store?.imageUrls?.[key] || "";
+                if (!blobUrl && store) store.loadImage(img);
+                const label = img.label || img.path || img.capture || "image";
+                const dataAttrs = img.kind === "capture"
+                    ? `data-img-kind="capture" data-img-capture="${esc(img.capture)}" data-img-label="${esc(label)}"`
+                    : `data-img-kind="workspace" data-img-ws="${esc(img.workspace || wsRef)}" data-img-path="${esc(img.path)}" data-img-label="${esc(label)}"`;
+                const inner = blobUrl
+                    ? `<img src="${esc(blobUrl)}" alt="${esc(label)}" loading="lazy">`
+                    : `<span class="pi-img-loading">Loading ${esc(label)}…</span>`;
+                return `<button type="button" class="pi-img-thumb" data-pi-action="lightbox" ${dataAttrs} title="Click to inspect ${esc(label)}">${inner}<span class="pi-img-cap">${esc(label)}</span></button>`;
+            }).join("");
+            bodyHtml += `<div class="pi-term-images">${thumbs}</div>`;
+        }
+
+        const cmdHtml = isFileTool
+            ? `<span class="pi-term-cmd"><span class="pi-term-verb">${esc(toolName)}</span> <button type="button" class="pi-file-link" data-pi-action="file" data-ws="${esc(wsRef)}" data-path="${esc(item.summary)}">${esc(item.summary)}</button></span>`
+            : `<span class="pi-term-cmd">${esc(toolName === "bash" || toolName === "powershell" ? (item.summary || toolName) : `${toolName} ${item.summary || ""}`.trim())}</span>`;
+
+        return (
+            `<div class="pi-term-tool ${statusCls}">` +
+            `<div class="pi-term-tool-line">` +
+            `<span class="pi-term-sym">${esc(sym)}</span>` +
+            cmdHtml +
+            `<span class="pi-term-dur">${esc(dur)}</span>` +
+            `</div>` +
+            (bodyHtml ? `<div class="pi-term-tool-body">${bodyHtml}</div>` : "") +
+            `</div>`
+        );
+    }
+
+    function entrySignature(item, store) {
+        if (!item) return "";
+        if (item.kind === "thinking" || item.kind === "text") {
+            const text = String(item.text || "");
+            return `${item.kind}:${text.length}:${text.slice(-24)}`;
+        }
+        let imgLoaded = 0;
+        for (const img of item.images || []) {
+            if (store?.imageUrls?.[imageKey(img)]) imgLoaded++;
+        }
+        const out = String(item.output_preview || "");
+        return `tool:${item.status || ""}:${item.duration_ms ?? ""}:${item.patch?.kind || ""}:${out.length}:${(item.images || []).length}:${imgLoaded}`;
+    }
+
+    function ensureTerminalChrome(container) {
+        let headEl = container.querySelector(":scope > .pi-term-head");
+        let wrapEl = container.querySelector(":scope > .pi-term-body-wrap");
+        let scrollEl = wrapEl ? wrapEl.querySelector(":scope > .pi-term-scroll") : null;
+        let jumpBtn = wrapEl ? wrapEl.querySelector(":scope > .pi-term-jump") : null;
+
+        if (!headEl || !wrapEl || !scrollEl || !jumpBtn) {
+            container.dataset.piHeadSig = "";
+            container.dataset.piBodySig = "";
+            container.innerHTML =
+                `<div class="pi-term-head"></div>` +
+                `<div class="pi-term-body-wrap">` +
+                `<div class="pi-term-scroll" data-pi-stick="1"></div>` +
+                `<button type="button" class="pi-term-jump" hidden>↓ Follow live</button>` +
+                `</div>`;
+            headEl = container.querySelector(":scope > .pi-term-head");
+            wrapEl = container.querySelector(":scope > .pi-term-body-wrap");
+            scrollEl = wrapEl.querySelector(":scope > .pi-term-scroll");
+            jumpBtn = wrapEl.querySelector(":scope > .pi-term-jump");
+
+            // Track whether user has scrolled away from the bottom; auto-scroll only while sticky.
+            scrollEl.addEventListener("scroll", () => {
+                if (scrollEl.dataset.piAutoScrolling === "1") return;
+                const distFromBottom = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
+                const atBottom = distFromBottom <= 24;
+                scrollEl.dataset.piStick = atBottom ? "1" : "0";
+                jumpBtn.hidden = atBottom || scrollEl.dataset.piRunning !== "1";
+            }, { passive: true });
+
+            jumpBtn.addEventListener("click", event => {
+                event.stopPropagation();
+                scrollEl.dataset.piStick = "1";
+                jumpBtn.hidden = true;
+                scrollEl.dataset.piAutoScrolling = "1";
+                scrollEl.scrollTop = scrollEl.scrollHeight;
+                requestAnimationFrame(() => { scrollEl.dataset.piAutoScrolling = "0"; });
+            });
+        }
+        return { headEl, scrollEl, jumpBtn };
+    }
+
+    function renderInlineTerminal(container, run, store) {
+        const { headEl, scrollEl, jumpBtn } = ensureTerminalChrome(container);
+
+        if (!run) {
+            if (container.dataset.piHeadSig !== "connecting") {
+                container.dataset.piHeadSig = "connecting";
+                headEl.innerHTML =
+                    `<div class="pi-term-title"><span class="pi-term-dot is-running"></span><strong>pi</strong><span class="pi-term-sub">connecting…</span></div>`;
+            }
+            if (container.dataset.piBodySig !== "connecting") {
+                container.dataset.piBodySig = "connecting";
+                scrollEl.dataset.piRunning = "1";
+                scrollEl.innerHTML = `<div class="pi-term-waiting">Starting Pi coding session… <span class="pi-term-cursor">▋</span></div>`;
+            }
+            return;
+        }
+
+        const isRunning = run.status === "running";
+        scrollEl.dataset.piRunning = isRunning ? "1" : "0";
+        if (run.run_id) container.dataset.piRunId = run.run_id;
+
+        // 1. Update header independently so ticking elapsed_sec NEVER touches .pi-term-scroll.
+        const headSig = `${run.run_id}|${run.status}|${run.workspace}|${run.model}|${run.continued_session}|${run.elapsed_sec}|${run.usage?.totalTokens || 0}`;
+        if (container.dataset.piHeadSig !== headSig) {
+            container.dataset.piHeadSig = headSig;
+            const dotCls = isRunning ? "is-running" : (run.status === "done" ? "is-done" : "is-error");
+            const tok = run.usage?.totalTokens ? `${Number(run.usage.totalTokens).toLocaleString()} tok` : "";
+            const contBadge = run.continued_session ? `<span class="pi-tag">continued</span>` : "";
+            const stopBtn = isRunning
+                ? `<button type="button" class="pi-btn pi-btn-xs pi-btn-danger" data-pi-action="stop" data-run-id="${esc(run.run_id)}">Stop</button>`
+                : "";
+            const drawerBtn = run.run_id
+                ? `<button type="button" class="pi-btn pi-btn-xs" data-pi-action="drawer" data-run-id="${esc(run.run_id)}">Drawer</button>`
+                : "";
+
+            headEl.innerHTML =
+                `<div class="pi-term-title">` +
+                `<span class="pi-term-dot ${dotCls}"></span>` +
+                `<strong>pi</strong>` +
+                `<span class="pi-term-ws">${esc(run.workspace || "default")}</span>` +
+                `<span class="pi-term-sub">${esc(run.model || "")}</span>` +
+                contBadge +
+                `</div>` +
+                `<div class="pi-term-actions">` +
+                (tok ? `<span class="pi-term-stat">${esc(tok)}</span>` : "") +
+                `<span class="pi-term-stat">${esc((run.elapsed_sec ?? 0) + "s")}</span>` +
+                drawerBtn +
+                stopBtn +
+                `</div>`;
+        }
+
+        // 2. Incrementally reconcile stream entries inside the persistent .pi-term-scroll node.
         const entries = Array.isArray(run.stream_log) && run.stream_log.length
             ? run.stream_log
             : (run.tool_events || []).map(ev => ({...ev, kind: "tool"}));
         const wsRef = run.workspace_path || run.workspace || "";
 
-        const parts = [];
-        for (const item of entries) {
-            if (item.kind === "thinking") {
-                const text = String(item.text || "").trim();
-                if (!text) continue;
-                parts.push(
-                    `<div class="pi-term-think">` +
-                    `<div class="pi-term-think-label">thinking</div>` +
-                    `<pre class="pi-term-think-text">${esc(text)}</pre>` +
-                    `</div>`
-                );
-                continue;
-            }
-            if (item.kind === "text") {
-                const text = String(item.text || "").trim();
-                if (!text) continue;
-                parts.push(`<div class="pi-term-md">${renderMarkdownHtml(text)}</div>`);
-                continue;
-            }
-            const toolName = item.tool || "tool";
-            const sym = toolPromptSymbol(toolName);
-            const dur = item.status === "running"
-                ? "live…"
-                : (item.duration_ms != null ? `${item.duration_ms}ms` : "");
-            const statusCls = item.status === "running" ? "is-running" : (item.is_error ? "is-error" : "is-done");
-            const isFileTool = (toolName === "read" || toolName === "edit" || toolName === "write") && item.summary;
-
-            let bodyHtml = "";
-            if (item.patch?.kind === "diff" && item.patch.diff) {
-                bodyHtml += `<div class="pi-diff-lines">${renderDiffHtml(item.patch.diff, item.summary)}</div>`;
-            } else if (item.patch?.kind === "edit") {
-                let editLines = "";
-                if (item.patch.old) {
-                    editLines += renderDiffHtml("- " + String(item.patch.old).replace(/\n/g, "\n- "), item.summary);
-                }
-                if (item.patch.new) {
-                    editLines += renderDiffHtml("+ " + String(item.patch.new).replace(/\n/g, "\n+ "), item.summary);
-                }
-                if (editLines) bodyHtml += `<div class="pi-diff-lines">${editLines}</div>`;
-            } else if (item.patch?.kind === "write" && item.patch.content) {
-                bodyHtml += renderCodeBlockHtml(item.patch.content, item.summary, 28);
-            }
-
-            if (item.output_preview && !(item.patch?.kind === "diff") && (toolName === "bash" || toolName === "powershell" || item.is_error || item.status === "running")) {
-                bodyHtml += `<pre class="pi-term-out">${renderAnsiHtml(item.output_preview)}</pre>`;
-            }
-
-            if (Array.isArray(item.images) && item.images.length) {
-                const thumbs = item.images.map(img => {
-                    const key = imageKey(img);
-                    const blobUrl = store?.imageUrls?.[key] || "";
-                    if (!blobUrl && store) store.loadImage(img);
-                    const label = img.label || img.path || img.capture || "image";
-                    const dataAttrs = img.kind === "capture"
-                        ? `data-img-kind="capture" data-img-capture="${esc(img.capture)}" data-img-label="${esc(label)}"`
-                        : `data-img-kind="workspace" data-img-ws="${esc(img.workspace || wsRef)}" data-img-path="${esc(img.path)}" data-img-label="${esc(label)}"`;
-                    const inner = blobUrl
-                        ? `<img src="${esc(blobUrl)}" alt="${esc(label)}" loading="lazy">`
-                        : `<span class="pi-img-loading">Loading ${esc(label)}…</span>`;
-                    return `<button type="button" class="pi-img-thumb" data-pi-action="lightbox" ${dataAttrs} title="Click to inspect ${esc(label)}">${inner}<span class="pi-img-cap">${esc(label)}</span></button>`;
-                }).join("");
-                bodyHtml += `<div class="pi-term-images">${thumbs}</div>`;
-            }
-
-            const cmdHtml = isFileTool
-                ? `<span class="pi-term-cmd"><span class="pi-term-verb">${esc(toolName)}</span> <button type="button" class="pi-file-link" data-pi-action="file" data-ws="${esc(wsRef)}" data-path="${esc(item.summary)}">${esc(item.summary)}</button></span>`
-                : `<span class="pi-term-cmd">${esc(toolName === "bash" || toolName === "powershell" ? (item.summary || toolName) : `${toolName} ${item.summary || ""}`.trim())}</span>`;
-
-            parts.push(
-                `<div class="pi-term-tool ${statusCls}">` +
-                `<div class="pi-term-tool-line">` +
-                `<span class="pi-term-sym">${esc(sym)}</span>` +
-                cmdHtml +
-                `<span class="pi-term-dur">${esc(dur)}</span>` +
-                `</div>` +
-                (bodyHtml ? `<div class="pi-term-tool-body">${bodyHtml}</div>` : "") +
-                `</div>`
-            );
+        // If switching to a completely different run_id, clear scrollback cleanly once.
+        if (scrollEl.dataset.piBoundRun !== run.run_id) {
+            scrollEl.dataset.piBoundRun = run.run_id;
+            scrollEl.dataset.piStick = "1";
+            scrollEl.innerHTML = "";
         }
 
-        if (!parts.length) {
-            const msg = run.status === "running"
+        const stickToBottom = scrollEl.dataset.piStick !== "0";
+        let changed = false;
+
+        // Clear initial waiting placeholder once real entries arrive.
+        const waitEl = scrollEl.querySelector(":scope > .pi-term-waiting");
+        if (entries.length > 0 && waitEl) {
+            waitEl.remove();
+            changed = true;
+        }
+
+        // Remove trailing cursor/error nodes temporarily so new entries append before them cleanly.
+        let cursorEl = scrollEl.querySelector(":scope > .pi-term-cursor-line");
+        let errEl = scrollEl.querySelector(":scope > .pi-term-error");
+
+        for (let idx = 0; idx < entries.length; idx++) {
+            const item = entries[idx];
+            const entryKey = String(item.id || `idx-${idx}`);
+            const sig = entrySignature(item, store);
+            let slot = scrollEl.querySelector(`:scope > .pi-term-slot[data-entry-id="${CSS.escape(entryKey)}"]`);
+            if (!slot) {
+                const html = buildEntryHtml(item, wsRef, store);
+                if (!html) continue;
+                slot = document.createElement("div");
+                slot.className = "pi-term-slot";
+                slot.dataset.entryId = entryKey;
+                slot.dataset.entrySig = sig;
+                slot.innerHTML = html;
+                if (errEl) scrollEl.insertBefore(slot, errEl);
+                else if (cursorEl) scrollEl.insertBefore(slot, cursorEl);
+                else scrollEl.appendChild(slot);
+                changed = true;
+            } else if (slot.dataset.entrySig !== sig) {
+                // Preserve inner scroll of thinking/output pre if user scrolled it.
+                const prevInner = slot.querySelector(".pi-term-think-text, .pi-term-out");
+                const innerWasBottom = !prevInner || (prevInner.scrollHeight - prevInner.scrollTop - prevInner.clientHeight) < 20;
+                const innerSavedTop = prevInner ? prevInner.scrollTop : 0;
+
+                const html = buildEntryHtml(item, wsRef, store);
+                slot.dataset.entrySig = sig;
+                slot.innerHTML = html;
+
+                const nextInner = slot.querySelector(".pi-term-think-text, .pi-term-out");
+                if (nextInner) {
+                    nextInner.scrollTop = innerWasBottom ? nextInner.scrollHeight : innerSavedTop;
+                }
+                changed = true;
+            }
+        }
+
+        if (!entries.length) {
+            const waitMsg = isRunning
                 ? (run.current_tool === "thinking" ? "Thinking…" : "Starting Pi agent…")
                 : (run.assistant_text || "Completed.");
-            parts.push(`<div class="pi-term-waiting">${esc(msg)}</div>`);
+            if (!waitEl) {
+                const div = document.createElement("div");
+                div.className = "pi-term-waiting";
+                div.textContent = waitMsg;
+                scrollEl.appendChild(div);
+                changed = true;
+            } else if (waitEl.textContent !== waitMsg) {
+                waitEl.textContent = waitMsg;
+                changed = true;
+            }
         }
 
         if (run.error) {
-            parts.push(`<div class="pi-term-error">${esc(run.error)}</div>`);
-        }
-        if (run.status === "running") {
-            parts.push(`<div class="pi-term-cursor-line"><span class="pi-term-cursor">▋</span></div>`);
-        }
-        return parts.join("");
-    }
-
-    function runSignature(run, store) {
-        if (!run) return "none";
-        const log = Array.isArray(run.stream_log) ? run.stream_log : [];
-        const last = log.length ? log[log.length - 1] : null;
-        const lastSig = last
-            ? `${last.id}:${last.status || ""}:${(last.text || "").length}:${(last.output_preview || "").length}:${last.patch?.kind || ""}:${(last.images || []).length}`
-            : "";
-        let loadedImgs = 0;
-        for (const img of run.images || []) {
-            if (store?.imageUrls?.[imageKey(img)]) loadedImgs++;
-        }
-        return `${run.run_id}|${run.status}|${run.elapsed_sec}|${run.turns}|${log.length}|${lastSig}|${run.current_tool || ""}|${run.usage?.totalTokens || 0}|${loadedImgs}`;
-    }
-
-    function renderInlineTerminal(container, run, store) {
-        const sig = runSignature(run, store);
-        if (container.dataset.piSig === sig) return;
-        container.dataset.piSig = sig;
-        if (run?.run_id) container.dataset.piRunId = run.run_id;
-
-        const prevScroll = container.querySelector(".pi-term-scroll");
-        const wasAtBottom = !prevScroll || (prevScroll.scrollHeight - prevScroll.scrollTop - prevScroll.clientHeight) < 36;
-        const savedTop = prevScroll ? prevScroll.scrollTop : 0;
-
-        if (!run) {
-            container.innerHTML =
-                `<div class="pi-term-head">` +
-                `<div class="pi-term-title"><span class="pi-dot is-running"></span><strong>pi</strong><span class="pi-term-sub">connecting…</span></div>` +
-                `</div>` +
-                `<div class="pi-term-scroll"><div class="pi-term-waiting">Starting Pi coding session… <span class="pi-term-cursor">▋</span></div></div>`;
-            return;
-        }
-
-        const isRunning = run.status === "running";
-        const dotCls = isRunning ? "is-running" : (run.status === "done" ? "is-done" : "is-error");
-        const tok = run.usage?.totalTokens ? `${Number(run.usage.totalTokens).toLocaleString()} tok` : "";
-        const contBadge = run.continued_session ? `<span class="pi-tag">continued</span>` : "";
-        const stopBtn = isRunning
-            ? `<button type="button" class="pi-btn pi-btn-xs pi-btn-danger" data-pi-action="stop" data-run-id="${esc(run.run_id)}">Stop</button>`
-            : "";
-        const drawerBtn = run.run_id
-            ? `<button type="button" class="pi-btn pi-btn-xs" data-pi-action="drawer" data-run-id="${esc(run.run_id)}">Drawer</button>`
-            : "";
-
-        container.innerHTML =
-            `<div class="pi-term-head">` +
-            `<div class="pi-term-title">` +
-            `<span class="pi-term-dot ${dotCls}"></span>` +
-            `<strong>pi</strong>` +
-            `<span class="pi-term-ws">${esc(run.workspace || "default")}</span>` +
-            `<span class="pi-term-sub">${esc(run.model || "")}</span>` +
-            contBadge +
-            `</div>` +
-            `<div class="pi-term-actions">` +
-            (tok ? `<span class="pi-term-stat">${esc(tok)}</span>` : "") +
-            `<span class="pi-term-stat">${esc((run.elapsed_sec ?? 0) + "s")}</span>` +
-            drawerBtn +
-            stopBtn +
-            `</div>` +
-            `</div>` +
-            `<div class="pi-term-scroll">${renderStreamEntriesHtml(run, store)}</div>`;
-
-        const scrollEl = container.querySelector(".pi-term-scroll");
-        if (scrollEl) {
-            if (wasAtBottom) {
-                scrollEl.scrollTop = scrollEl.scrollHeight;
-            } else {
-                scrollEl.scrollTop = savedTop;
+            if (!errEl) {
+                errEl = document.createElement("div");
+                errEl.className = "pi-term-error";
+                if (cursorEl) scrollEl.insertBefore(errEl, cursorEl);
+                else scrollEl.appendChild(errEl);
+                changed = true;
             }
+            if (errEl.textContent !== run.error) {
+                errEl.textContent = run.error;
+                changed = true;
+            }
+        } else if (errEl) {
+            errEl.remove();
+            changed = true;
         }
+
+        if (isRunning) {
+            if (!cursorEl) {
+                cursorEl = document.createElement("div");
+                cursorEl.className = "pi-term-cursor-line";
+                cursorEl.innerHTML = `<span class="pi-term-cursor">▋</span>`;
+                scrollEl.appendChild(cursorEl);
+                changed = true;
+            }
+        } else if (cursorEl) {
+            cursorEl.remove();
+            changed = true;
+        }
+
+        if (changed && stickToBottom) {
+            scrollEl.dataset.piAutoScrolling = "1";
+            scrollEl.scrollTop = scrollEl.scrollHeight;
+            requestAnimationFrame(() => { scrollEl.dataset.piAutoScrolling = "0"; });
+        }
+
+        const distFromBottom = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
+        jumpBtn.hidden = !isRunning || stickToBottom || distFromBottom <= 24;
     }
 
     function extractRunIdFromCard(card) {
