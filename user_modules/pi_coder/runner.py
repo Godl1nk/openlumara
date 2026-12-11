@@ -321,14 +321,17 @@ class PiCoderRunner:
             allowed_paths_raw=allowed_paths_raw,
             create_if_named=False,
         )
-        cleaned = (rel_path or "").strip().lstrip("/\\")
-        if not cleaned:
+        raw_path = (rel_path or "").strip()
+        if not raw_path:
             raise PiCoderError("File path is required.")
-        candidate = os.path.realpath(os.path.join(ws_real, cleaned))
+        if os.path.isabs(raw_path):
+            candidate = os.path.realpath(raw_path)
+        else:
+            candidate = os.path.realpath(os.path.join(ws_real, raw_path.lstrip("/\\")))
         if not _is_within(ws_real, candidate):
             raise PiCoderError("Requested file escapes the workspace boundary.")
         if not os.path.isfile(candidate):
-            raise PiCoderError(f"File not found: {cleaned}")
+            raise PiCoderError(f"File not found: {raw_path}")
         return candidate
 
     def list_workspaces(self, configured_root: str = "", allowed_paths_raw: str = "") -> list[dict]:
@@ -556,10 +559,17 @@ class PiCoderRunner:
             if isinstance(sub, dict):
                 sub_type = sub.get("type")
                 idx = sub.get("contentIndex", 0)
-                if sub_type == "text_delta":
+                if sub_type == "thinking_delta":
+                    if not state.current_tool or state.current_tool == "thinking":
+                        state.current_tool = "thinking"
+                elif sub_type == "text_delta":
+                    if state.current_tool == "thinking":
+                        state.current_tool = ""
                     stream_blocks[idx] = stream_blocks.get(idx, "") + str(sub.get("delta") or "")
                     state.live_text = "".join(stream_blocks[key] for key in sorted(stream_blocks))
                 elif sub_type == "text_end":
+                    if state.current_tool == "thinking":
+                        state.current_tool = ""
                     stream_blocks[idx] = str(sub.get("content") or "")
                     state.live_text = "".join(stream_blocks[key] for key in sorted(stream_blocks))
                 elif sub_type == "error":
@@ -605,8 +615,13 @@ class PiCoderRunner:
                 state.tool_events = state.tool_events[-_MAX_TOOL_EVENTS:]
             if tool_name in ("write", "edit"):
                 changed_path = str(args.get("path") or args.get("file_path") or "").strip()
-                if changed_path and changed_path not in state.files_changed:
-                    state.files_changed.append(changed_path)
+                if changed_path:
+                    if os.path.isabs(changed_path):
+                        real_changed = os.path.realpath(changed_path)
+                        if _is_within(state.workspace_path, real_changed):
+                            changed_path = os.path.relpath(real_changed, state.workspace_path).replace(os.sep, "/")
+                    if changed_path not in state.files_changed:
+                        state.files_changed.append(changed_path)
             return
 
         if event_type == "tool_execution_update":
