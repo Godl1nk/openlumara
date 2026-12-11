@@ -30,21 +30,28 @@ def _semver_key(path_segment: str):
     return tuple(int(part) for part in parts) if parts else (0,)
 
 
-def find_pi_binary(configured: str = "") -> tuple[str, str]:
-    """Return (pi_executable_path, extra_bin_dir) or raise PiCoderError."""
+def find_pi_binary(configured: str = "") -> tuple[str, list[str]]:
+    """Return (pi_executable_path, extra_bin_dirs) or raise PiCoderError."""
+    def _bin_dirs(path: str) -> list[str]:
+        dirs = []
+        for candidate_dir in (os.path.dirname(os.path.abspath(path)), os.path.dirname(os.path.realpath(path))):
+            if candidate_dir and candidate_dir not in dirs:
+                dirs.append(candidate_dir)
+        return dirs
+
     explicit = (configured or "").strip()
     if explicit:
         expanded = os.path.expanduser(explicit)
         if os.path.isfile(expanded) and os.access(expanded, os.X_OK):
-            return expanded, os.path.dirname(os.path.realpath(expanded))
+            return expanded, _bin_dirs(expanded)
         resolved = shutil.which(expanded)
         if resolved:
-            return resolved, os.path.dirname(os.path.realpath(resolved))
+            return resolved, _bin_dirs(resolved)
         raise PiCoderError(f"Configured pi binary not found or not executable: {explicit}")
 
     direct = shutil.which("pi")
     if direct:
-        return direct, os.path.dirname(os.path.realpath(direct))
+        return direct, _bin_dirs(direct)
 
     candidates = []
     home_dir = os.path.expanduser("~")
@@ -65,7 +72,7 @@ def find_pi_binary(configured: str = "") -> tuple[str, str]:
     ])
     for candidate in candidates:
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate, os.path.dirname(os.path.realpath(candidate))
+            return candidate, _bin_dirs(candidate)
 
     raise PiCoderError(
         "Pi CLI ('pi') not found. Install it with: npm install -g @earendil-works/pi-coding-agent"
@@ -655,7 +662,7 @@ class PiCoderRunner:
         if cleaned_session and not _SAFE_SESSION_RE.match(cleaned_session):
             raise PiCoderError("Invalid session_id format.")
 
-        pi_bin, pi_bin_dir = find_pi_binary(configured_pi)
+        pi_bin, pi_bin_dirs = find_pi_binary(configured_pi)
         ws_name, ws_path = self.resolve_workspace(
             workspace,
             configured_root=configured_root,
@@ -668,10 +675,11 @@ class PiCoderRunner:
             thinking = "off"
 
         env = os.environ.copy()
-        if pi_bin_dir:
-            current_path = env.get("PATH", "")
-            if pi_bin_dir not in current_path.split(os.pathsep):
-                env["PATH"] = pi_bin_dir + os.pathsep + current_path
+        path_parts = env.get("PATH", "").split(os.pathsep) if env.get("PATH") else []
+        for extra_dir in reversed(pi_bin_dirs):
+            if extra_dir and extra_dir not in path_parts:
+                path_parts.insert(0, extra_dir)
+        env["PATH"] = os.pathsep.join(path_parts)
         env["PI_OFFLINE"] = "1"
         env["PI_TELEMETRY"] = "0"
 
