@@ -1,4 +1,4 @@
-// -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:26 +08:00 harness:Antigravity
+// -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:55 +08:00 harness:Antigravity
 (() => {
     const prefix = "/api/ext/pi_coder/";
     const endpoint = (route, params = {}) => {
@@ -11,6 +11,237 @@
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
+
+    const EXT_LANG = {
+        py: "python", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript",
+        ts: "typescript", tsx: "typescript", json: "json", html: "xml", htm: "xml", xml: "xml",
+        svg: "xml", css: "css", scss: "scss", less: "less", sh: "bash", bash: "bash", zsh: "bash",
+        ps1: "powershell", yml: "yaml", yaml: "yaml", md: "markdown", sql: "sql", rs: "rust",
+        go: "go", c: "c", h: "c", cpp: "cpp", cc: "cpp", hpp: "cpp", java: "java", kt: "kotlin",
+        rb: "ruby", php: "php", toml: "ini", ini: "ini", cfg: "ini", conf: "ini",
+        dockerfile: "dockerfile", makefile: "makefile",
+    };
+
+    function langFromPath(path) {
+        const name = String(path || "").split(/[\\/]/).pop().toLowerCase();
+        if (name === "dockerfile") return "dockerfile";
+        if (name === "makefile") return "makefile";
+        const dot = name.lastIndexOf(".");
+        if (dot === -1) return "";
+        return EXT_LANG[name.slice(dot + 1)] || "";
+    }
+
+    function highlightHtml(code, pathOrLang) {
+        const src = String(code ?? "");
+        if (!window.hljs || !src) return esc(src);
+        const lang = pathOrLang && hljs.getLanguage(pathOrLang) ? pathOrLang : langFromPath(pathOrLang);
+        try {
+            if (lang && hljs.getLanguage(lang)) {
+                return hljs.highlight(src, {language: lang, ignoreIllegals: true}).value;
+            }
+        } catch (_) {
+            // Fall back to escaped plain text.
+        }
+        return esc(src);
+    }
+
+    // Split hljs-highlighted HTML into lines while properly closing/reopening span tags across line breaks.
+    function splitHighlightedLines(html) {
+        const lines = [];
+        const openTags = [];
+        let current = "";
+        const tokenRe = /(<span\b[^>]*>|<\/span>|\n)/g;
+        let lastIdx = 0;
+        let match;
+        while ((match = tokenRe.exec(html)) !== null) {
+            current += html.slice(lastIdx, match.index);
+            const tok = match[0];
+            if (tok === "\n") {
+                current += "</span>".repeat(openTags.length);
+                lines.push(current);
+                current = openTags.join("");
+            } else if (tok === "</span>") {
+                if (openTags.length) openTags.pop();
+                current += tok;
+            } else {
+                openTags.push(tok);
+                current += tok;
+            }
+            lastIdx = match.index + tok.length;
+        }
+        current += html.slice(lastIdx);
+        current += "</span>".repeat(openTags.length);
+        lines.push(current);
+        return lines;
+    }
+
+    function renderCodeBlockHtml(code, path, maxLines = 0) {
+        const raw = String(code ?? "");
+        const rawLines = raw.split("\n");
+        const truncatedCount = maxLines > 0 && rawLines.length > maxLines ? rawLines.length - maxLines : 0;
+        const slice = truncatedCount > 0 ? rawLines.slice(0, maxLines).join("\n") : raw;
+        const highlightedLines = splitHighlightedLines(highlightHtml(slice, path));
+        let out = '<div class="pi-code-lines">';
+        for (let idx = 0; idx < highlightedLines.length; idx++) {
+            out += `<div class="pi-code-row"><span class="pi-ln">${idx + 1}</span><span class="pi-code-cell">${highlightedLines[idx] || " "}</span></div>`;
+        }
+        if (truncatedCount > 0) {
+            out += `<div class="pi-code-more">… (+${truncatedCount} more lines)</div>`;
+        }
+        out += "</div>";
+        return out;
+    }
+
+    // Safe ANSI SGR escape sequence renderer (escapes HTML first, then maps SGR color/style codes).
+    function renderAnsiHtml(rawText) {
+        const escaped = esc(rawText ?? "");
+        const strippedOsc = escaped.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "");
+        const sgrRe = /\x1b\[([0-9;]*)([A-Za-z])/g;
+        let result = "";
+        let lastIdx = 0;
+        let bold = false;
+        let dim = false;
+        let fg = "";
+        let spanOpen = false;
+        let match;
+
+        const openSpan = () => {
+            const classes = [];
+            if (bold) classes.push("pi-ansi-bold");
+            if (dim) classes.push("pi-ansi-dim");
+            if (fg) classes.push(`pi-ansi-${fg}`);
+            if (!classes.length) return "";
+            spanOpen = true;
+            return `<span class="${classes.join(" ")}">`;
+        };
+
+        while ((match = sgrRe.exec(strippedOsc)) !== null) {
+            result += strippedOsc.slice(lastIdx, match.index);
+            lastIdx = match.index + match[0].length;
+            if (match[2] !== "m") continue;
+            const codes = (match[1] || "0").split(";").map(n => parseInt(n || "0", 10));
+            for (const code of codes) {
+                if (code === 0) {
+                    bold = false;
+                    dim = false;
+                    fg = "";
+                } else if (code === 1) {
+                    bold = true;
+                } else if (code === 2) {
+                    dim = true;
+                } else if (code === 22) {
+                    bold = false;
+                    dim = false;
+                } else if (code === 39) {
+                    fg = "";
+                } else if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97)) {
+                    fg = String(code);
+                }
+            }
+            if (spanOpen) {
+                result += "</span>";
+                spanOpen = false;
+            }
+            result += openSpan();
+        }
+        result += strippedOsc.slice(lastIdx);
+        if (spanOpen) result += "</span>";
+        return result;
+    }
+
+    function renderMarkdownHtml(source) {
+        const src = String(source || "").trim();
+        if (!src) return "";
+        if (typeof window.marked?.parse !== "function" || typeof window.DOMPurify?.sanitize !== "function") {
+            return `<pre class="pi-term-text">${esc(src)}</pre>`;
+        }
+        const clean = DOMPurify.sanitize(marked.parse(src), {
+            ALLOWED_TAGS: [
+                "p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li",
+                "pre", "code", "strong", "em", "del", "blockquote", "table",
+                "thead", "tbody", "tr", "th", "td", "hr", "br", "a", "span",
+            ],
+            ALLOWED_ATTR: ["href", "target", "rel", "class"],
+        });
+        if (!window.hljs) return clean;
+        const host = document.createElement("div");
+        host.innerHTML = clean;
+        for (const block of host.querySelectorAll("pre > code")) {
+            const cls = block.className || "";
+            const langMatch = cls.match(/language-([a-z0-9_-]+)/i);
+            const lang = langMatch ? langMatch[1] : "";
+            const text = block.textContent || "";
+            try {
+                if (lang && hljs.getLanguage(lang)) {
+                    block.innerHTML = hljs.highlight(text, {language: lang, ignoreIllegals: true}).value;
+                } else {
+                    block.innerHTML = hljs.highlightAuto(text).value;
+                }
+                block.classList.add("hljs");
+            } catch (_) {
+                // Keep sanitized plain text.
+            }
+        }
+        return host.innerHTML;
+    }
+
+    function renderDiffHtml(diffText, filePath = "") {
+        const lang = langFromPath(filePath);
+        return String(diffText || "").split("\n").map(line => {
+            // Pi line-numbered format: "+5 code", "-4 code", " 2 code", or "1 code"
+            const numbered = line.match(/^([+\- ])\s*(\d+)\s?(.*)$/) || line.match(/^()(\d+)\s(.*)$/);
+            if (numbered) {
+                const sign = numbered[1] === "+" || numbered[1] === "-" ? numbered[1] : " ";
+                const num = numbered[2];
+                const code = numbered[3] ?? "";
+                const cls = sign === "+" ? "is-add" : (sign === "-" ? "is-del" : "");
+                const body = lang ? highlightHtml(code, lang) : esc(code);
+                return (
+                    `<div class="pi-diff-row ${cls}">` +
+                    `<span class="pi-diff-sign">${esc(sign)}</span>` +
+                    `<span class="pi-diff-ln">${esc(num)}</span>` +
+                    `<span class="pi-diff-code">${body || " "}</span>` +
+                    `</div>`
+                );
+            }
+            const sign = line.startsWith("+") ? "+" : (line.startsWith("-") ? "-" : " ");
+            const cls = sign === "+" ? "is-add" : (sign === "-" ? "is-del" : (line.startsWith("@@") ? "is-hunk" : ""));
+            const content = sign !== " " ? line.slice(1) : line;
+            const body = lang && !line.startsWith("@@") && !line.startsWith("+++") && !line.startsWith("---")
+                ? highlightHtml(content, lang)
+                : esc(content);
+            return (
+                `<div class="pi-diff-row ${cls}">` +
+                `<span class="pi-diff-sign">${esc(sign)}</span>` +
+                `<span class="pi-diff-ln"></span>` +
+                `<span class="pi-diff-code">${body || " "}</span>` +
+                `</div>`
+            );
+        }).join("");
+    }
+
+    function renderGitDiffHtml(diffText) {
+        return String(diffText || "").split("\n").map(line => {
+            if (/^\s*\?\?\s+/.test(line) || /^\s*A\s+/.test(line)) {
+                return `<div class="pi-git-line is-add">${esc(line)}</div>`;
+            }
+            if (/^\s*D\s+/.test(line)) {
+                return `<div class="pi-git-line is-del">${esc(line)}</div>`;
+            }
+            if (/^\s*M\s+/.test(line)) {
+                return `<div class="pi-git-line is-mod">${esc(line)}</div>`;
+            }
+            if (line.includes("|") && /[+-]+$/.test(line.trim())) {
+                const match = line.match(/^(.*?)([+-]+)(\s*)$/);
+                if (match) {
+                    const bar = match[2].replace(/\++/g, s => `<span class="pi-git-plus">${s}</span>`)
+                        .replace(/-+/g, s => `<span class="pi-git-minus">${s}</span>`);
+                    return `<div class="pi-git-line">${esc(match[1])}${bar}</div>`;
+                }
+            }
+            return `<div class="pi-git-line">${esc(line)}</div>`;
+        }).join("");
+    }
 
     const PI_ICON_SVG =
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" ' +
@@ -85,7 +316,6 @@
         }, { once: true });
     }
 
-    // -- Live Pi Terminal HTML renderer (shared by inline Process view) --------
     function toolPromptSymbol(toolName) {
         if (toolName === "bash" || toolName === "powershell") return "$";
         if (toolName === "edit" || toolName === "write") return "✎";
@@ -95,17 +325,11 @@
         return "▸";
     }
 
-    function renderDiffHtml(diffText) {
-        return String(diffText || "").split("\n").map(line => {
-            const cls = line.startsWith("+") ? "is-add" : (line.startsWith("-") ? "is-del" : "");
-            return `<div class="pi-diff-line ${cls}">${esc(line)}</div>`;
-        }).join("");
-    }
-
     function renderStreamEntriesHtml(run) {
         const entries = Array.isArray(run.stream_log) && run.stream_log.length
             ? run.stream_log
             : (run.tool_events || []).map(ev => ({...ev, kind: "tool"}));
+        const wsRef = run.workspace_path || run.workspace || "";
 
         const parts = [];
         for (const item of entries) {
@@ -123,45 +347,46 @@
             if (item.kind === "text") {
                 const text = String(item.text || "").trim();
                 if (!text) continue;
-                parts.push(`<pre class="pi-term-text">${esc(text)}</pre>`);
+                parts.push(`<div class="pi-term-md">${renderMarkdownHtml(text)}</div>`);
                 continue;
             }
-            // Tool execution block
             const toolName = item.tool || "tool";
             const sym = toolPromptSymbol(toolName);
             const dur = item.status === "running"
                 ? "live…"
                 : (item.duration_ms != null ? `${item.duration_ms}ms` : "");
             const statusCls = item.status === "running" ? "is-running" : (item.is_error ? "is-error" : "is-done");
+            const isFileTool = (toolName === "read" || toolName === "edit" || toolName === "write") && item.summary;
 
             let bodyHtml = "";
             if (item.patch?.kind === "diff" && item.patch.diff) {
-                bodyHtml += `<div class="pi-diff-lines">${renderDiffHtml(item.patch.diff)}</div>`;
+                bodyHtml += `<div class="pi-diff-lines">${renderDiffHtml(item.patch.diff, item.summary)}</div>`;
             } else if (item.patch?.kind === "edit") {
                 let editLines = "";
                 if (item.patch.old) {
-                    editLines += renderDiffHtml("- " + String(item.patch.old).replace(/\n/g, "\n- "));
+                    editLines += renderDiffHtml("- " + String(item.patch.old).replace(/\n/g, "\n- "), item.summary);
                 }
                 if (item.patch.new) {
-                    editLines += renderDiffHtml("+ " + String(item.patch.new).replace(/\n/g, "\n+ "));
+                    editLines += renderDiffHtml("+ " + String(item.patch.new).replace(/\n/g, "\n+ "), item.summary);
                 }
                 if (editLines) bodyHtml += `<div class="pi-diff-lines">${editLines}</div>`;
             } else if (item.patch?.kind === "write" && item.patch.content) {
-                const allLines = String(item.patch.content).split("\n");
-                const shown = allLines.slice(0, 26).join("\n");
-                const extra = allLines.length > 26 ? `\n… (+${allLines.length - 26} more lines)` : "";
-                bodyHtml += `<pre class="pi-term-code">${esc(shown + extra)}</pre>`;
+                bodyHtml += renderCodeBlockHtml(item.patch.content, item.summary, 28);
             }
 
             if (item.output_preview && !(item.patch?.kind === "diff") && (toolName === "bash" || toolName === "powershell" || item.is_error || item.status === "running")) {
-                bodyHtml += `<pre class="pi-term-out">${esc(item.output_preview)}</pre>`;
+                bodyHtml += `<pre class="pi-term-out">${renderAnsiHtml(item.output_preview)}</pre>`;
             }
+
+            const cmdHtml = isFileTool
+                ? `<span class="pi-term-cmd"><span class="pi-term-verb">${esc(toolName)}</span> <button type="button" class="pi-file-link" data-pi-action="file" data-ws="${esc(wsRef)}" data-path="${esc(item.summary)}">${esc(item.summary)}</button></span>`
+                : `<span class="pi-term-cmd">${esc(toolName === "bash" || toolName === "powershell" ? (item.summary || toolName) : `${toolName} ${item.summary || ""}`.trim())}</span>`;
 
             parts.push(
                 `<div class="pi-term-tool ${statusCls}">` +
                 `<div class="pi-term-tool-line">` +
                 `<span class="pi-term-sym">${esc(sym)}</span>` +
-                `<span class="pi-term-cmd">${esc(toolName === "bash" || toolName === "powershell" ? (item.summary || toolName) : `${toolName} ${item.summary || ""}`.trim())}</span>` +
+                cmdHtml +
                 `<span class="pi-term-dur">${esc(dur)}</span>` +
                 `</div>` +
                 (bodyHtml ? `<div class="pi-term-tool-body">${bodyHtml}</div>` : "") +
@@ -306,6 +531,9 @@
                         const runId = btn.dataset.runId;
                         if (action === "stop" && runId) store.cancel(runId);
                         if (action === "drawer" && runId) store.openRun(runId);
+                        if (action === "file" && btn.dataset.ws && btn.dataset.path) {
+                            store.openFilePreview(btn.dataset.ws, btn.dataset.path);
+                        }
                     });
                     body.prepend(term);
                 }
@@ -356,7 +584,6 @@
             if (!messagesEl) return false;
             const observer = new MutationObserver(mutations => {
                 if (_syncingTerminals) return;
-                // Ignore all DOM updates inside our own terminal containers.
                 const hasExternalChange = mutations.some(mutation => {
                     const node = mutation.target;
                     if (node instanceof Element && node.closest(".pi-inline-term")) return false;
@@ -433,6 +660,35 @@
 
             allRuns() {
                 return [...this.active, ...this.recent];
+            },
+
+            // Exposed rich renderers for drawer templates
+            renderMarkdown(source) {
+                return renderMarkdownHtml(source);
+            },
+
+            renderCode(code, path, maxLines = 0) {
+                return renderCodeBlockHtml(code, path, maxLines);
+            },
+
+            renderAnsi(text) {
+                return renderAnsiHtml(text);
+            },
+
+            renderDiff(diffText, path = "") {
+                return renderDiffHtml(diffText, path);
+            },
+
+            renderEditPatch(patch, path = "") {
+                if (!patch) return "";
+                let out = "";
+                if (patch.old) out += renderDiffHtml("- " + String(patch.old).replace(/\n/g, "\n- "), path);
+                if (patch.new) out += renderDiffHtml("+ " + String(patch.new).replace(/\n/g, "\n+ "), path);
+                return out;
+            },
+
+            renderGitDiff(diffText) {
+                return renderGitDiffHtml(diffText);
             },
 
             activeWorkspaceLabel() {
@@ -554,6 +810,18 @@
                 if (resolved) {
                     this.filesWorkspace = resolved;
                     await this.loadFiles(resolved);
+                }
+            },
+
+            async openFilePreview(workspace, path) {
+                this.open = true;
+                this.tab = "files";
+                syncSidebarButton(this);
+                await this.refresh(false);
+                if (workspace) {
+                    this.filesWorkspace = workspace;
+                    await this.loadFiles(workspace);
+                    await this.viewFile(workspace, path);
                 }
             },
 

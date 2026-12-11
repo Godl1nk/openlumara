@@ -709,3 +709,166 @@
     display: none;
 }
 
+/* Rich code viewer with line numbers */
+.pi-code-scroll {
+    max-height: 280px;
+    overflow: auto;
+    background: #0b0d12;
+}
+.pi-code-lines {
+    display: table;
+    width: 100%;
+    padding: 6px 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .74rem;
+    line-height: 1.48;
+    color: #e5e7eb;
+}
+.pi-code-row { display: table-row; }
+.pi-ln {
+    display: table-cell;
+    width: 1%;
+    min-width: 28px;
+    padding: 0 10px 0 8px;
+    text-align: right;
+    user-select: none;
+    color: #6b7280;
+    border-inline-end: 1px solid rgba(255, 255, 255, .06);
+}
+.pi-code-cell {
+    display: table-cell;
+    padding: 0 10px;
+    white-space: pre;
+}
+.pi-code-more {
+    padding: 4px 10px;
+    color: #9ca3af;
+    font-style: italic;
+    font-size: .71rem;
+}
+
+/* Structured diff rows with sign + line-number gutter */
+.pi-diff-row {
+    display: flex;
+    align-items: baseline;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .73rem;
+    line-height: 1.48;
+    color: var(--text-secondary);
+}
+.pi-diff-row.is-add { background: rgba(34, 197, 94, .14); color: #86efac; }
+.pi-diff-row.is-del { background: rgba(239, 68, 68, .15); color: #fca5a5; }
+.pi-diff-row.is-hunk { background: rgba(59, 130, 246, .12); color: #93c5fd; }
+.pi-diff-sign {
+    width: 18px;
+    text-align: center;
+    flex-shrink: 0;
+    user-select: none;
+    font-weight: 700;
+}
+.pi-diff-ln {
+    min-width: 26px;
+    padding-inline-end: 8px;
+    text-align: right;
+    flex-shrink: 0;
+    user-select: none;
+    opacity: .6;
+}
+.pi-diff-code {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-inline-end: 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* Clickable file links inside terminal & drawer steps */
+.pi-term-verb { color: #93c5fd; font-weight: 600; }
+.pi-file-link {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: #f3f4f6;
+    font: inherit;
+    text-decoration: underline;
+    text-decoration-color: rgba(147, 197, 253, .45);
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+.pi-file-link:hover { color: #93c5fd; text-decoration-color: #93c5fd; }
+.pi-step-open { opacity: .82; flex-shrink: 0; }
+.pi-step-open:hover { opacity: 1; }
+
+/* Rendered Markdown inside Pi Output & Process terminal */
+.pi-output-md,
+.pi-term-md {
+    font-family: inherit;
+    font-size: .82rem;
+    line-height: 1.52;
+    color: var(--text-primary);
+    word-break: break-word;
+}
+.pi-output-md {
+    padding: 10px 12px;
+    border-radius: var(--radius-sm, 6px);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+}
+.pi-term-md {
+    color: #e5e7eb;
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: .8rem;
+}
+.pi-output-md p, .pi-term-md p { margin: 0 0 8px; }
+.pi-output-md p:last-child, .pi-term-md p:last-child { margin-bottom: 0; }
+.pi-output-md ul, .pi-output-md ol, .pi-term-md ul, .pi-term-md ol { margin: 4px 0 8px; padding-inline-start: 20px; }
+.pi-output-md pre, .pi-term-md pre {
+    margin: 6px 0;
+    padding: 8px 10px;
+    border-radius: 5px;
+    background: #0b0d12;
+    border: 1px solid rgba(255, 255, 255, .08);
+    overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .74rem;
+    line-height: 1.45;
+}
+.pi-output-md :not(pre) > code, .pi-term-md :not(pre) > code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, .08);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .76rem;
+}
+
+/* Colorized Git Diff */
+.pi-git-block {
+    padding: 8px 10px;
+    border-radius: var(--radius-sm, 6px);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .73rem;
+    line-height: 1.48;
+    max-height: 220px;
+    overflow: auto;
+}
+.pi-git-line { white-space: pre-wrap; word-break: break-word; color: var(--text-secondary); }
+.pi-git-line.is-add, .pi-git-plus { color: #4ade80; }
+.pi-git-line.is-del, .pi-git-minus { color: #f87171; }
+.pi-git-line.is-mod { color: #fbbf24; }
+
+/* ANSI SGR terminal colors */
+.pi-ansi-bold { font-weight: 700; }
+.pi-ansi-dim { opacity: .65; }
+.pi-ansi-30 { color: #6b7280; }
+.pi-ansi-31, .pi-ansi-91 { color: #f87171; }
+.pi-ansi-32, .pi-ansi-92 { color: #4ade80; }
+.pi-ansi-33, .pi-ansi-93 { color: #facc15; }
+.pi-ansi-34, .pi-ansi-94 { color: #60a5fa; }
+.pi-ansi-35, .pi-ansi-95 { color: #c084fc; }
+.pi-ansi-36, .pi-ansi-96 { color: #22d3ee; }
+.pi-ansi-37, .pi-ansi-97 { color: #f3f4f6; }
+.pi-ansi-90 { color: #9ca3af; }
+
+

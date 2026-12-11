@@ -125,7 +125,8 @@
                                     <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.filePreview = null">Close</button>
                                 </div>
                             </div>
-                            <pre><code x-text="$store.piCoder.filePreview?.content || ''"></code></pre>
+                            <div class="pi-code-scroll"
+                                 x-html="$store.piCoder.renderCode($store.piCoder.filePreview?.content || '', $store.piCoder.filePreview?.path || '')"></div>
                         </div>
                     </div>
 
@@ -138,35 +139,35 @@
                         <div class="pi-timeline">
                             <template x-for="step in $store.piCoder.selected.tool_events || []" :key="step.id">
                                 <div class="pi-step" :data-status="step.status">
-                                    <button type="button" class="pi-step-head" @click="$store.piCoder.toggleStep(step.id)">
+                                    <div class="pi-step-head" role="button" tabindex="0"
+                                         @click="$store.piCoder.toggleStep(step.id)"
+                                         @keydown.enter.prevent="$store.piCoder.toggleStep(step.id)">
                                         <span class="pi-step-tool" x-text="step.tool"></span>
                                         <span class="pi-step-summary" x-text="step.summary || '(no args)'"></span>
+                                        <button type="button"
+                                                class="pi-btn pi-btn-xs pi-step-open"
+                                                x-show="(step.tool === 'read' || step.tool === 'edit' || step.tool === 'write') && step.summary"
+                                                @click.stop="$store.piCoder.viewFile($store.piCoder.selected.workspace_path || $store.piCoder.selected.workspace, step.summary)">Open</button>
                                         <span class="pi-step-dur"
                                               x-text="step.status === 'running' ? 'live…' : (step.duration_ms != null ? step.duration_ms + 'ms' : '')"></span>
-                                    </button>
+                                    </div>
                                     <div class="pi-step-body"
                                          x-show="$store.piCoder.stepExpanded(step)">
                                         <template x-if="step.patch && step.patch.kind === 'diff'">
-                                            <div class="pi-diff-lines">
-                                                <template x-for="(line, lineIdx) in (step.patch.diff || '').split('\n')" :key="lineIdx">
-                                                    <div class="pi-diff-line"
-                                                         :class="line.startsWith('+') ? 'is-add' : (line.startsWith('-') ? 'is-del' : '')"
-                                                         x-text="line"></div>
-                                                </template>
-                                            </div>
+                                            <div class="pi-diff-lines"
+                                                 x-html="$store.piCoder.renderDiff(step.patch.diff, step.summary)"></div>
                                         </template>
                                         <template x-if="step.patch && step.patch.kind === 'edit'">
-                                            <div class="pi-diff-box">
-                                                <pre class="pi-diff-old" x-show="step.patch.old" x-text="'- ' + step.patch.old.replace(/\n/g, '\n- ')"></pre>
-                                                <pre class="pi-diff-new" x-show="step.patch.new" x-text="'+ ' + step.patch.new.replace(/\n/g, '\n+ ')"></pre>
-                                            </div>
+                                            <div class="pi-diff-lines"
+                                                 x-html="$store.piCoder.renderEditPatch(step.patch, step.summary)"></div>
                                         </template>
                                         <template x-if="step.patch && step.patch.kind === 'write'">
-                                            <pre class="pi-step-out" x-text="step.patch.content"></pre>
+                                            <div class="pi-code-scroll"
+                                                 x-html="$store.piCoder.renderCode(step.patch.content, step.summary, 28)"></div>
                                         </template>
                                         <pre class="pi-step-out"
                                              x-show="step.output_preview && !(step.patch && step.patch.kind === 'diff')"
-                                             x-text="step.output_preview"></pre>
+                                             x-html="$store.piCoder.renderAnsi(step.output_preview)"></pre>
                                     </div>
                                 </div>
                             </template>
@@ -175,12 +176,13 @@
 
                     <div class="pi-section" x-show="$store.piCoder.selected.git_diff">
                         <div class="pi-section-title">Git Diff</div>
-                        <pre class="pi-code-block" x-text="$store.piCoder.selected.git_diff"></pre>
+                        <div class="pi-git-block" x-html="$store.piCoder.renderGitDiff($store.piCoder.selected.git_diff)"></div>
                     </div>
 
                     <div class="pi-section" x-show="$store.piCoder.selected.assistant_text || $store.piCoder.selected.live_text">
                         <div class="pi-section-title">Pi Output</div>
-                        <pre class="pi-output-text" x-text="$store.piCoder.selected.assistant_text || $store.piCoder.selected.live_text"></pre>
+                        <article class="pi-output-md"
+                                 x-html="$store.piCoder.renderMarkdown($store.piCoder.selected.assistant_text || $store.piCoder.selected.live_text)"></article>
                     </div>
                 </div>
             </template>
@@ -239,7 +241,8 @@
                         <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.filePreview = null">Close</button>
                     </div>
                 </div>
-                <pre><code x-text="$store.piCoder.filePreview?.content || ''"></code></pre>
+                <div class="pi-code-scroll"
+                     x-html="$store.piCoder.renderCode($store.piCoder.filePreview?.content || '', $store.piCoder.filePreview?.path || '')"></div>
             </div>
         </div>
     </div>
