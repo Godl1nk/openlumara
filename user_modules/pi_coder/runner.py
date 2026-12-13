@@ -957,6 +957,7 @@ class PiCoderRunner:
         return None
 
     async def _terminate_process(self, proc: asyncio.subprocess.Process):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 19:26 +08:00 harness:Antigravity
         if proc.returncode is not None:
             return
         try:
@@ -972,14 +973,24 @@ class PiCoderRunner:
             except OSError:
                 return
         try:
-            await asyncio.wait_for(proc.wait(), timeout=2.5)
-        except asyncio.TimeoutError:
+            await asyncio.shield(asyncio.wait_for(proc.wait(), timeout=1.5))
+            return
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            pass
+        if proc.returncode is None:
             try:
                 if os.name == "posix":
                     os.killpg(proc.pid, signal.SIGKILL)
                 else:
                     proc.kill()
             except OSError:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            try:
+                await asyncio.shield(asyncio.wait_for(proc.wait(), timeout=1.0))
+            except Exception:
                 pass
 
     async def cancel_run(self, run_id: str) -> bool:
@@ -992,6 +1003,21 @@ class PiCoderRunner:
         state.current_tool = ""
         await self._terminate_process(proc)
         return True
+
+    async def cancel_runs_for_chat(self, chat_id: str) -> list[str]:
+        target = str(chat_id or "").strip()
+        if not target:
+            return []
+        matching_ids = [
+            run_id
+            for run_id, state in list(self._runs.items())
+            if state.status == "running" and state.chat_id == target
+        ]
+        cancelled_ids = []
+        for run_id in matching_ids:
+            if await self.cancel_run(run_id):
+                cancelled_ids.append(run_id)
+        return cancelled_ids
 
     async def shutdown_all(self):
         for run_id in list(self._processes.keys()):
@@ -1211,7 +1237,7 @@ class PiCoderRunner:
         provider_override: str = "",
         model_override: str = "",
         thinking_level: str = "off",
-        timeout_seconds: int = 300,
+        timeout_seconds: int = 1800,
         max_concurrent: int = 2,
         llm_target: dict | None = None,
     ) -> dict:
@@ -1339,14 +1365,21 @@ class PiCoderRunner:
             cmd_args.extend(["--model", model_name])
         if cleaned_session:
             cmd_args.extend(["--session-id", cleaned_session])
+        extra_prompts = []
+        if not read_only:
+            extra_prompts.append(
+                "Work autonomously end-to-end: plan, implement, verify/test, and fix issues in this single run "
+                "before replying with a concise summary of what you built and verified."
+            )
         if agent_browser_bin and allow_bash and not read_only:
-            cmd_args.extend([
-                "--append-system-prompt",
+            extra_prompts.append(
                 "Headless browser automation is available via the 'agent-browser' CLI in bash "
                 "(open <url>, snapshot -i, click @e1, screenshot <file.png>, console, errors, close; "
                 "run 'agent-browser skills get core' for full usage). Save screenshots inside the workspace "
-                "so they render inline for the user, and always run 'agent-browser close' when done.",
-            ])
+                "so they render inline for the user, and always run 'agent-browser close' when done."
+            )
+        if extra_prompts:
+            cmd_args.extend(["--append-system-prompt", "\n".join(extra_prompts)])
 
         cmd_args.extend(["--", prompt])
 
@@ -1421,7 +1454,8 @@ class PiCoderRunner:
                     joined = "".join(stderr_chunks)[-6000:]
                     stderr_chunks[:] = [joined]
 
-        timeout = max(30, min(1800, int(timeout_seconds or 300)))
+        raw_timeout = int(timeout_seconds) if timeout_seconds is not None else 1800
+        timeout = None if raw_timeout <= 0 else max(60, min(7200, raw_timeout))
         try:
             await asyncio.wait_for(
                 asyncio.gather(_drain_stdout(), _drain_stderr(), proc.wait()),
@@ -1433,10 +1467,12 @@ class PiCoderRunner:
             await self._terminate_process(proc)
         except asyncio.CancelledError:
             state.status = "cancelled"
-            state.error = "Task cancelled."
+            state.error = "Cancelled by user."
             await self._terminate_process(proc)
             raise
         finally:
+            if proc.returncode is None:
+                await self._terminate_process(proc)
             self._processes.pop(run_id, None)
             state.current_tool = ""
             state.ended_at = time.time()
@@ -1451,7 +1487,8 @@ class PiCoderRunner:
                 else:
                     state.status = "done"
 
-            state.git_diff = await self._capture_git_diff(ws_path)
+            if state.status != "cancelled":
+                state.git_diff = await self._capture_git_diff(ws_path)
             self._save_history(state)
             self._runs.pop(run_id, None)
             if run_agent_dir:

@@ -54,8 +54,8 @@ class PiCoder(core.module.Module):
             "description": "Pi thinking level: off, minimal, low, medium, high, xhigh.",
         },
         "timeout_seconds": {
-            "default": 300,
-            "description": "Maximum seconds per Pi Coder run (30–1800).",
+            "default": 1800,
+            "description": "Maximum seconds per Pi Coder run (0 = no limit, or 60–7200).",
         },
         "max_concurrent_runs": {
             "default": 2,
@@ -92,9 +92,9 @@ class PiCoder(core.module.Module):
 
     async def on_system_prompt(self, chat=None):
         base = (
-            "pi_coder: primary coding agent/IDE (files, git, bash, tests, agent-browser visual verify). "
-            "ALWAYS use pi_coder_run when user asks to code, build apps/websites/games/Three.js/Canvas/HTML scenes/scripts, or edit/debug/refactor code (even single-file HTML). "
-            "Pi builds & verifies directly (don't re-run via shell). "
+            "pi_coder: autonomous coding agent/IDE (plans, edits, git, bash, tests, agent-browser visual verify). "
+            "For ANY coding/app/website/game/Three.js/Canvas/HTML/script/debug/refactor request, hand off the full user request directly to pi_coder_run in ONE call. "
+            "Do NOT pre-plan specs, split into stages, or inspect/run workspace files via shell/read_file—let Pi plan, build, verify, and fix end-to-end, then reply with Pi's result. "
             "Same-chat calls auto-continue session; pick a fresh short workspace for new projects."
         )
         active_runner = getattr(self, "runner", None)
@@ -146,7 +146,11 @@ class PiCoder(core.module.Module):
             "provider_override": self.config.get("provider_override") or "",
             "model_override": self.config.get("model_override") or "",
             "thinking_level": self.config.get("thinking_level") or "off",
-            "timeout_seconds": int(self.config.get("timeout_seconds") or 300),
+            "timeout_seconds": int(
+                self.config.get("timeout_seconds")
+                if self.config.get("timeout_seconds") is not None
+                else 1800
+            ),
             "max_concurrent": max(1, min(6, int(self.config.get("max_concurrent_runs") or 2))),
         }
 
@@ -159,7 +163,7 @@ class PiCoder(core.module.Module):
         new_session: bool = False,
         read_only: bool = False,
     ):
-        """Primary coding agent/IDE: build apps/sites/scripts, edit/debug/refactor files, run bash/tests/browser. Auto-continues chat session unless new_session=true."""
+        """Autonomous coding agent/IDE: pass the user's full coding request in one call; Pi plans, builds, runs, verifies, and fixes end-to-end. Auto-continues chat session unless new_session=true."""
         if getattr(self, "runner", None) is None:
             return self.result("Pi Coder module is not initialized.", success=False)
         try:
@@ -306,16 +310,43 @@ class PiCoder(core.module.Module):
             return self.result("Pi Coder run not found.", success=False)
         return self.result(detail)
 
+    async def _cancel_chat_turn_if_active(self, chat_id: str):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 19:26 +08:00 harness:Antigravity
+        if not chat_id or not getattr(self, "manager", None):
+            return
+        channels = getattr(self.manager, "channels", None) or {}
+        webui_channel = channels.get("webui") if isinstance(channels, dict) else None
+        chats = getattr(webui_channel, "chats", None)
+        if chats is None:
+            return
+        try:
+            chat = await chats.get(chat_id)
+            if chat is not None and hasattr(chat, "cancel_active_turn"):
+                await chat.cancel_active_turn()
+        except Exception:
+            pass
+
     @webui.route("cancel", method="POST", admin_only=True)
     async def _route_cancel(self, body=None, query=None):
         if getattr(self, "runner", None) is None:
             return self.result("Pi Coder module is not initialized.", success=False)
         body = body if isinstance(body, dict) else {}
+        query = query or {}
         run_id = str(body.get("id") or "").strip()
-        cancelled = await self.runner.cancel_run(run_id)
-        if not cancelled:
-            return self.result("Run is no longer active.", success=False)
-        return self.result({"run_id": run_id, "status": "cancelled"})
+        chat_id = str(body.get("chat_id") or query.get("chat_id") or "").strip()
+        if run_id:
+            detail = self.runner.get_run(run_id) or {}
+            run_chat_id = str(detail.get("chat_id") or chat_id).strip()
+            cancelled = await self.runner.cancel_run(run_id)
+            if run_chat_id:
+                await self._cancel_chat_turn_if_active(run_chat_id)
+            if not cancelled:
+                return self.result("Run is no longer active.", success=False)
+            return self.result({"run_id": run_id, "status": "cancelled"})
+        if chat_id:
+            cancelled_ids = await self.runner.cancel_runs_for_chat(chat_id)
+            return self.result({"cancelled_ids": cancelled_ids, "status": "cancelled"})
+        return self.result("Run id or chat_id is required.", success=False)
 
     @webui.route("bind", method="POST", admin_only=True)
     async def _route_bind(self, body=None, query=None):

@@ -1220,11 +1220,34 @@
 
             async cancel(runId) {
                 try {
-                    await simpleApiPost(prefix + "cancel", {id: runId});
+                    const currentChat = String(Alpine.store("chat")?.selectedChat || "");
+                    const targetRun = this.active.find(item => item.run_id === runId) || this.selected;
+                    await simpleApiPost(prefix + "cancel", {id: runId, chat_id: currentChat});
+                    if (
+                        typeof stopActiveStream === "function" &&
+                        currentChat &&
+                        (!targetRun?.chat_id || targetRun.chat_id === currentChat) &&
+                        Alpine.store("stream")?.isStreamingChat?.(currentChat)
+                    ) {
+                        stopActiveStream();
+                    }
                     Alpine.store("ui").toast("Stopped Pi Coder run.");
                     await this.refresh(true);
                 } catch (error) {
                     Alpine.store("ui").toast(errMsg(error));
+                }
+            },
+
+            async cancelActiveForChat(chatId) {
+                const targetChat = String(chatId || Alpine.store("chat")?.selectedChat || "");
+                if (!targetChat) return;
+                const hasRunning = this.active.some(item => !item.chat_id || item.chat_id === targetChat);
+                if (!hasRunning) return;
+                try {
+                    await simpleApiPost(prefix + "cancel", {chat_id: targetChat});
+                    await this.refresh(true);
+                } catch (_) {
+                    // Best-effort parallel cancel alongside WS stop.
                 }
             },
 
@@ -1287,6 +1310,14 @@
             },
         });
     });
+
+    // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 19:26 +08:00 harness:Antigravity
+    document.addEventListener("click", event => {
+        if (!event.target || !event.target.closest("#stop")) return;
+        const store = window.Alpine?.store?.("piCoder");
+        const chatId = String(window.Alpine?.store?.("chat")?.selectedChat || "");
+        if (store && chatId) store.cancelActiveForChat(chatId);
+    }, true);
 
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", () => {
