@@ -742,14 +742,22 @@ class StableDiffusion(ImageTools, core.module.Module):
         token = self._new_token()
         prompt, negative_prompt = self._apply_global_prompts(prompt, negative_prompt)
 
-        image_bytes, err = await self._generate_image_internal(
-            prompt, negative_prompt,
-            steps=steps,
-            width=width, height=height,
-            cfg_scale=cfg_scale,
-            sampler_name=sampler,
-            seed=seed
-        )
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 18:59 +08:00 harness:Antigravity
+        try:
+            image_bytes, err = await self._generate_image_internal(
+                prompt, negative_prompt,
+                steps=steps,
+                width=width, height=height,
+                cfg_scale=cfg_scale,
+                sampler_name=sampler,
+                seed=seed
+            )
+        except asyncio.CancelledError:
+            try:
+                os.remove(os.path.join(self.output_dir, token + '.png'))
+            except Exception:
+                pass
+            raise
 
         if err or not image_bytes:
             # release the claimed token slot

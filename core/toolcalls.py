@@ -138,11 +138,26 @@ class ToolcallManager:
         timeout_val = float(core.config.get("core", "tool_timeout", default=10.0))
         tool_loader = self.channel.tool_loader
 
-        # execute each tool and add their responses
-        for tool_call_dict in repaired_tool_calls:
-            # a cancel that arrives mid-batch must not
-            # fire the remaining tools first.
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 18:59 +08:00 harness:Antigravity
+        def _is_turn_cancelled():
             if self.channel.manager.API.is_cancelled(chat):
+                return True
+            return chat is not None and getattr(chat, "is_cancel_requested", lambda: False)()
+
+        cancelled_payload = json.dumps({"status": "error", "content": "Cancelled by user."})
+
+        # execute each tool and add their responses
+        for tool_idx, tool_call_dict in enumerate(repaired_tool_calls):
+            # a cancel that arrives mid-batch must not
+            # fire the remaining tools first, and must still close pending tool_call_ids in context.
+            if _is_turn_cancelled():
+                for pending_call in repaired_tool_calls[tool_idx:]:
+                    await ctx_add({
+                        "role": "tool",
+                        "tool_call_id": pending_call["id"],
+                        "content": cancelled_payload
+                    })
+                    yield {"type": "tool", "tool_call_id": pending_call["id"], "content": cancelled_payload}
                 return
 
             tool_name = tool_call_dict["function"]["name"]
@@ -285,11 +300,36 @@ class ToolcallManager:
                         return await func_callable(**tool_args)
 
                 tool_task = asyncio.create_task(_run_tool())
-                if not getattr(func_callable, "_bypass_timeout", False):
-                    func_response = await asyncio.wait_for(tool_task, timeout=timeout_val)
-                else:
-                    func_response = await tool_task
+                # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 18:59 +08:00 harness:Antigravity
+                if chat is not None and hasattr(chat, "register_active_tool_task"):
+                    chat.register_active_tool_task(tool_task)
+                try:
+                    if not getattr(func_callable, "_bypass_timeout", False):
+                        func_response = await asyncio.wait_for(tool_task, timeout=timeout_val)
+                    else:
+                        func_response = await tool_task
+                finally:
+                    if chat is not None and hasattr(chat, "clear_active_tool_task"):
+                        chat.clear_active_tool_task(tool_task)
 
+            except asyncio.CancelledError:
+                if not tool_task.done():
+                    tool_task.cancel()
+                try:
+                    await tool_task
+                except asyncio.CancelledError:
+                    pass
+                if _is_turn_cancelled():
+                    self.channel.log("toolcall", f"Cancelled tool: {tool_call_str}")
+                    for pending_call in repaired_tool_calls[tool_idx:]:
+                        await ctx_add({
+                            "role": "tool",
+                            "tool_call_id": pending_call["id"],
+                            "content": cancelled_payload
+                        })
+                        yield {"type": "tool", "tool_call_id": pending_call["id"], "content": cancelled_payload}
+                    return
+                raise
             except asyncio.TimeoutError as e:
                 # actually cancel the running task so it doesn't continue in the background
                 tool_task.cancel()
@@ -334,7 +374,7 @@ class ToolcallManager:
             await ctx_add(tool_response)
             yield {"type": "tool", "tool_call_id": tool_call_dict['id'], "content": func_response_str}
 
-        if self.channel.manager.API.is_cancelled(chat):
+        if _is_turn_cancelled():
             await chat.push("toolcalling chain cancelled", defer=False)
             return
 

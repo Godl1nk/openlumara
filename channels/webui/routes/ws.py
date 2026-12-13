@@ -82,7 +82,8 @@ def register(app, channel):
                         case "stop":
                             chat = await chat_from_payload(data)
                             if chat is not None:
-                                await channel.manager.API.cancel(owner=chat)
+                                # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 18:59 +08:00 harness:Antigravity
+                                await chat.cancel_active_turn()
 
                         case "reload_messages":
                             chat = await chat_from_payload(data)

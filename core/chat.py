@@ -25,6 +25,9 @@ class Chat:
         self.override_tools = None
         self._chain_idle = asyncio.Event()
         self._chain_idle.set()
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 18:59 +08:00 harness:Antigravity
+        self._cancel_requested = False
+        self._active_tool_task = None
 
         # start the "push queue" which handles messages that are pushed to chats without
         # the user first sending a message. this is what powers announcements and the like
@@ -323,11 +326,14 @@ class Chat:
             if not drained:
                 return
 
+        self._cancel_requested = False
         self._chain_idle.clear()
         self.sending_message = True
         try:
             return await self._send_inner(message, files=files, commands_authorized=commands_authorized, add_to_context=add_to_context, **kwargs)
         finally:
+            self._active_tool_task = None
+            self._cancel_requested = False
             self._chain_idle.set()
             self.sending_message = False
         
@@ -400,6 +406,7 @@ class Chat:
 
 
         # reset push defer flag
+        self._cancel_requested = False
         self._chain_idle.clear()
         
         # set send flag
@@ -409,6 +416,8 @@ class Chat:
             async for token in self._send_stream_inner(message, files=files, commands_authorized=commands_authorized, add_to_context=add_to_context, **kwargs):
                 yield token
         finally:
+            self._active_tool_task = None
+            self._cancel_requested = False
             self.sending_message = False
             self._chain_idle.set()
 
@@ -569,9 +578,29 @@ class Chat:
             "source": "API" if fetched_token_usage else "estimation",
         }
 
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 18:59 +08:00 harness:Antigravity
+    def is_cancel_requested(self) -> bool:
+        return bool(self._cancel_requested)
+
+    def register_active_tool_task(self, task):
+        self._active_tool_task = task
+
+    def clear_active_tool_task(self, task=None):
+        if task is None or self._active_tool_task is task:
+            self._active_tool_task = None
+
+    async def cancel_active_turn(self):
+        self._cancel_requested = True
+        active_tool = self._active_tool_task
+        tool_cancelled = False
+        if active_tool is not None and not active_tool.done():
+            active_tool.cancel()
+            tool_cancelled = True
+        api_cancelled = await self.channel.manager.API.cancel(owner=self)
+        return tool_cancelled or api_cancelled
+
     async def abort(self, timeout: float = 10):
-        api = self.channel.manager.API
-        await api.cancel(owner=self)
+        await self.cancel_active_turn()
 
         if not self.sending_message:
             return True
