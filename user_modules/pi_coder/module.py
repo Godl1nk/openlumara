@@ -90,12 +90,35 @@ class PiCoder(core.module.Module):
             return str(target.get("id") or "")
         return ""
 
+    async def _latest_user_prompt(self, chat=None) -> str:
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 19:34 +08:00 harness:Antigravity
+        target = chat if chat is not None else core.module.current_tool_chat.get()
+        messages = getattr(target, "messages", None)
+        if messages is None or not hasattr(messages, "get_last_message_with_role"):
+            return ""
+        idx = await messages.get_last_message_with_role("user")
+        if idx is None or idx < 0:
+            return ""
+        msg = await messages.get(idx)
+        if not isinstance(msg, dict):
+            return ""
+        content = msg.get("content")
+        if isinstance(content, str):
+            return content.strip()
+        if isinstance(content, list):
+            parts = []
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "text":
+                    parts.append(str(block.get("text") or ""))
+            return "\n".join(part for part in parts if part).strip()
+        return ""
+
     async def on_system_prompt(self, chat=None):
         base = (
             "pi_coder: autonomous coding agent/IDE (plans, edits, git, bash, tests, agent-browser visual verify). "
-            "For ANY coding/app/website/game/Three.js/Canvas/HTML/script/debug/refactor request, hand off the full user request directly to pi_coder_run in ONE call. "
-            "Do NOT pre-plan specs, split into stages, or inspect/run workspace files via shell/read_file—let Pi plan, build, verify, and fix end-to-end, then reply with Pi's result. "
-            "Same-chat calls auto-continue session; pick a fresh short workspace for new projects."
+            "For ANY coding/app/website/game/Three.js/Canvas/HTML/script/debug/refactor request, call pi_coder_run immediately in ONE call—do NOT plan specs, split into stages, or touch workspace via shell/read_file. "
+            "Leave task empty (\"\") to forward the user's raw prompt verbatim to Pi (only fill task if the latest user message lacks context from earlier turns). "
+            "Then reply with Pi's result. Same-chat calls auto-continue session; pick a fresh short workspace for new projects."
         )
         active_runner = getattr(self, "runner", None)
         chat_id = self._chat_id(chat)
@@ -157,19 +180,22 @@ class PiCoder(core.module.Module):
     @core.module.tool(bypass_timeout=True)
     async def run(
         self,
-        task: str,
+        task: str = "",
         workspace: str = "",
         session_id: str = "",
         new_session: bool = False,
         read_only: bool = False,
     ):
-        """Autonomous coding agent/IDE: pass the user's full coding request in one call; Pi plans, builds, runs, verifies, and fixes end-to-end. Auto-continues chat session unless new_session=true."""
+        """Autonomous coding agent/IDE. Leave task empty to forward the user's raw prompt verbatim so Pi plans, builds, runs, verifies, and fixes end-to-end. Only fill task if earlier chat context is needed. Auto-continues chat session unless new_session=true."""
         if getattr(self, "runner", None) is None:
             return self.result("Pi Coder module is not initialized.", success=False)
         try:
+            resolved_task = (task or "").strip()
+            if not resolved_task:
+                resolved_task = await self._latest_user_prompt()
             opts = self._runner_options()
             output = await self.runner.run_task(
-                task=task,
+                task=resolved_task,
                 workspace=workspace,
                 session_id=session_id,
                 new_session=bool(new_session),
@@ -516,8 +542,49 @@ class PiCoder(core.module.Module):
         if getattr(self, "runner", None) is None:
             return self.result("Pi Coder module is not initialized.", success=False)
         body = body if isinstance(body, dict) else {}
-        session_id = str(body.get("session_id") or "").strip()
-        removed = self.runner.delete_session(session_id)
-        if not removed:
-            return self.result("Session not found.", success=False)
-        return self.result({"session_id": session_id, "deleted": True})
+        try:
+            if body.get("clear_all"):
+                deleted = self.runner.clear_sessions()
+                return self.result({"deleted_count": deleted})
+            session_id = str(body.get("session_id") or "").strip()
+            removed = self.runner.delete_session(session_id)
+            if not removed:
+                return self.result("Session not found.", success=False)
+            return self.result({"session_id": session_id, "deleted": True})
+        except runner.PiCoderError as error:
+            return self.result(str(error), success=False)
+
+    @webui.route("delete_run", method="POST", admin_only=True)
+    async def _route_delete_run(self, body=None, query=None):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 19:34 +08:00 harness:Antigravity
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        body = body if isinstance(body, dict) else {}
+        try:
+            if body.get("clear_all"):
+                deleted = self.runner.clear_runs()
+                return self.result({"deleted_count": deleted})
+            run_id = str(body.get("id") or body.get("run_id") or "").strip()
+            removed = self.runner.delete_run(run_id)
+            if not removed:
+                return self.result("Run not found.", success=False)
+            return self.result({"run_id": run_id, "deleted": True})
+        except runner.PiCoderError as error:
+            return self.result(str(error), success=False)
+
+    @webui.route("delete_workspace", method="POST", admin_only=True)
+    async def _route_delete_workspace(self, body=None, query=None):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 19:34 +08:00 harness:Antigravity
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        body = body if isinstance(body, dict) else {}
+        workspace = str(body.get("workspace") or "").strip()
+        opts = self._runner_options()
+        try:
+            result = self.runner.delete_workspace(
+                workspace,
+                configured_root=opts["configured_root"],
+            )
+            return self.result(result)
+        except (runner.PiCoderError, OSError) as error:
+            return self.result(str(error), success=False)

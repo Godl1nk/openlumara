@@ -1187,7 +1187,79 @@
                     await simpleApiPost(prefix + "delete_session", {session_id: sessionId});
                     if (this.binding?.session_id === sessionId) this.binding = null;
                     await this.refresh(false);
-                    Alpine.store("ui").toast("Removed Pi session from history.");
+                    Alpine.store("ui").toast("Deleted Pi session.");
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                }
+            },
+
+            async clearSessions() {
+                if (!window.confirm("Delete all saved Pi sessions?")) return;
+                try {
+                    const res = await simpleApiPost(prefix + "delete_session", {clear_all: true});
+                    await this.refresh(false);
+                    Alpine.store("ui").toast(`Deleted ${res.deleted_count || 0} Pi session(s).`);
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                }
+            },
+
+            async deleteRun(runId) {
+                if (!runId) return;
+                try {
+                    await simpleApiPost(prefix + "delete_run", {id: runId});
+                    if (this.selectedId === runId) {
+                        this.selectedId = "";
+                        this.selected = null;
+                    }
+                    const nextCache = {...this.runCache};
+                    delete nextCache[runId];
+                    this.runCache = nextCache;
+                    await this.refresh(true);
+                    Alpine.store("ui").toast("Deleted Pi run.");
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                }
+            },
+
+            async clearRuns() {
+                if (!window.confirm("Clear all finished Pi run history?")) return;
+                try {
+                    const res = await simpleApiPost(prefix + "delete_run", {clear_all: true});
+                    if (this.selected?.status !== "running") {
+                        this.selectedId = "";
+                        this.selected = null;
+                    }
+                    await this.refresh(true);
+                    Alpine.store("ui").toast(`Cleared ${res.deleted_count || 0} Pi run(s).`);
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                }
+            },
+
+            canDeleteSelectedWorkspace() {
+                if (!this.filesWorkspace) return false;
+                const match = this.workspaces.find(
+                    ws => ws.path === this.filesWorkspace || ws.name === this.filesWorkspace
+                );
+                return Boolean(match && match.scope === "sandbox");
+            },
+
+            async deleteWorkspace(workspace) {
+                const match = this.workspaces.find(ws => ws.path === workspace || ws.name === workspace);
+                const label = match?.name || workspace;
+                if (!window.confirm(`Delete sandbox workspace "${label}" and all its files + Pi sessions?`)) return;
+                try {
+                    await simpleApiPost(prefix + "delete_workspace", {workspace});
+                    this.filePreview = null;
+                    this.filesList = [];
+                    this.filesWorkspace = "";
+                    await this.refresh(true);
+                    if (this.workspaces.length > 0) {
+                        this.filesWorkspace = this.workspaces[0].path;
+                        await this.loadFiles(this.filesWorkspace);
+                    }
+                    Alpine.store("ui").toast(`Deleted workspace "${label}".`);
                 } catch (error) {
                     Alpine.store("ui").toast(errMsg(error));
                 }

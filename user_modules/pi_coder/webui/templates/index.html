@@ -61,6 +61,11 @@
                     <span class="pi-chip-time" x-text="(item.elapsed_sec ?? 0) + 's'"></span>
                 </button>
             </template>
+            <button type="button"
+                    class="pi-btn pi-btn-xs pi-btn-danger"
+                    x-show="$store.piCoder.recent.length > 0"
+                    @click="$store.piCoder.clearRuns()"
+                    title="Clear finished run history">Clear</button>
         </div>
 
         <div class="pi-drawer-body">
@@ -88,6 +93,10 @@
                         </div>
                         <div class="pi-meta-row" x-show="$store.piCoder.selected.session_id">
                             <span class="pi-mono" x-text="'Session: ' + $store.piCoder.selected.session_id"></span>
+                        </div>
+                        <div class="pi-session-actions" x-show="$store.piCoder.selected.status !== 'running'">
+                            <button type="button" class="pi-btn pi-btn-xs pi-btn-danger"
+                                    @click="$store.piCoder.deleteRun($store.piCoder.selected.run_id)">Delete Run</button>
                         </div>
                         <div class="pi-error-box" x-show="$store.piCoder.selected.error"
                              x-text="$store.piCoder.selected.error"></div>
@@ -239,6 +248,10 @@
                     x-show="$store.piCoder.filesWorkspace"
                     @click="$store.piCoder.downloadWorkspaceZip($store.piCoder.filesWorkspace)"
                     title="Download entire workspace as ZIP">ZIP</button>
+            <button type="button" class="pi-btn pi-btn-danger"
+                    x-show="$store.piCoder.canDeleteSelectedWorkspace()"
+                    @click="$store.piCoder.deleteWorkspace($store.piCoder.filesWorkspace)"
+                    title="Delete sandbox workspace and its Pi sessions">Delete</button>
         </div>
         <div class="pi-toolbar pi-filter-bar" x-show="$store.piCoder.filesList.length > 5">
             <input type="text"
@@ -335,7 +348,12 @@
             </div>
 
             <div class="pi-section">
-                <div class="pi-section-title">Saved Pi Sessions</div>
+                <div class="pi-section-head">
+                    <span class="pi-section-title">Saved Pi Sessions</span>
+                    <button type="button" class="pi-btn pi-btn-xs pi-btn-danger"
+                            x-show="$store.piCoder.sessions.length > 1"
+                            @click="$store.piCoder.clearSessions()">Clear All</button>
+                </div>
                 <template x-if="!$store.piCoder.sessions.length">
                     <div class="pi-muted pi-small">No saved Pi sessions yet.</div>
                 </template>
@@ -364,7 +382,7 @@
                                 <button type="button" class="pi-btn pi-btn-xs"
                                         @click="$store.piCoder.openFiles(sess.workspace_path || sess.workspace)">Files</button>
                                 <button type="button" class="pi-btn pi-btn-xs pi-btn-danger"
-                                        @click="$store.piCoder.deleteSession(sess.session_id)">Remove</button>
+                                        @click="$store.piCoder.deleteSession(sess.session_id)">Delete</button>
                             </div>
                         </div>
                     </template>

@@ -522,12 +522,46 @@ class PiCoderRunner:
             return True
         return False
 
+    def _remove_session_files(self, session_id: str, workspace_path: str = ""):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 19:34 +08:00 harness:Antigravity
+        if not session_id or not _SAFE_SESSION_RE.match(session_id):
+            return
+        search_dirs = []
+        if workspace_path:
+            candidate = os.path.join(self.sessions_dir, hashlib.sha256(workspace_path.encode("utf-8")).hexdigest()[:16])
+            if os.path.isdir(candidate):
+                search_dirs.append(candidate)
+        if not search_dirs and os.path.isdir(self.sessions_dir):
+            for entry in os.listdir(self.sessions_dir):
+                full = os.path.join(self.sessions_dir, entry)
+                if os.path.isdir(full):
+                    search_dirs.append(full)
+        for folder in search_dirs:
+            try:
+                for fname in os.listdir(folder):
+                    if session_id in fname and fname.endswith(".jsonl"):
+                        try:
+                            os.remove(os.path.join(folder, fname))
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+
+    def _is_session_active(self, session_id: str) -> bool:
+        return any(
+            state.status == "running" and state.session_id == session_id
+            for state in self._runs.values()
+        )
+
     def delete_session(self, session_id: str) -> bool:
         cleaned = str(session_id or "").strip()
         if not cleaned or cleaned not in self._sessions:
             return False
-        self._sessions.pop(cleaned, None)
+        if self._is_session_active(cleaned):
+            raise PiCoderError("Cannot delete a Pi session while it is actively running.")
+        meta = self._sessions.pop(cleaned, None) or {}
         self._persist_sessions()
+        self._remove_session_files(cleaned, meta.get("workspace_path") or "")
         changed_bindings = False
         for cid in list(self._bindings.keys()):
             if self._bindings[cid].get("session_id") == cleaned:
@@ -536,6 +570,126 @@ class PiCoderRunner:
         if changed_bindings:
             self._persist_bindings()
         return True
+
+    def clear_sessions(self) -> int:
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 19:34 +08:00 harness:Antigravity
+        removed = 0
+        for sid in list(self._sessions.keys()):
+            if self._is_session_active(sid):
+                continue
+            meta = self._sessions.pop(sid, None) or {}
+            self._remove_session_files(sid, meta.get("workspace_path") or "")
+            removed += 1
+        if removed:
+            self._persist_sessions()
+            changed_bindings = False
+            for cid in list(self._bindings.keys()):
+                bound_sid = self._bindings[cid].get("session_id") or ""
+                if bound_sid and bound_sid not in self._sessions:
+                    self._bindings.pop(cid, None)
+                    changed_bindings = True
+            if changed_bindings:
+                self._persist_bindings()
+        return removed
+
+    def _cleanup_unused_captures(self, capture_names: list[str]):
+        if not capture_names:
+            return
+        referenced = set()
+        for item in self._history:
+            for img in item.get("images") or []:
+                if isinstance(img, dict) and img.get("capture"):
+                    referenced.add(img["capture"])
+        for state in self._runs.values():
+            for img in state.images:
+                if isinstance(img, dict) and img.get("capture"):
+                    referenced.add(img["capture"])
+        for name in capture_names:
+            if name and name not in referenced:
+                try:
+                    path = self.resolve_capture_file(name)
+                    os.remove(path)
+                except (PiCoderError, OSError):
+                    pass
+
+    def delete_run(self, run_id: str) -> bool:
+        cleaned = str(run_id or "").strip()
+        if not cleaned:
+            return False
+        live = self._runs.get(cleaned)
+        if live is not None and live.status == "running":
+            raise PiCoderError("Cannot delete an active run. Stop it first.")
+        removed_captures = []
+        new_history = []
+        found = False
+        for entry in self._history:
+            if entry.get("run_id") == cleaned:
+                found = True
+                for img in entry.get("images") or []:
+                    if isinstance(img, dict) and img.get("capture"):
+                        removed_captures.append(img["capture"])
+            else:
+                new_history.append(entry)
+        if not found:
+            return False
+        self._history = new_history
+        self._persist_history()
+        self._cleanup_unused_captures(removed_captures)
+        return True
+
+    def clear_runs(self) -> int:
+        if not self._history:
+            return 0
+        removed_captures = []
+        for entry in self._history:
+            for img in entry.get("images") or []:
+                if isinstance(img, dict) and img.get("capture"):
+                    removed_captures.append(img["capture"])
+        count = len(self._history)
+        self._history = []
+        self._persist_history()
+        self._cleanup_unused_captures(removed_captures)
+        return count
+
+    def delete_workspace(self, workspace: str, configured_root: str = "") -> dict:
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 19:34 +08:00 harness:Antigravity
+        requested = str(workspace or "").strip()
+        if not requested:
+            raise PiCoderError("Workspace is required.")
+        root_real = self.workspace_root(configured_root)
+        if os.path.isabs(requested) or os.path.sep in requested or "/" in requested:
+            target = os.path.realpath(os.path.expanduser(requested))
+        else:
+            if not _SAFE_WORKSPACE_RE.match(requested):
+                raise PiCoderError("Invalid workspace name.")
+            target = os.path.realpath(os.path.join(root_real, requested))
+        if target == root_real or not _is_within(root_real, target):
+            raise PiCoderError("Only sandbox workspaces inside the Pi workspace root can be deleted.")
+        if not os.path.isdir(target):
+            raise PiCoderError("Workspace not found.")
+        for state in self._runs.values():
+            if state.status == "running" and os.path.realpath(state.workspace_path) == target:
+                raise PiCoderError("Cannot delete a workspace while Pi is actively running in it.")
+        ws_name = os.path.basename(target)
+        shutil.rmtree(target)
+        session_dir = os.path.join(self.sessions_dir, hashlib.sha256(target.encode("utf-8")).hexdigest()[:16])
+        if os.path.isdir(session_dir):
+            shutil.rmtree(session_dir, ignore_errors=True)
+        removed_sessions = 0
+        for sid in list(self._sessions.keys()):
+            if os.path.realpath(self._sessions[sid].get("workspace_path") or "") == target:
+                self._sessions.pop(sid, None)
+                removed_sessions += 1
+        if removed_sessions:
+            self._persist_sessions()
+        changed_bindings = False
+        for cid in list(self._bindings.keys()):
+            if os.path.realpath(self._bindings[cid].get("workspace_path") or "") == target:
+                self._bindings.pop(cid, None)
+                changed_bindings = True
+        if changed_bindings:
+            self._persist_bindings()
+        return {"workspace": ws_name, "deleted_sessions": removed_sessions}
 
     def list_sessions(self) -> list[dict]:
         return sorted(self._sessions.values(), key=lambda item: item.get("updated_at", 0), reverse=True)
