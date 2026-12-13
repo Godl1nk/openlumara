@@ -78,10 +78,9 @@ class Research(core.module.Module):
 
     async def on_system_prompt(self):
         return (
-            "Research tools: use research_deep(topic, depth) for thorough multi-source investigation "
-            "(runs autonomous Plan -> Search -> Extract -> Synthesize -> Report loop in the background and posts "
-            "a live progress/report card in chat), research_fetch(url) to read a specific web page/PDF/YouTube transcript, "
-            "and research_status/research_read/research_list to inspect saved reports."
+            "research: background multi-source web research & URL/PDF/YouTube reader. "
+            "Use research_deep for thorough multi-source reports, research_fetch to read a URL/PDF/video, "
+            "research_status/research_read/research_list for saved reports."
         )
 
     def _resolve_llm_target(self):

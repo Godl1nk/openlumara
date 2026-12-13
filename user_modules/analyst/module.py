@@ -82,10 +82,8 @@ class Analyst(core.module.Module):
 
     async def on_system_prompt(self):
         return (
-            "Analyst module runs isolated, network-disabled Python (math, statistics, numpy, matplotlib, openpyxl, csv) "
-            "with optional read-only access to Documents files mounted in INPUT_DIR. "
-            "Use analyst_run for exact calculations, data analysis, regression, custom matplotlib plots (inline in chat), "
-            "or generating .csv/.xlsx/.json/.md/.pdf output files in OUTPUT_DIR."
+            "analyst: offline Python sandbox (math, numpy, matplotlib, openpyxl, csv; Documents in INPUT_DIR). "
+            "Use analyst_run for exact calculations, data analysis, inline plots, or CSV/XLSX/PDF data outputs (not software projects)."
         )
 
     @core.module.tool

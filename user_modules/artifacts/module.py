@@ -77,9 +77,8 @@ class Artifacts(core.module.Module):
 
     async def on_system_prompt(self):
         return (
-            "Artifacts module renders persistent versioned live previews (html, svg, mermaid, markdown, code) "
-            "with clickable chat cards and split-view editor. "
-            "Use artifacts_create for interactive UIs/diagrams/visuals and artifacts_update (supports surgical find+replace) to iterate."
+            "artifacts: single-file live preview cards (html, svg, mermaid, markdown, snippet). "
+            "Use artifacts_create/artifacts_update for standalone diagrams, visuals, or quick single-file demos (use pi_coder_run for coding/projects)."
         )
 
     @core.module.tool

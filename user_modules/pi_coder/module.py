@@ -92,17 +92,16 @@ class PiCoder(core.module.Module):
 
     async def on_system_prompt(self, chat=None):
         base = (
-            "Pi Coder delegates coding, multi-file edits, debugging, and project builds to the Pi coding agent via pi_coder_run. "
-            "Same-chat follow-ups automatically continue this chat's bound Pi session and workspace unless new_session=true or workspace changes. "
-            "For a brand-new unrelated project in an unbound chat, choose a new short workspace name (e.g. 'mcdonalds-3d') rather than reusing an unrelated workspace. "
-            "Use pi_coder_sessions and pi_coder_attach to inspect or resume prior Pi sessions in any chat."
+            "pi_coder: primary coding agent/IDE (workspace files, git, bash, tests, headless browser). "
+            "Use pi_coder_run whenever user asks to code, build apps/websites/scripts, edit/debug/refactor repos, or run/test code. "
+            "Same-chat calls auto-continue session; pick a fresh short workspace name for new projects."
         )
         active_runner = getattr(self, "runner", None)
         chat_id = self._chat_id(chat)
         binding = active_runner.get_chat_binding(chat_id) if (active_runner and chat_id) else None
         if binding:
-            sid = binding.get("session_id") or "(new on next run)"
-            base += f"\nBound Pi session for this chat: workspace={binding.get('workspace')}, session_id={sid}."
+            sid = binding.get("session_id") or "new"
+            base += f"\nBound pi_coder: workspace={binding.get('workspace')}, session_id={sid}."
         return base
 
     def _resolve_llm_target(self) -> dict:
@@ -159,7 +158,7 @@ class PiCoder(core.module.Module):
         new_session: bool = False,
         read_only: bool = False,
     ):
-        """Delegate coding/debugging/inspection to Pi. Auto-continues current chat's Pi session unless new_session=true or workspace changes."""
+        """Primary coding agent/IDE: build apps/sites/scripts, edit/debug/refactor files, run bash/tests/browser. Auto-continues chat session unless new_session=true."""
         if getattr(self, "runner", None) is None:
             return self.result("Pi Coder module is not initialized.", success=False)
         try:

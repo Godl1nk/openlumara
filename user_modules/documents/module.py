@@ -99,11 +99,12 @@ class Documents(core.module.Module):
 
     async def on_system_prompt(self):
         return (
-            "Documents module creates/reads/searches/edits PDF, DOCX, XLSX, PPTX, TXT/MD/CSV/TSV and PNG graphs. "
-            "PDF/DOCX accept Markdown + optional frontmatter (title,subtitle,header,footer,page_numbers,margins,page_size,orientation). "
-            "PPTX accepts Markdown (--- slides) or JSON {theme:navy|midnight|forest|terracotta|editorial|minimal,slides:[{layout:title|section|content|two_column|metrics|quote,title,bullets,left,right,metrics,table,chart,image_id,notes}]}. "
-            "XLSX accepts Markdown tables or JSON {sheets:[{name,rows,formats,merges,total_row,auto_filter,conditional_formats,chart,charts}]}; formulas auto-audited. "
-            "documents_chart renders inline PNG graphs (embed with ![caption](doc:<id>))."
+            "documents: create/read/edit PDF, DOCX, XLSX, PPTX, TXT/MD/CSV, PNG charts. "
+            "Use for office docs, slide decks, spreadsheets. "
+            "PDF/DOCX: Markdown+frontmatter. "
+            "PPTX: Markdown(---) or JSON{theme:navy|midnight|forest|terracotta|editorial|minimal,slides:[{layout:title|section|content|two_column|metrics|quote,title,bullets,left,right,metrics,table,chart,image_id,notes}]}. "
+            "XLSX: Markdown or JSON{sheets:[{name,rows,formats,merges,total_row,auto_filter,conditional_formats,chart,charts}]}. "
+            "Inline PNG chart: documents_chart (![cap](doc:<id>))."
         )
 
     @core.module.tool
