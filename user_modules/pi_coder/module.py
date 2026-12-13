@@ -92,10 +92,10 @@ class PiCoder(core.module.Module):
 
     async def on_system_prompt(self, chat=None):
         base = (
-            "pi_coder: primary coding agent/IDE (workspace files, git, bash, tests, headless browser). "
-            "Use pi_coder_run whenever user asks to code, build apps/websites/scripts, edit/debug/refactor repos, or run/test code; "
-            "Pi runs/verifies directly (don't re-run via shell). "
-            "Same-chat calls auto-continue session; pick a fresh short workspace name for new projects."
+            "pi_coder: primary coding agent/IDE (files, git, bash, tests, agent-browser visual verify). "
+            "ALWAYS use pi_coder_run when user asks to code, build apps/websites/games/Three.js/Canvas/HTML scenes/scripts, or edit/debug/refactor code (even single-file HTML). "
+            "Pi builds & verifies directly (don't re-run via shell). "
+            "Same-chat calls auto-continue session; pick a fresh short workspace for new projects."
         )
         active_runner = getattr(self, "runner", None)
         chat_id = self._chat_id(chat)

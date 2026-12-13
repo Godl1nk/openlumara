@@ -77,8 +77,8 @@ class Artifacts(core.module.Module):
 
     async def on_system_prompt(self):
         return (
-            "artifacts: single-file live preview cards (html, svg, mermaid, markdown, snippet). "
-            "Use artifacts_create/artifacts_update for standalone diagrams, visuals, or quick single-file demos (use pi_coder_run for coding/projects)."
+            "artifacts: lightweight preview cards ONLY for diagrams (svg, mermaid), markdown docs, or tiny (<60 lines) static sketches. "
+            "Do NOT write apps, games, Three.js/WebGL/Canvas scenes, or non-trivial HTML/code directly in artifacts_create — build & verify them with pi_coder_run first."
         )
 
     @core.module.tool
