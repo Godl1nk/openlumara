@@ -513,40 +513,40 @@
         get("ram-details")?.replaceChildren(...detailRows);
         plotSvg("ram", history.map(point => point.ram_pct), { maxVal: 100 });
 
-        // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-14 10:04 +08:00 harness:Antigravity
+        // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-14 10:10 +08:00 harness:Antigravity
         const mounts = hardware.mounts || [];
         const storageMeters = mounts.length
-            ? mounts.map(item => {
-                const mountLabel = item.name === "/" ? "Root /" : item.name;
-                const fullLabel = item.disk ? `${mountLabel} · ${item.disk}` : mountLabel;
-                return meter(fullLabel, item.used_mib, item.total_mib);
-            })
+            ? mounts.map(item => meter(item.name === "/" ? "Root /" : item.name, item.used_mib, item.total_mib))
             : [meter("Root /", hardware.root_used_mib, hardware.root_total_mib)];
         get("storage").replaceChildren(...storageMeters);
 
         const disks = hardware.disks || [];
         get("disks").replaceChildren(...(disks.length ? disks.map(disk => {
             const row = create("div");
+            row.className = "monitor-disk-item";
+            const top = create("div");
+            top.className = "monitor-disk-top";
             const dt = create("dt");
-            const titleLine = create("span", disk.name);
-            dt.append(titleLine);
+            dt.append(create("span", disk.name));
             if (valid(disk.temperature)) {
                 const tempSpan = create("span", ` · ${format(disk.temperature, "°C", integer)}`);
                 if (disk.temperature >= 70) tempSpan.dataset.severity = "hot";
                 else if (disk.temperature >= 55) tempSpan.dataset.severity = "warm";
                 dt.append(tempSpan);
             }
+            const dd = create("dd", `R ${throughput(disk.read_bps)} · W ${throughput(disk.write_bps)}`);
+            top.append(dt, dd);
+            row.append(top);
             const metaParts = [
                 disk.model || null,
                 valid(disk.size_mib) ? format(disk.size_mib / 1024, " GiB") : null,
+                disk.mount || null,
             ].filter(Boolean);
             if (metaParts.length) {
                 const meta = create("small", metaParts.join(" · "));
                 meta.className = "monitor-disk-meta";
-                dt.append(meta);
+                row.append(meta);
             }
-            const dd = create("dd", `R ${throughput(disk.read_bps)} · W ${throughput(disk.write_bps)}`);
-            row.append(dt, dd);
             return row;
         }) : [metricRow("Block devices", "N/A")]));
         plotSvg("disk", history.map(point => (point.disk_read_bps || 0) + (point.disk_write_bps || 0)));
