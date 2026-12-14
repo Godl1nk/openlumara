@@ -454,7 +454,15 @@ body:has(#main-wrapper.monitor-open) #theme-effect-canvas { visibility: hidden; 
 }
 .monitor-metrics > div:last-child { border-bottom: 0; padding-bottom: 0; }
 .monitor-metrics dt { color: var(--muted); overflow-wrap: anywhere; }
-.monitor-metrics dd { margin: 0; color: var(--text); text-align: end; overflow-wrap: anywhere; }
+.monitor-metrics dd { margin: 0; color: var(--text); text-align: end; overflow-wrap: anywhere; white-space: nowrap; }
+.monitor-disk-meta {
+    display: block;
+    font-size: .68rem;
+    opacity: .72;
+    margin-top: 2px;
+}
+.monitor-metrics dt [data-severity="warm"] { color: var(--warn); }
+.monitor-metrics dt [data-severity="hot"] { color: var(--hot); }
 
 /* Recent requests & load split */
 .monitor-bottom-split {

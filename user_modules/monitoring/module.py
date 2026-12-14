@@ -36,9 +36,11 @@ TELEMETRY_ROWS = {
     "cores": (512, ("name", "threads", "utilization", "temperature", "clock_mhz")),
     "cpu_sensors": (32, ("name", "temperature")),
     "ram_sensors": (32, ("name", "temperature")),
-    "disks": (32, ("name", "read_bps", "write_bps", "temperature")),
+    "disks": (32, ("name", "read_bps", "write_bps", "temperature", "used_mib", "total_mib", "size_mib", "mount", "model")),
+    "mounts": (32, ("name", "disk", "used_mib", "total_mib")),
     "network": (32, ("name", "receive_bps", "transmit_bps")),
 }
+TEXT_ROW_FIELDS = {"mount", "model", "disk"}
 HARDWARE_CACHE_TTL_SECONDS = 3
 
 current_sample = ContextVar("monitoring_current_sample", default=None)
@@ -315,7 +317,14 @@ class Monitoring(core.module.Module):
                     rows = data.get(key)
                     result[key] = [{
                         "name": str(row.get("name") or ("GPU" if key == "gpus" else key))[:100],
-                        **{field: number(row.get(field)) for field in fields[1:]},
+                        **{
+                            field: (
+                                str(row.get(field) or "")[:100]
+                                if field in TEXT_ROW_FIELDS
+                                else number(row.get(field))
+                            )
+                            for field in fields[1:]
+                        },
                     } for row in rows[:row_limit] if isinstance(row, dict)] if isinstance(rows, list) else []
                 if result.get("ram_temp_c") is None and result["ram_sensors"]:
                     temps = [s["temperature"] for s in result["ram_sensors"] if s.get("temperature") is not None]

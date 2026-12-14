@@ -372,6 +372,60 @@ class HostSampler:
         self.previous_cpu = counters
         return result
 
+    def _linux_mounts(self, disk_names):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-14 10:02 +08:00 harness:Antigravity
+        part_to_disk = {}
+        for disk_name in disk_names:
+            part_to_disk[disk_name] = disk_name
+            disk_sys = Path("/sys/block") / disk_name
+            try:
+                for child in disk_sys.iterdir():
+                    if child.is_dir() and (child / "partition").exists():
+                        part_to_disk[child.name] = disk_name
+            except OSError:
+                continue
+
+        skip_fs = {"tmpfs", "devtmpfs", "squashfs", "overlay", "proc", "sysfs", "efivarfs", "autofs", "ramfs"}
+        seen_devices = set()
+        raw_mounts = []
+        try:
+            with open("/proc/mounts", encoding="utf-8", errors="replace") as proc_mounts:
+                for line in proc_mounts:
+                    parts = line.split()
+                    if len(parts) < 3:
+                        continue
+                    source, target, fstype = parts[0], parts[1].replace("\\040", " "), parts[2]
+                    if not source.startswith("/dev/") or fstype in skip_fs:
+                        continue
+                    dev_name = Path(os.path.realpath(source)).name
+                    parent_disk = part_to_disk.get(dev_name)
+                    if not parent_disk or dev_name in seen_devices:
+                        continue
+                    try:
+                        usage = shutil.disk_usage(target)
+                    except OSError:
+                        continue
+                    if usage.total <= 0:
+                        continue
+                    seen_devices.add(dev_name)
+                    raw_mounts.append({
+                        "name": target,
+                        "disk": parent_disk,
+                        "used_mib": round(usage.used / 2**20, 1),
+                        "total_mib": round(usage.total / 2**20, 1),
+                    })
+        except OSError:
+            return []
+
+        boot_targets = {"/boot", "/boot/efi", "/efi"}
+        disks_with_data = {item["disk"] for item in raw_mounts if item["name"] not in boot_targets}
+        mounts = [
+            item for item in raw_mounts
+            if not (item["name"] in boot_targets and item["disk"] in disks_with_data)
+        ]
+        mounts.sort(key=lambda item: (0 if item["name"] == "/" else 1, item["name"]))
+        return mounts
+
     def _linux_io(self):
         now = time.monotonic()
         current = {}
@@ -395,11 +449,39 @@ class HostSampler:
                 values = (device / "stat").read_text().split()
                 entry = rate("disk", device.name, int(values[2]) * 512, int(values[6]) * 512,
                              ("read_bps", "write_bps"))
-                sensor_path = next(device_dir.glob("hwmon*/temp1_input"), None)
+                sensor_path = (
+                    next(device_dir.glob("hwmon*/temp1_input"), None)
+                    or next(device_dir.glob("hwmon/hwmon*/temp1_input"), None)
+                )
                 entry["temperature"] = sysfs_number(sensor_path, 1000) if sensor_path else None
+                try:
+                    entry["size_mib"] = round(int((device / "size").read_text().strip()) * 512 / 2**20, 1)
+                except (OSError, ValueError):
+                    entry["size_mib"] = None
+                try:
+                    entry["model"] = (device_dir / "model").read_text(encoding="utf-8", errors="replace").strip()[:80]
+                except OSError:
+                    entry["model"] = ""
                 disks.append(entry)
             except (OSError, IndexError, ValueError):
                 continue
+
+        mounts = self._linux_mounts([disk["name"] for disk in disks])
+        mounts_by_disk = {}
+        for item in mounts:
+            mounts_by_disk.setdefault(item["disk"], []).append(item)
+        for disk in disks:
+            disk_mounts = mounts_by_disk.get(disk["name"]) or []
+            if disk_mounts:
+                primary = max(disk_mounts, key=lambda item: item["total_mib"])
+                disk["mount"] = primary["name"]
+                disk["used_mib"] = round(sum(item["used_mib"] for item in disk_mounts), 1)
+                disk["total_mib"] = round(sum(item["total_mib"] for item in disk_mounts), 1)
+            else:
+                disk["mount"] = ""
+                disk["used_mib"] = None
+                disk["total_mib"] = None
+
         with open("/proc/net/dev", encoding="ascii") as interfaces:
             for line in interfaces.readlines()[2:]:
                 name, _, values = line.rpartition(":")
@@ -409,7 +491,7 @@ class HostSampler:
                     network.append(rate("network", name, int(counters[0]), int(counters[8]),
                                         ("receive_bps", "transmit_bps")))
         self.previous_io = current
-        return {"disks": disks, "network": network}
+        return {"disks": disks, "mounts": mounts, "network": network}
 
     def read(self):
         if time.monotonic() - self.sampled >= CACHE_TTL_SECONDS:
