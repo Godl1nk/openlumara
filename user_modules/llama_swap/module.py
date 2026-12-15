@@ -95,7 +95,7 @@ class LlamaSwap(core.module.Module):
                 timeout=aiohttp.ClientTimeout(total=5),
             ) as response:
                 if response.status in (401, 403):
-                    return "auth", f"{origin}: authentication failed (HTTP {response.status})."
+                    return "auth", f"llama-swap authentication failed (HTTP {response.status})."
                 if response.status != 200:
                     return "skip", ""
                 payload = await response.json(content_type=None)
@@ -130,9 +130,9 @@ class LlamaSwap(core.module.Module):
                 body_text = (await response.text()).strip()
                 if response.status != 200:
                     detail = f" — {body_text}" if body_text else ""
-                    return f"Failed to unload at {origin} (HTTP {response.status}){detail}"
+                    return f"Failed to unload on llama-swap (HTTP {response.status}){detail}"
         except (aiohttp.ClientError, TimeoutError) as error:
-            return f"Failed to unload at {origin}: {error}"
+            return f"Failed to reach llama-swap ({type(error).__name__})."
 
         _, remaining_items = await self._probe_running(session, origin, api_key)
         remaining_models = (
@@ -143,19 +143,19 @@ class LlamaSwap(core.module.Module):
 
         if target_model:
             if target_model in before_models and target_model not in remaining_models:
-                return f"Unloaded `{target_model}` on llama-swap ({origin})."
+                return f"Unloaded `{target_model}` on llama-swap."
             if target_model not in before_models and not remaining_models:
-                return f"`{target_model}` was not loaded on llama-swap ({origin})."
+                return f"`{target_model}` was not loaded on llama-swap."
             if remaining_models:
-                return f"Requested unload of `{target_model}` on llama-swap ({origin}); still running: {', '.join(remaining_models)}."
-            return f"Unloaded `{target_model}` on llama-swap ({origin})."
+                return f"Requested unload of `{target_model}` on llama-swap; still running: {', '.join(remaining_models)}."
+            return f"Unloaded `{target_model}` on llama-swap."
 
         if before_models:
             stopped_list = ", ".join(before_models)
             if remaining_models:
-                return f"Unloaded {stopped_list} on llama-swap ({origin}); still stopping: {', '.join(remaining_models)}."
-            return f"Unloaded all models on llama-swap ({origin}): {stopped_list}."
-        return f"llama-swap ({origin}) is already idle (no loaded models)."
+                return f"Unloaded {stopped_list} on llama-swap; still stopping: {', '.join(remaining_models)}."
+            return f"Unloaded all models on llama-swap: {stopped_list}."
+        return "llama-swap is already idle (no loaded models)."
 
     async def _run_unload(self, args: list) -> str:
         candidates = self._candidate_targets()
@@ -179,9 +179,8 @@ class LlamaSwap(core.module.Module):
 
             if not llama_swap_targets:
                 if auth_errors:
-                    return "\n".join(auth_errors)
-                checked = ", ".join(origin for origin, _ in candidates)
-                return f"No reachable llama-swap server found (checked: {checked})."
+                    return "\n".join(dict.fromkeys(auth_errors))
+                return "No reachable llama-swap server found."
 
             messages = []
             for origin, api_key, running_items in llama_swap_targets:
