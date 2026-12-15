@@ -186,7 +186,7 @@ class PiCoder(core.module.Module):
         new_session: bool = False,
         read_only: bool = False,
     ):
-        """Autonomous coding agent/IDE. Leave task empty to forward the user's raw prompt verbatim so Pi plans, builds, runs, verifies, and fixes end-to-end. Only fill task if earlier chat context is needed. Auto-continues chat session unless new_session=true."""
+        """Autonomous coding agent/IDE. Try to leave task empty to forward the user's raw prompt verbatim so Pi plans, builds, runs, verifies, and fixes end-to-end. Only fill task if earlier chat context is needed. Auto-continues chat session unless new_session=true."""
         if getattr(self, "runner", None) is None:
             return self.result("Pi Coder module is not initialized.", success=False)
         try:
