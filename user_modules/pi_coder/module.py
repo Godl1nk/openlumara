@@ -116,9 +116,9 @@ class PiCoder(core.module.Module):
     async def on_system_prompt(self, chat=None):
         base = (
             "pi_coder: autonomous coding agent/IDE (plans, edits, git, bash, tests, agent-browser visual verify). "
-            "For ANY coding/app/website/game/Three.js/Canvas/HTML/script/debug/refactor request, call pi_coder_run immediately in ONE call—do NOT plan specs, split into stages, or touch workspace via shell/read_file. "
-            "Leave task empty (\"\") to forward the user's raw prompt verbatim to Pi (only fill task if the latest user message lacks context from earlier turns). "
-            "Then reply with Pi's result. Same-chat calls auto-continue session; pick a fresh short workspace for new projects."
+            "For ANY coding/app/website/game/SVG/Three.js/Canvas/HTML/script/debug/refactor request, call pi_coder_run in ONE call—do NOT plan, split into stages, or touch workspace via shell/read_file. "
+            "ALWAYS omit task (default sends user's raw prompt verbatim to Pi; NEVER reword or append notes/commentary). Only set task if user explicitly asked you to plan or latest message lacks prior-turn context. "
+            "Reply with Pi's result. Same-chat calls auto-continue; pick a fresh short workspace for new projects."
         )
         active_runner = getattr(self, "runner", None)
         chat_id = self._chat_id(chat)
@@ -180,13 +180,13 @@ class PiCoder(core.module.Module):
     @core.module.tool(bypass_timeout=True)
     async def run(
         self,
-        task: str = "",
         workspace: str = "",
+        task: str = "",
         session_id: str = "",
         new_session: bool = False,
         read_only: bool = False,
     ):
-        """Autonomous coding agent/IDE. Try to leave task empty to forward the user's raw prompt verbatim so Pi plans, builds, runs, verifies, and fixes end-to-end. Only fill task if earlier chat context is needed. Auto-continues chat session unless new_session=true."""
+        """Autonomous coding agent/IDE. Omit task (default forwards user's raw prompt verbatim to Pi; never reword or append notes/commentary). Only set task if user explicitly asked you to plan or prior-turn context is needed. Auto-continues chat session unless new_session=true."""
         if getattr(self, "runner", None) is None:
             return self.result("Pi Coder module is not initialized.", success=False)
         try:
