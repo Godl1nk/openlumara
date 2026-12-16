@@ -82,13 +82,14 @@ class Analyst(core.module.Module):
 
     async def on_system_prompt(self):
         return (
-            "analyst: offline Python sandbox (math, numpy, matplotlib, openpyxl, csv; Documents in INPUT_DIR). "
-            "Use analyst_run for exact calculations, data analysis, inline plots, or CSV/XLSX/PDF data outputs (not software projects)."
+            "analyst: offline Python sandbox (pymupdf, openpyxl, python-docx, python-pptx, numpy, matplotlib, csv; no subprocess/network). "
+            "Pass document_ids to mount Documents in INPUT_DIR. "
+            "For large PDF/table/data extraction or bulk spreadsheets, write output files (.xlsx/.csv/.pdf/.docx/.pptx) directly to OUTPUT_DIR (auto-shown with Download + Save to Docs) instead of printing large datasets to stdout."
         )
 
     @core.module.tool
     async def run(self, code: str, title: str = "", document_ids: str = ""):
-        """Execute sandboxed Python script (no network). Optional comma-separated document_ids mount files into INPUT_DIR. Matplotlib figures auto-save and display inline in chat."""
+        """Execute offline Python (pymupdf, openpyxl, docx, pptx, numpy, matplotlib; no subprocess/network). Optional comma-separated document_ids mount library files in INPUT_DIR. Save deliverable files to OUTPUT_DIR; matplotlib figures display inline."""
         channel = getattr(self, "channel", None)
         publish = getattr(channel, "name", None) == "webui"
         return await self._result(self.runner.run, code, title=title, document_ids=document_ids, publish=publish)

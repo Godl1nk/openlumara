@@ -1,60 +1,77 @@
-{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 13:45 +08:00 harness:Antigravity #}
+{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:15 +08:00 harness:Antigravity #}
 {% macro before_timestamp(ctx) %}
 {% if ctx.config.get("enable_admin_settings", true) %}
-<template x-for="run in $store.analyst.outputs(turn)" :key="run.id">
-    <div class="anl-output-row">
-        <template x-for="plot in run.plots || []" :key="plot.id">
+<template x-if="$store.analyst.outputs(turn).length > 0">
+    <div class="anl-output-row" x-data="{ openRuns: false }">
+        <template x-for="plot in $store.analyst.plots(turn)" :key="plot.id">
             <figure class="anl-chat-plot" x-init="$store.analyst.loadPlot(plot)">
                 <div class="anl-chat-plot-wrap">
                     <img x-show="$store.analyst.plotUrls[plot.id]"
                          :src="$store.analyst.plotUrls[plot.id] || null" :alt="plot.name" decoding="async">
                 </div>
                 <figcaption class="anl-chat-plot-bar">
-                    <span class="anl-badge" :data-ok="run.ok ? 'true' : 'false'">PLOT</span>
+                    <span class="anl-badge" :data-ok="plot._runOk ? 'true' : 'false'">PLOT</span>
                     <span class="anl-chat-meta">
-                        <strong x-text="run.title"></strong>
-                        <small x-text="plot.name + ' · ' + run.duration_ms + ' ms'"></small>
+                        <strong x-text="plot._runTitle"></strong>
+                        <small x-text="plot.name + ' · ' + plot._durationMs + ' ms'"></small>
                     </span>
                     <button type="button" class="anl-chat-dl" @click="$store.analyst.downloadPlot(plot)">Download</button>
                 </figcaption>
             </figure>
         </template>
-        <template x-for="file in run.files || []" :key="file.id">
+
+        <template x-for="file in $store.analyst.files(turn)" :key="file.id">
             <div class="anl-chat-card">
                 <div class="anl-chat-head">
                     <span class="anl-badge" data-ok="true" x-text="(file.extension || 'FILE').toUpperCase()"></span>
                     <span class="anl-chat-meta">
                         <strong x-text="file.name"></strong>
-                        <small x-text="run.title"></small>
+                        <small x-text="$store.analyst.fileSubtitle(file)"></small>
                     </span>
                 </div>
                 <button type="button" class="anl-chat-dl" x-show="file.can_save_doc"
-                        @click="$store.analyst.saveToDocs(file)">Save to Docs</button>
+                        @click="$store.analyst.saveToDocs(file)"
+                        x-text="$store.analyst.savedDocs[file.id] ? 'Saved' : 'Save to Docs'"></button>
                 <button type="button" class="anl-chat-dl" @click="$store.analyst.downloadFile(file)">Download</button>
             </div>
         </template>
-        <div class="anl-chat-card anl-chat-run">
-            <div class="anl-chat-head">
-                <span class="anl-badge" :data-ok="run.ok ? 'true' : 'false'" x-text="run.ok ? 'PY' : 'ERR'"></span>
-                <span class="anl-chat-meta">
-                    <strong x-text="run.title"></strong>
-                    <small x-text="(run.ok ? 'Completed' : 'Error') + ' · ' + run.duration_ms + ' ms'"></small>
-                </span>
+
+        <div class="anl-runs-compact">
+            <button type="button" class="anl-runs-pill"
+                    :class="{ 'is-open': openRuns }"
+                    @click="openRuns = !openRuns">
+                <span class="anl-pill-dot" :data-ok="$store.analyst.runSummary(turn).allOk ? 'true' : 'false'"></span>
+                <span x-text="$store.analyst.runSummary(turn).label"></span>
+                <svg class="anl-pill-chev" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M4.25 6.25L8 10l3.75-3.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </button>
+
+            <div class="anl-runs-drawer" x-show="openRuns" x-cloak>
+                <template x-for="run in $store.analyst.outputs(turn)" :key="run.id">
+                    <div class="anl-run-entry">
+                        <div class="anl-run-row" @click="$store.analyst.toggleInspect(run.id)">
+                            <span class="anl-badge" :data-ok="run.ok ? 'true' : 'false'" x-text="run.ok ? 'PY' : 'ERR'"></span>
+                            <span class="anl-chat-meta">
+                                <strong x-text="run.title"></strong>
+                                <small x-text="(run.ok ? 'Completed' : 'Error') + ' · ' + run.duration_ms + ' ms'"></small>
+                            </span>
+                            <span class="anl-run-toggle" x-text="$store.analyst.expanded[run.id] ? 'Hide' : 'Code'"></span>
+                        </div>
+                        <div class="anl-inline-inspect" x-show="$store.analyst.expanded[run.id]" x-cloak>
+                            <template x-if="$store.analyst.details[run.id]">
+                                <div>
+                                    <pre class="anl-inline-pre" x-text="$store.analyst.details[run.id].code"></pre>
+                                    <pre class="anl-inline-pre anl-inline-out" x-show="$store.analyst.details[run.id].stdout"
+                                         x-text="$store.analyst.details[run.id].stdout"></pre>
+                                    <pre class="anl-inline-pre anl-inline-err" x-show="$store.analyst.details[run.id].stderr"
+                                         x-text="$store.analyst.details[run.id].stderr"></pre>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </template>
             </div>
-            <button type="button" class="anl-chat-dl"
-                    @click="$store.analyst.toggleInspect(run.id)"
-                    x-text="$store.analyst.expanded[run.id] ? 'Hide code' : 'Inspect'"></button>
-        </div>
-        <div class="anl-inline-inspect" x-show="$store.analyst.expanded[run.id]" x-cloak>
-            <template x-if="$store.analyst.details[run.id]">
-                <div>
-                    <pre class="anl-inline-pre" x-text="$store.analyst.details[run.id].code"></pre>
-                    <pre class="anl-inline-pre anl-inline-out" x-show="$store.analyst.details[run.id].stdout"
-                         x-text="$store.analyst.details[run.id].stdout"></pre>
-                    <pre class="anl-inline-pre anl-inline-err" x-show="$store.analyst.details[run.id].stderr"
-                         x-text="$store.analyst.details[run.id].stderr"></pre>
-                </div>
-            </template>
         </div>
     </div>
 </template>

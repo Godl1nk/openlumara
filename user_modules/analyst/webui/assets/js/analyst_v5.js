@@ -1,8 +1,15 @@
-// -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 13:45 +08:00 harness:Antigravity
+// -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:15 +08:00 harness:Antigravity
 (() => {
     const prefix = "/api/ext/analyst/";
     const url = (route, params = {}) => prefix + route + "?" + new URLSearchParams(params);
     const message = error => typeof error === "string" ? error : error?.message || "Analyst request failed.";
+    const formatBytes = bytes => {
+        const size = Number(bytes) || 0;
+        if (size <= 0) return "";
+        if (size < 1024) return `${size} B`;
+        if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+        return `${(size / (1024 * 1024)).toFixed(2)} MB`;
+    };
 
     document.addEventListener("alpine:init", () => {
         Alpine.store("analyst", {
@@ -10,9 +17,10 @@
             plotLoading: {},
             expanded: {},
             details: {},
+            savedDocs: {},
 
             outputs(turn) {
-                if (turn.role !== "assistant") return [];
+                if (!turn || turn.role !== "assistant") return [];
                 const found = new Map();
                 for (const step of turn.steps ?? []) {
                     for (const tool of step.tool_calls ?? []) {
@@ -24,6 +32,47 @@
                     }
                 }
                 return [...found.values()];
+            },
+
+            plots(turn) {
+                const items = [];
+                for (const run of this.outputs(turn)) {
+                    for (const plot of run.plots ?? []) {
+                        items.push({ ...plot, _runTitle: run.title, _runOk: run.ok, _durationMs: run.duration_ms });
+                    }
+                }
+                return items;
+            },
+
+            files(turn) {
+                const items = [];
+                for (const run of this.outputs(turn)) {
+                    for (const file of run.files ?? []) {
+                        items.push({ ...file, _runTitle: run.title });
+                    }
+                }
+                return items;
+            },
+
+            fileSubtitle(file) {
+                const parts = [];
+                if (file?.extension) parts.push(String(file.extension).toUpperCase());
+                const sizeText = formatBytes(file?.size);
+                if (sizeText) parts.push(sizeText);
+                if (file?._runTitle) parts.push(file._runTitle);
+                return parts.join(" · ");
+            },
+
+            runSummary(turn) {
+                const runs = this.outputs(turn);
+                const count = runs.length;
+                const errors = runs.filter(run => !run.ok).length;
+                const totalMs = runs.reduce((sum, run) => sum + (Number(run.duration_ms) || 0), 0);
+                const duration = totalMs >= 1000 ? `${(totalMs / 1000).toFixed(1)}s` : `${totalMs} ms`;
+                const parts = [`${count} Python ${count === 1 ? "run" : "runs"}`];
+                if (errors > 0) parts.push(`${errors} ${errors === 1 ? "error" : "errors"}`);
+                parts.push(duration);
+                return { count, errors, allOk: errors === 0, label: parts.join(" · ") };
             },
 
             async loadPlot(plot) {
@@ -88,6 +137,7 @@
             async saveToDocs(file) {
                 try {
                     const saved = await simpleApiPost(prefix + "save_doc", {id: file.id});
+                    this.savedDocs = {...this.savedDocs, [file.id]: saved.id || true};
                     Alpine.store("ui").toast(`Saved "${saved.name}" to Documents.`);
                 } catch (error) {
                     Alpine.store("ui").toast(message(error));

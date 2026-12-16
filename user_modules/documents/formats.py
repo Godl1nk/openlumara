@@ -386,31 +386,39 @@ def word_html(tree, paragraphs, locations, image_budget):
 
 
 def read_units(total, text_at, start, limit, query, offset, rich, *, whole_document_search=False, skip_blank=False,
-               has_content_at=None):
+               has_content_at=None, max_unit_chars=None, total_budget=18000):
     matches = []
     pattern = re.compile(re.escape(query), re.IGNORECASE) if query else None
     scan_all = whole_document_search if pattern else skip_blank
-    stop = total + 1 if scan_all else min(total + 1, start + (160 if pattern else limit))
-    remaining = 8000
+    stop = total + 1 if scan_all else min(total + 1, start + (200 if pattern else limit))
+    remaining = total_budget
+    total_hits = 0
     next_location = start
+    per_unit_cap = max_unit_chars or (6000 if rich else 3500)
     for location in range(start, stop):
         next_location = location + 1
         text = text_at(location - 1)
         if pattern:
-            result = pattern.search(text)
-            if not result:
+            first_match = pattern.search(text)
+            if not first_match:
                 continue
-            first = max(result.start() - 60, 0)
-            matches.append({"location": location, "text": text[first:result.end() + 140]})
+            hit_count = sum(1 for _ in pattern.finditer(text))
+            total_hits += hit_count
+            first = max(first_match.start() - 60, 0)
+            matches.append({
+                "location": location,
+                "hits": hit_count,
+                "text": text[first:first_match.end() + 140],
+            })
         else:
             if skip_blank:
                 non_empty = has_content_at(location - 1) if has_content_at else bool(text.strip())
                 if not non_empty:
                     continue
             first = offset if location == start else 0
-            end = first + (6000 if rich else 3000)
+            end = first + per_unit_cap
             excerpt = text[first:end]
-            if skip_blank and not rich and len(excerpt) > remaining:
+            if not rich and matches and len(excerpt) > remaining:
                 next_location = location
                 break
             remaining -= len(excerpt)
@@ -420,7 +428,10 @@ def read_units(total, text_at, start, limit, query, offset, rich, *, whole_docum
             matches.append(unit)
         if len(matches) == limit:
             break
-    return {"units": matches, "total": total, "next": next_location if next_location <= total else None}
+    payload = {"units": matches, "total": total, "next": next_location if next_location <= total else None}
+    if pattern:
+        payload["total_hits"] = total_hits
+    return payload
 
 
 def parse_delimited_rows(text, extension):
@@ -457,6 +468,29 @@ def _pdf_page_text(page):
     return text
 
 
+# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:17 +08:00 harness:Antigravity
+def _pdf_page_tables(page):
+    """Extract structured tables from a PDF page via PyMuPDF, falling back to page text."""
+    try:
+        found = page.find_tables()
+        extracted_tables = getattr(found, "tables", None) or []
+    except Exception:
+        extracted_tables = []
+    if not extracted_tables:
+        return _pdf_page_text(page)
+    sections = []
+    for table_index, table in enumerate(extracted_tables, 1):
+        rows = table.extract() or []
+        formatted_rows = []
+        for row in rows:
+            cells = [" ".join(str(cell or "").split()) for cell in row]
+            if any(cells):
+                formatted_rows.append(" | ".join(cells))
+        if formatted_rows:
+            sections.append(f"[Table {table_index} · {len(formatted_rows)} rows]\n" + "\n".join(formatted_rows))
+    return "\n\n".join(sections) if sections else _pdf_page_text(page)
+
+
 def _pdf_form_fields(pdf):
     fields = []
     for page_index, page in enumerate(pdf, 1):
@@ -475,11 +509,17 @@ def _pdf_form_fields(pdf):
     return fields
 
 
-def read_document(extension, content, start=1, limit=4, query="", offset=0, rich=False, max_bytes=MAX_BYTES):
+def read_document(extension, content, start=1, limit=4, query="", offset=0, rich=False, max_bytes=MAX_BYTES,
+                  tables=False):
     if extension == "pdf":
         with open_pdf(content) as pdf:
+            page_reader = (lambda index: _pdf_page_tables(pdf[index])) if (tables and not rich) else (
+                lambda index: _pdf_page_text(pdf[index])
+            )
             result = read_units(
-                len(pdf), lambda index: _pdf_page_text(pdf[index]), start, limit, query, offset, rich
+                len(pdf), page_reader, start, limit, query, offset, rich,
+                whole_document_search=bool(query and len(pdf) <= 200),
+                max_unit_chars=6000 if (rich or tables) else 3500,
             )
             if not query and start == 1:
                 toc = pdf.get_toc(simple=True)

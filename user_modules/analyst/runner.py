@@ -29,10 +29,12 @@ EXPORT_MIMES = {
     "txt": "text/plain; charset=utf-8",
     "md": "text/markdown; charset=utf-8",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "pdf": "application/pdf",
     "svg": "image/svg+xml; charset=utf-8",
 }
-DOC_IMPORTABLE_EXTS = {"csv", "tsv", "txt", "md", "xlsx", "pdf"}
+DOC_IMPORTABLE_EXTS = {"csv", "tsv", "txt", "md", "xlsx", "docx", "pptx", "pdf"}
 
 CHILD_HARNESS = r'''
 import builtins
@@ -211,7 +213,7 @@ def main():
                 discovered.append(str(png))
 
     exported = []
-    allowed_exts = {".csv", ".tsv", ".json", ".txt", ".md", ".xlsx", ".pdf", ".svg"}
+    allowed_exts = {".csv", ".tsv", ".json", ".txt", ".md", ".xlsx", ".docx", ".pptx", ".pdf", ".svg"}
     for item in sorted(out_dir.iterdir()):
         if item.is_file() and item.suffix.lower() in allowed_exts and not item.name.startswith("_"):
             exported.append(str(item))

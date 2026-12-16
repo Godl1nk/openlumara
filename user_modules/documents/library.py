@@ -277,7 +277,7 @@ class Library:
             )
         return pdf_bytes
 
-    def read(self, document_id, start=1, limit=4, query="", offset=0, rich=False, published_revision=0):
+    def read(self, document_id, start=1, limit=4, query="", offset=0, rich=False, published_revision=0, tables=False):
         start = integer(start, "page, paragraph or line", minimum=1)
         limit = integer(limit, "result limit", minimum=1)
         offset = integer(offset, "text offset")
@@ -286,7 +286,14 @@ class Library:
         with closing(self.connect()) as connection:
             row = self.lookup(connection, document_id, published_revision=saved)
         extension = row["extension"]
-        max_limit = 120 if rich and extension in formats.TEXT_FORMATS else 24 if rich or extension in {"docx", "pptx"} else 6
+        if query:
+            max_limit = 30
+        elif rich and extension in formats.TEXT_FORMATS:
+            max_limit = 120
+        elif rich or extension in {"docx", "pptx"}:
+            max_limit = 24
+        else:
+            max_limit = 12
         limit = min(limit, max_limit)
         if rich and extension == "pdf" and not query:
             limit = 1
@@ -296,7 +303,7 @@ class Library:
             preview = office.read_pptx(row["payload"], start, limit, query, offset, rich, max_bytes=self.max_bytes)
         else:
             preview = formats.read_document(extension, row["payload"], start, limit, query, offset, rich,
-                                            max_bytes=self.max_bytes)
+                                            max_bytes=self.max_bytes, tables=bool(tables))
         if rich and not query and extension in formats.OFFICE_PDF_FORMATS:
             pdf_bytes = self._office_pdf_preview(extension, row["payload"])
             if pdf_bytes:

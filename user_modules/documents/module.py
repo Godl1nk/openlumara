@@ -114,10 +114,10 @@ class Documents(core.module.Module):
 
     @core.module.tool
     async def read(self, document_id: str, start: int = 1, limit: int = 12, query: str = "", offset: int = 0,
-                   published_revision: int = 0):
-        """Read or search document by ID (pages/paragraphs/sheets/slides/lines). Returns outline, PDF form_fields, DOCX tables on start=1."""
+                   published_revision: int = 0, tables: bool = False):
+        """Read or search document by ID (pages/paragraphs/sheets/slides/lines). Set tables=true on PDFs for structured table extraction. Returns outline, PDF form_fields, DOCX tables on start=1."""
         return await self._result(self.library.read, document_id, start, limit, query, offset,
-                                  published_revision=published_revision)
+                                  published_revision=published_revision, tables=tables)
 
     @core.module.tool
     async def create(self, name: str, text: str):
@@ -156,7 +156,7 @@ class Documents(core.module.Module):
             f"OpenLumara document {saved['id']} | {saved['name']}\n"
             f"Rev: {saved['revision']} | {preview['total']} {preview['location_name']}(s) | Link: {saved['link']}\n"
             f"{outline_line}"
-            "Use documents_read for more text/search or documents_edit to modify. Load documents tools via tools_load if needed.\n"
+            "Use documents_read (tables=true for PDF tables) or pass document_ids to analyst_run (pymupdf + OUTPUT_DIR) for bulk multi-page extraction/export. Load tools via tools_load if needed.\n"
             f"Document excerpt:\n{excerpt or '[No selectable text in this excerpt.]'}"
         )}
 
