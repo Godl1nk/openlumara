@@ -481,13 +481,23 @@ def _pdf_page_tables(page):
     sections = []
     for table_index, table in enumerate(extracted_tables, 1):
         rows = table.extract() or []
-        formatted_rows = []
-        for row in rows:
-            cells = [" ".join(str(cell or "").split()) for cell in row]
-            if any(cells):
-                formatted_rows.append(" | ".join(cells))
-        if formatted_rows:
-            sections.append(f"[Table {table_index} · {len(formatted_rows)} rows]\n" + "\n".join(formatted_rows))
+        cleaned_rows = [
+            [" ".join(str(cell or "").split()) for cell in row]
+            for row in rows
+        ]
+        cleaned_rows = [row for row in cleaned_rows if any(row)]
+        if not cleaned_rows:
+            continue
+        col_count = max(len(row) for row in cleaned_rows)
+        non_empty_cols = [
+            col_idx for col_idx in range(col_count)
+            if any(col_idx < len(row) and row[col_idx] for row in cleaned_rows)
+        ]
+        formatted_rows = [
+            " | ".join(row[col_idx] if col_idx < len(row) else "" for col_idx in non_empty_cols)
+            for row in cleaned_rows
+        ]
+        sections.append(f"[Table {table_index} · {len(formatted_rows)} rows]\n" + "\n".join(formatted_rows))
     return "\n\n".join(sections) if sections else _pdf_page_text(page)
 
 
