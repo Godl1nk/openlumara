@@ -16,7 +16,7 @@
     id="user-input" 
     x-ref="user-input"
     x-model="$store.chat.user_input"
-    :placeholder="$store.stream.willQueue($store.chat.selectedChat) ? 'Type to queue next message..' : 'Type a message..'"
+    :placeholder="$store.stream.willQueue($store.chat.selectedChat) ? 'Queue a message..' : 'Type a message..'"
     placeholder="Type a message.." 
     x-effect="
         if (!$store.stream.isStreamingChat($store.chat.selectedChat)) {
