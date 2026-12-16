@@ -268,6 +268,20 @@ function showAnswerProgress(stream) {
     }
 }
 
+function detachLiveTurnForNextMessage(stream) {
+    // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:52 +08:00 harness:Antigravity
+    if (stream.turn && stream.turn.live === true) {
+        settleSteps(stream.turn);
+        stream.turn.live = false;
+    }
+    stream.turn = [];
+    stream.nestedChains = {};
+    stream.userMsg = null;
+    stream.processing = {};
+    stream.modelLoad = null;
+    responseSoundPlayed = false;
+}
+
 function belongsToActiveChat(data) {
     return data.chat_id == null || data.chat_id === Alpine.store('chat').selectedChat;
 }
@@ -346,7 +360,11 @@ async function handleWebSocketMessage(data) {
                 break;
             }
             if (data.state !== 'idle') stream.generation++;
-            if (data.state === "message_sending") stream.resetTokenRate();
+            if (data.state === "message_sending") {
+                // Settle any previous turn before a queued follow-up loads its user bubble.
+                detachLiveTurnForNextMessage(stream);
+                stream.resetTokenRate();
+            }
             stream.state = data.state;
             break;
 
@@ -705,6 +723,7 @@ async function handleWebSocketMessage(data) {
 
             // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-07 08:26 +08:00 harness:Codex
             const gen = stream.generation;
+            const completedTurn = stream.turn;
             finalizingGeneration = gen;
 
             try {
@@ -736,7 +755,19 @@ async function handleWebSocketMessage(data) {
                     foldEl.style.overflow = '';
                 }
 
-                if (stream.generation !== gen || !belongsToActiveChat(data)) break;
+                if (stream.generation !== gen || !belongsToActiveChat(data)) {
+                    // A queued follow-up may have already started during the fold animation:
+                    // settle the old turn without touching the new live stream.
+                    if (completedTurn && completedTurn.live === true) {
+                        settleSteps(completedTurn);
+                        completedTurn.live = false;
+                    }
+                    if (belongsToActiveChat(data)) {
+                        await chat.queueReloadChat();
+                    }
+                    await chat.reloadChats();
+                    break;
+                }
                 const hist = chat.turnHistory;
                 const hasLiveTail = hist.length > 0 && hist[hist.length - 1] && hist[hist.length - 1].live === true;
                 const lastTurn = hist[hist.length - 1 - (hasLiveTail ? 1 : 0)];

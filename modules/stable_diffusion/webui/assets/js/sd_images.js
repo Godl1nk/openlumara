@@ -641,37 +641,60 @@
                 this.refresh();
                 Alpine.store("ui").openModal("sd_gallery_wall");
             },
-            // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:44 +08:00 harness:Antigravity
+            // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:58 +08:00 harness:Antigravity
             selectMode: false,
             selectedTokens: [],
+            lastSelectedToken: "",
             bulkBusy: false,
             toggleSelectMode: function () {
                 this.selectMode = !this.selectMode;
-                if (!this.selectMode) this.selectedTokens = [];
+                if (!this.selectMode) {
+                    this.selectedTokens = [];
+                    this.lastSelectedToken = "";
+                }
             },
             exitSelectMode: function () {
                 this.selectMode = false;
                 this.selectedTokens = [];
+                this.lastSelectedToken = "";
             },
             isSelected: function (token) {
                 return this.selectedTokens.indexOf(String(token || "")) !== -1;
             },
-            toggleSelect: function (token) {
+            toggleSelect: function (token, rangeItems, shiftKey) {
                 var key = String(token || "");
                 if (!key) return;
+                if (shiftKey && this.lastSelectedToken && Array.isArray(rangeItems) && rangeItems.length > 0) {
+                    var tokens = rangeItems.map(function (img) { return String(img.token || ""); });
+                    var start = tokens.indexOf(this.lastSelectedToken);
+                    var end = tokens.indexOf(key);
+                    if (start !== -1 && end !== -1) {
+                        var lo = Math.min(start, end);
+                        var hi = Math.max(start, end);
+                        var merged = this.selectedTokens.slice();
+                        for (var r = lo; r <= hi; r++) {
+                            if (tokens[r] && merged.indexOf(tokens[r]) === -1) merged.push(tokens[r]);
+                        }
+                        this.selectedTokens = merged;
+                        this.lastSelectedToken = key;
+                        return;
+                    }
+                }
                 var idx = this.selectedTokens.indexOf(key);
                 if (idx === -1) this.selectedTokens = this.selectedTokens.concat([key]);
                 else this.selectedTokens = this.selectedTokens.filter(function (t) { return t !== key; });
+                this.lastSelectedToken = key;
             },
             selectAll: function (items) {
                 this.selectedTokens = (items || []).map(function (img) { return String(img.token || ""); }).filter(Boolean);
             },
             clearSelection: function () {
                 this.selectedTokens = [];
+                this.lastSelectedToken = "";
             },
-            handleTileClick: function (token, fromWall) {
+            handleTileClick: function (token, fromWall, event, rangeItems) {
                 if (this.selectMode) {
-                    this.toggleSelect(token);
+                    this.toggleSelect(token, rangeItems, Boolean(event && event.shiftKey));
                     return;
                 }
                 if (fromWall) this.openFromWall(token);

@@ -1,19 +1,24 @@
-/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:29 +08:00 harness:Antigravity */
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:58 +08:00 harness:Antigravity */
 .chat-lightbox {
     position: fixed;
     inset: 0;
     z-index: 1200;
     display: flex;
     flex-direction: column;
-    background: rgba(8, 10, 14, 0.86);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    animation: chat-lb-fade 0.14s ease-out;
+    background: radial-gradient(circle at center, rgba(10, 12, 18, 0.84), rgba(4, 6, 10, 0.94));
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    animation: chatLbFade 160ms ease-out;
 }
 
-@keyframes chat-lb-fade {
+@keyframes chatLbFade {
     from { opacity: 0; }
     to { opacity: 1; }
+}
+
+@keyframes chatLbPop {
+    from { opacity: 0; transform: scale(0.96); }
+    to { opacity: 1; transform: scale(1); }
 }
 
 .chat-lightbox-bar {
@@ -21,9 +26,16 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 12px 18px;
-    background: color-mix(in srgb, var(--bg-secondary, #18181b) 82%, transparent);
-    border-bottom: 1px solid color-mix(in srgb, var(--border-color, #333) 65%, transparent);
+    margin: 14px auto 0;
+    padding: 8px 12px 8px 16px;
+    width: min(920px, calc(100vw - 28px));
+    box-sizing: border-box;
+    background: color-mix(in srgb, var(--bg-secondary, #141418) 86%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border-color, #333) 82%, transparent);
+    border-radius: 999px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
     flex-shrink: 0;
 }
 
@@ -35,7 +47,7 @@
 }
 
 .chat-lightbox-caption {
-    font-size: 0.88rem;
+    font-size: 0.85rem;
     font-weight: 500;
     color: var(--text-primary, #f4f4f5);
     white-space: nowrap;
@@ -44,8 +56,13 @@
 }
 
 .chat-lightbox-counter {
-    font-size: 0.78rem;
-    color: var(--text-muted, #a1a1aa);
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--bg-tertiary, #27272a) 85%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border-color, #3f3f46) 80%, transparent);
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-secondary, #a1a1aa);
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
 }
@@ -53,30 +70,53 @@
 .chat-lightbox-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-shrink: 0;
 }
 
 .chat-lb-btn {
-    background: color-mix(in srgb, var(--bg-tertiary, #27272a) 85%, transparent);
-    border: 1px solid var(--border-color, #3f3f46);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 30px;
+    background: color-mix(in srgb, var(--bg-tertiary, #27272a) 78%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border-color, #3f3f46) 85%, transparent);
     color: var(--text-primary, #f4f4f5);
-    border-radius: var(--radius-sm, 6px);
-    padding: 5px 11px;
-    font-size: 0.8rem;
+    border-radius: 999px;
+    padding: 0 12px;
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 500;
     cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+.chat-lb-btn svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
 }
 
 .chat-lb-btn:hover {
-    background: var(--bg-tertiary, #27272a);
-    border-color: var(--accent, #60a5fa);
+    background: color-mix(in srgb, var(--accent, #60a5fa) 14%, var(--bg-tertiary, #27272a));
+    border-color: color-mix(in srgb, var(--accent, #60a5fa) 65%, var(--border-color, #3f3f46));
+    color: var(--accent, #60a5fa);
+}
+
+.chat-lb-btn:active {
+    transform: scale(0.97);
 }
 
 .chat-lb-close {
-    font-size: 1.15rem;
-    line-height: 1;
-    padding: 4px 10px;
+    width: 30px;
+    padding: 0;
+}
+
+.chat-lb-close:hover {
+    background: color-mix(in srgb, var(--error, #ef4444) 16%, var(--bg-tertiary, #27272a));
+    border-color: color-mix(in srgb, var(--error, #ef4444) 55%, var(--border-color, #3f3f46));
+    color: var(--error, #f87171);
 }
 
 .chat-lightbox-stage {
@@ -85,7 +125,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 20px 56px;
+    padding: 20px 72px 14px;
     overflow: auto;
 }
 
@@ -95,10 +135,12 @@
     width: auto;
     height: auto;
     object-fit: contain;
-    border-radius: var(--radius-sm, 6px);
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+    border-radius: var(--radius-md, 10px);
+    box-shadow:
+        0 24px 64px rgba(0, 0, 0, 0.65),
+        0 0 0 1px rgba(255, 255, 255, 0.08);
     cursor: zoom-in;
-    transition: transform 0.16s ease;
+    animation: chatLbPop 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .chat-lightbox-stage.is-zoomed {
@@ -117,31 +159,74 @@
     position: fixed;
     top: 50%;
     transform: translateY(-50%);
-    width: 40px;
-    height: 56px;
-    border-radius: var(--radius-sm, 8px);
-    border: 1px solid color-mix(in srgb, var(--border-color, #3f3f46) 75%, transparent);
-    background: color-mix(in srgb, var(--bg-secondary, #18181b) 78%, transparent);
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--border-color, #3f3f46) 80%, transparent);
+    background: color-mix(in srgb, var(--bg-secondary, #18181b) 82%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     color: var(--text-primary, #f4f4f5);
-    font-size: 1.8rem;
-    line-height: 1;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     z-index: 1205;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.chat-lb-nav svg {
+    width: 20px;
+    height: 20px;
 }
 
 .chat-lb-nav:hover {
-    background: var(--bg-tertiary, #27272a);
+    background: color-mix(in srgb, var(--accent, #60a5fa) 16%, var(--bg-tertiary, #27272a));
     border-color: var(--accent, #60a5fa);
+    color: var(--accent, #60a5fa);
+    transform: translateY(-50%) scale(1.06);
 }
 
-.chat-lb-nav.prev { left: 12px; }
-.chat-lb-nav.next { right: 12px; }
+.chat-lb-nav.prev { left: 16px; }
+.chat-lb-nav.next { right: 16px; }
+
+.chat-lightbox-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 auto 14px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--bg-secondary, #18181b) 68%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border-color, #3f3f46) 55%, transparent);
+    color: var(--text-muted, #a1a1aa);
+    font-size: 0.72rem;
+    flex-shrink: 0;
+    pointer-events: none;
+}
+
+.chat-lb-hint-sep {
+    opacity: 0.5;
+}
 
 @media (max-width: 640px) {
+    .chat-lightbox-bar {
+        margin-top: 10px;
+        padding: 6px 10px 6px 12px;
+        width: calc(100vw - 16px);
+    }
+    .chat-lb-btn { padding: 0 9px; }
+    .chat-lb-btn-label { display: none; }
     .chat-lightbox-stage { padding: 12px; }
-    .chat-lb-nav { width: 34px; height: 44px; font-size: 1.4rem; }
+    .chat-lb-nav { width: 36px; height: 36px; }
+    .chat-lb-nav.prev { left: 8px; }
+    .chat-lb-nav.next { right: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chat-lightbox,
+    .chat-lightbox-stage img {
+        animation: none;
+    }
 }

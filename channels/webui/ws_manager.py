@@ -30,7 +30,20 @@ class WebSocketManager:
         self.pending_asks = {}
         self.message_queue = []
         self._queue_lock = asyncio.Lock()
+        self._send_now_lock = asyncio.Lock()
+        self._reserved_chat_ids = set()
         self._priority_interrupts = 0
+
+    def _active_slot_count(self) -> int:
+        return len(set(self.streaming_chat_ids) | self._reserved_chat_ids)
+
+    def is_chat_reserved(self, chat_id) -> bool:
+        return chat_id is not None and chat_id in self._reserved_chat_ids
+
+    def _is_chat_busy(self, chat_id, chat=None) -> bool:
+        if chat_id is not None and (self.is_streaming_chat(chat_id) or chat_id in self._reserved_chat_ids):
+            return True
+        return chat is not None and bool(getattr(chat, "sending_message", False))
 
     def max_concurrent_streams(self) -> int:
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:35 +08:00 harness:Antigravity
@@ -378,22 +391,32 @@ class WebSocketManager:
         cmd_prefix = (core.config.get("core", "cmd_prefix") or "/").strip().lower()
         return bool(cmd_prefix) and message.strip().lower().startswith(cmd_prefix)
 
-    async def _abort_chat_stream(self, channel, target_chat_id: str):
+    async def _abort_chat_stream(self, channel, target_chat_id: str) -> bool:
         target_chat = await channel.chats.get(target_chat_id) if target_chat_id else None
         old_task = self.stream_tasks.get(target_chat_id)
+        drained = True
         if target_chat is not None:
-            await target_chat.abort()
+            drained = await target_chat.abort()
+        if not drained and old_task is not None and not old_task.done():
+            old_task.cancel()
         if old_task is not None and not old_task.done():
             await asyncio.gather(old_task, return_exceptions=True)
+        if target_chat is not None and getattr(target_chat, "sending_message", False):
+            try:
+                await asyncio.wait_for(target_chat._chain_idle.wait(), timeout=2.0)
+            except asyncio.TimeoutError:
+                pass
         if self.stream_tasks.get(target_chat_id) is old_task:
             self.stream_tasks.pop(target_chat_id, None)
             self.stream_indexes.pop(target_chat_id, None)
+        self._reserved_chat_ids.discard(target_chat_id)
         if self.is_streaming_chat(target_chat_id):
             await self.set_stream_state("idle", target_chat_id)
             await self.unregister_stream(target_chat_id)
+        return target_chat is None or not getattr(target_chat, "sending_message", False)
 
     async def enqueue_or_start(self, channel, websocket, chat_id: str, message: str, files: dict = None, send_now: bool = False):
-        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:35 +08:00 harness:Antigravity
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:52 +08:00 harness:Antigravity
         chat = await channel.chats.get(chat_id) if chat_id else None
         if chat is None:
             await self.send_to(websocket, {
@@ -402,28 +425,68 @@ class WebSocketManager:
             })
             return
 
-        # Slash commands do not consume LLM inference slots.
-        if self._is_command_message(message) and not (chat.sending_message or self.is_streaming_chat(chat_id)):
-            await self.start_stream(channel, websocket, chat_id, message=message, files=files, interrupt=False)
-            return
+        # Clearing a chat also clears any pending queued follow-ups for that chat.
+        if isinstance(message, str) and message.strip().lower() == "/clear":
+            await self.clear_queued(chat_id=chat_id)
+
+        # Slash commands do not consume LLM inference slots when this chat is idle.
+        if self._is_command_message(message):
+            run_command_now = False
+            async with self._queue_lock:
+                if not self._is_chat_busy(chat_id, chat):
+                    self._reserved_chat_ids.add(chat_id)
+                    run_command_now = True
+            if run_command_now:
+                await self.start_stream(channel, websocket, chat_id, message=message, files=files, interrupt=False, reserved=True)
+                return
 
         if send_now:
-            self._priority_interrupts += 1
-            try:
-                if chat.sending_message or self.is_streaming_chat(chat_id):
-                    await self._abort_chat_stream(channel, chat_id)
-                elif len(self.streaming_chat_ids) >= self.max_concurrent_streams():
-                    blocking_id = self.streaming_chat_ids[0] if self.streaming_chat_ids else None
-                    if blocking_id:
-                        await self._abort_chat_stream(channel, blocking_id)
-            finally:
-                self._priority_interrupts -= 1
-            await self.start_stream(channel, websocket, chat_id, message=message, files=files, interrupt=True)
+            async with self._send_now_lock:
+                self._priority_interrupts += 1
+                reserved_slot = False
+                try:
+                    if self._is_chat_busy(chat_id, chat):
+                        drained = await self._abort_chat_stream(channel, chat_id)
+                        if not drained:
+                            await self.send_to(websocket, {
+                                "type": "error",
+                                "error": "Previous response is still stopping. Please try again in a moment."
+                            })
+                            return
+                    else:
+                        while self._active_slot_count() >= self.max_concurrent_streams():
+                            blocking_id = self.streaming_chat_ids[0] if self.streaming_chat_ids else None
+                            if not blocking_id:
+                                break
+                            drained = await self._abort_chat_stream(channel, blocking_id)
+                            if not drained:
+                                await self.send_to(websocket, {
+                                    "type": "error",
+                                    "error": "Active response is still stopping. Please try again in a moment."
+                                })
+                                return
+
+                    async with self._queue_lock:
+                        if self._is_chat_busy(chat_id, chat):
+                            await self.send_to(websocket, {
+                                "type": "error",
+                                "error": "This chat is still busy. Please try again."
+                            })
+                            return
+                        self._reserved_chat_ids.add(chat_id)
+                        reserved_slot = True
+
+                    await self.start_stream(channel, websocket, chat_id, message=message, files=files, interrupt=True, reserved=True)
+                    reserved_slot = False
+                finally:
+                    if reserved_slot:
+                        self._reserved_chat_ids.discard(chat_id)
+                    self._priority_interrupts -= 1
             return
 
         async with self._queue_lock:
-            chat_busy = chat.sending_message or self.is_streaming_chat(chat_id)
-            slots_full = len(self.streaming_chat_ids) >= self.max_concurrent_streams()
+            chat_busy = self._is_chat_busy(chat_id, chat)
+            slots_full = self._active_slot_count() >= self.max_concurrent_streams()
             if chat_busy or slots_full:
                 self.message_queue.append({
                     "id": uuid.uuid4().hex[:10],
@@ -437,8 +500,9 @@ class WebSocketManager:
                 })
                 await self.broadcast_queue_status()
                 return
+            self._reserved_chat_ids.add(chat_id)
 
-        await self.start_stream(channel, websocket, chat_id, message=message, files=files, interrupt=False)
+        await self.start_stream(channel, websocket, chat_id, message=message, files=files, interrupt=False, reserved=True)
 
     async def send_queued_now(self, channel, websocket, item_id: str):
         target_id = str(item_id or "").strip()
@@ -496,11 +560,11 @@ class WebSocketManager:
             async with self._queue_lock:
                 if self._priority_interrupts > 0:
                     return
-                if len(self.streaming_chat_ids) >= self.max_concurrent_streams():
+                if self._active_slot_count() >= self.max_concurrent_streams():
                     return
                 for idx, entry in enumerate(self.message_queue):
                     cid = entry["chat_id"]
-                    if self.is_streaming_chat(cid):
+                    if self.is_streaming_chat(cid) or cid in self._reserved_chat_ids:
                         continue
                     chat = await self.channel.chats.get(cid)
                     if chat is None:
@@ -511,6 +575,7 @@ class WebSocketManager:
                     if chat.sending_message:
                         continue
                     next_item = self.message_queue.pop(idx)
+                    self._reserved_chat_ids.add(cid)
                     await self.broadcast_queue_status()
                     break
             if next_item == "retry":
@@ -524,35 +589,48 @@ class WebSocketManager:
                 message=next_item.get("content") or "",
                 files=next_item.get("files"),
                 interrupt=False,
+                from_queue=True,
+                reserved=True,
             )
 
-    async def start_stream(self, channel, websocket, chat_id: str, message: str, files: list = None, regenerate_from=None, interrupt: bool = False):
-        chat = await channel.chats.get(chat_id) if chat_id else None
-        if chat is None:
-            await self.send_to(websocket, {
-                "type": "error",
-                "error": "the send targeted no valid chat - nothing was sent"
-            })
-            return
+    async def _notify_client_or_broadcast(self, websocket, payload: dict):
+        if websocket is not None and getattr(websocket, "client_state", None) == starlette.websockets.WebSocketState.CONNECTED:
+            await self.send_to(websocket, payload)
+        else:
+            await self.broadcast(payload)
 
-        # -- AI GENERATED CODE (GPT-6) :: 2026-12-06 10:10 +08:00 harness:Codex
-        if interrupt and (chat.sending_message or self.is_streaming_chat(chat_id)):
-            old = self.stream_tasks.get(chat_id)
-            if await chat.abort() and old is not None:
-                await asyncio.gather(old, return_exceptions=True)
+    async def start_stream(self, channel, websocket, chat_id: str, message: str, files: list = None, regenerate_from=None, interrupt: bool = False, from_queue: bool = False, reserved: bool = False):
+        try:
+            chat = await channel.chats.get(chat_id) if chat_id else None
+            if chat is None:
+                await self._notify_client_or_broadcast(websocket, {
+                    "type": "error",
+                    "error": "the send targeted no valid chat - nothing was sent"
+                })
+                return
 
-        if chat.sending_message or not await self.register_stream(chat_id):
-            await self.send_to(websocket, {
-                "type": "message_blocked",
-                "streaming_chat_ids": list(self.streaming_chat_ids),
-                "content": message if regenerate_from is None else None,
-                "chat_id": chat_id,
-                "error": "This chat is still busy. Please try again."
-            })
-            return
+            # -- AI GENERATED CODE (GPT-6) :: 2026-12-06 10:10 +08:00 harness:Codex
+            if interrupt and (chat.sending_message or self.is_streaming_chat(chat_id)):
+                old = self.stream_tasks.get(chat_id)
+                if await chat.abort() and old is not None:
+                    await asyncio.gather(old, return_exceptions=True)
+
+            if chat.sending_message or not await self.register_stream(chat_id):
+                await self._notify_client_or_broadcast(websocket, {
+                    "type": "message_blocked",
+                    "streaming_chat_ids": list(self.streaming_chat_ids),
+                    "content": message if regenerate_from is None else None,
+                    "chat_id": chat_id,
+                    "error": "This chat is still busy. Please try again."
+                })
+                return
+        finally:
+            if reserved:
+                self._reserved_chat_ids.discard(chat_id)
 
         try:
-            await channel.chats.set_focus(chat_id)
+            if not from_queue:
+                await channel.chats.set_focus(chat_id)
             if regenerate_from is not None:
                 await chat.messages.delete_from(regenerate_from)
                 await self.broadcast({"type": "sync", "chat_id": chat_id})
@@ -572,4 +650,4 @@ class WebSocketManager:
             await self.set_stream_state("idle", chat_id)
             await self.unregister_stream(chat_id)
             channel.log(channel.name, f"Background stream error: {core.detail_error(e)}")
-            await self.send_to(websocket, {"type": "error", "error": "Could not start the chat response."})
+            await self._notify_client_or_broadcast(websocket, {"type": "error", "error": "Could not start the chat response."})

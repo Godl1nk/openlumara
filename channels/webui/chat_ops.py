@@ -39,8 +39,9 @@ async def op_chat_delete(channel, chat_id):
     ws_mgr = channel.websocket_manager
 
     # -- AI GENERATED CODE (GPT-6) :: 2026-12-04 17:48 +08:00 harness:Codex
-    if ws_mgr.is_streaming_chat(chat_id):
+    if ws_mgr.is_streaming_chat(chat_id) or ws_mgr.is_chat_reserved(chat_id):
         return False
+    await ws_mgr.clear_queued(chat_id=str(chat_id))
     was_focused = channel.focused_chat_id.get() == chat_id
     if not await channel.chats.delete(chat_id):
         return False

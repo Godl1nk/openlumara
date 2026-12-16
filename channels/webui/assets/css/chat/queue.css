@@ -1,4 +1,4 @@
-/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:37 +08:00 harness:Antigravity */
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:56 +08:00 harness:Antigravity */
 #chat-window #input:not(.docked) .message-queue {
     width: var(--chat-content-width, 100%);
     margin: 8px auto 0;
@@ -30,22 +30,29 @@
 }
 
 .message-queue {
-    padding: 8px 14px;
+    box-sizing: border-box;
+    padding: 9px 12px 8px;
     background: var(--bg-secondary);
-    border: 1px solid var(--border-color);
+    border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--border-color));
     border-bottom: none;
     border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-    max-height: 150px;
+    max-height: 164px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 6px;
+    animation: mqSlideIn 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 body:where(:not(.no-frosted)) .message-queue {
-    background: color-mix(in srgb, var(--bg-secondary) 84%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    background: color-mix(in srgb, var(--bg-secondary) 88%, var(--bg-primary));
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+}
+
+@keyframes mqSlideIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
 .mq-head {
@@ -53,56 +60,77 @@ body:where(:not(.no-frosted)) .message-queue {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    font-size: 0.74rem;
-    color: var(--text-muted);
+    padding: 0 2px;
 }
 
 .mq-title {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
+    color: var(--text-secondary);
+    font-size: 0.69rem;
     font-weight: 600;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
 }
 
 .mq-dot {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     background: var(--accent, #60a5fa);
-    animation: mq-pulse 1.6s ease-in-out infinite;
+    box-shadow: 0 0 8px color-mix(in srgb, var(--accent, #60a5fa) 70%, transparent);
+    animation: mqPulse 1.6s ease-in-out infinite;
+    flex-shrink: 0;
 }
 
-@keyframes mq-pulse {
-    0%, 100% { opacity: 0.45; transform: scale(0.9); }
-    50% { opacity: 1; transform: scale(1.1); }
+@keyframes mqPulse {
+    0%, 100% { opacity: 0.45; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1.12); }
 }
 
 .mq-head-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
 }
 
 .mq-other-pill {
-    font-size: 0.7rem;
-    padding: 1px 6px;
+    font-family: inherit;
+    font-size: 0.68rem;
+    font-weight: 500;
+    padding: 2px 8px;
     border-radius: 999px;
-    background: var(--bg-tertiary);
-    color: var(--text-muted);
+    background: color-mix(in srgb, var(--bg-tertiary) 85%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border-color) 85%, transparent);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.mq-other-pill:hover,
+.mq-other-pill.is-open {
+    border-color: color-mix(in srgb, var(--accent, #60a5fa) 50%, var(--border-color));
+    color: var(--accent, #60a5fa);
+    background: color-mix(in srgb, var(--accent, #60a5fa) 10%, var(--bg-tertiary));
 }
 
 .mq-clear-btn {
     background: none;
     border: none;
     color: var(--text-muted);
-    font-size: 0.72rem;
+    font-family: inherit;
+    font-size: 0.7rem;
+    font-weight: 500;
     cursor: pointer;
-    padding: 1px 4px;
+    padding: 2px 5px;
+    border-radius: 4px;
+    transition: color 140ms ease, background-color 140ms ease;
 }
 
 .mq-clear-btn:hover {
     color: var(--error, #f87171);
+    background: color-mix(in srgb, var(--error, #f87171) 10%, transparent);
 }
 
 .mq-list {
@@ -111,19 +139,41 @@ body:where(:not(.no-frosted)) .message-queue {
     gap: 5px;
 }
 
+.mq-other-list {
+    padding-top: 2px;
+}
+
 .mq-item {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 5px 8px;
-    background: var(--bg-tertiary);
-    border: 1px solid color-mix(in srgb, var(--border-color) 60%, transparent);
+    padding: 5px 7px 5px 8px;
+    background: color-mix(in srgb, var(--bg-tertiary) 78%, var(--bg-primary));
+    border: 1px solid color-mix(in srgb, var(--border-color) 72%, transparent);
     border-radius: var(--radius-sm);
     font-size: 0.82rem;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.mq-item:hover {
+    border-color: color-mix(in srgb, var(--accent, #60a5fa) 32%, var(--border-color));
+    background: color-mix(in srgb, var(--accent, #60a5fa) 4%, var(--bg-tertiary));
+}
+
+.mq-item.is-other {
+    opacity: 0.88;
 }
 
 .mq-pos {
-    font-size: 0.72rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--accent, #60a5fa) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent, #60a5fa) 24%, transparent);
+    font-size: 0.68rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--accent, #60a5fa);
@@ -131,18 +181,26 @@ body:where(:not(.no-frosted)) .message-queue {
 }
 
 .mq-chat-link {
-    background: color-mix(in srgb, var(--accent, #60a5fa) 14%, transparent);
-    border: none;
-    border-radius: 4px;
-    color: var(--accent, #60a5fa);
-    font-size: 0.72rem;
-    padding: 1px 6px;
+    background: color-mix(in srgb, var(--bg-primary) 72%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border-color) 80%, transparent);
+    border-radius: 999px;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 0.7rem;
+    font-weight: 500;
+    padding: 1px 8px;
     cursor: pointer;
-    max-width: 110px;
+    max-width: 120px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     flex-shrink: 0;
+    transition: border-color 140ms ease, color 140ms ease;
+}
+
+.mq-chat-link:hover {
+    border-color: var(--accent, #60a5fa);
+    color: var(--accent, #60a5fa);
 }
 
 .mq-text {
@@ -151,46 +209,102 @@ body:where(:not(.no-frosted)) .message-queue {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    color: var(--text-secondary);
+    color: var(--text-primary);
+    font-size: 0.81rem;
+    line-height: 1.35;
 }
 
 .mq-files {
-    font-size: 0.72rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--bg-primary) 70%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border-color) 70%, transparent);
+    font-size: 0.69rem;
+    font-variant-numeric: tabular-nums;
     color: var(--text-muted);
     white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.mq-files svg {
+    width: 11px;
+    height: 11px;
     flex-shrink: 0;
 }
 
 .mq-send-now {
-    background: color-mix(in srgb, var(--accent, #60a5fa) 16%, transparent);
-    border: 1px solid color-mix(in srgb, var(--accent, #60a5fa) 45%, transparent);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: color-mix(in srgb, var(--accent, #60a5fa) 13%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent, #60a5fa) 38%, transparent);
     color: var(--accent, #60a5fa);
-    border-radius: 4px;
-    padding: 2px 8px;
-    font-size: 0.73rem;
-    font-weight: 500;
+    border-radius: var(--radius-sm);
+    padding: 3px 8px;
+    font-family: inherit;
+    font-size: 0.72rem;
+    font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
     flex-shrink: 0;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
+    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 160ms ease, transform 120ms ease;
+}
+
+.mq-send-now svg {
+    width: 11px;
+    height: 11px;
+    flex-shrink: 0;
 }
 
 .mq-send-now:hover {
-    background: color-mix(in srgb, var(--accent, #60a5fa) 28%, transparent);
+    background: color-mix(in srgb, var(--accent, #60a5fa) 22%, transparent);
     border-color: var(--accent, #60a5fa);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--accent, #60a5fa) 22%, transparent);
+}
+
+.mq-send-now:active {
+    transform: scale(0.97);
 }
 
 .mq-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
     background: none;
-    border: none;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
     color: var(--text-muted);
-    font-size: 1.15rem;
-    line-height: 1;
-    padding: 0 3px;
+    padding: 0;
     cursor: pointer;
     flex-shrink: 0;
+    transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.mq-remove svg {
+    width: 13px;
+    height: 13px;
+    display: block;
 }
 
 .mq-remove:hover {
     color: var(--error, #f87171);
+    background: color-mix(in srgb, var(--error, #f87171) 12%, transparent);
+    border-color: color-mix(in srgb, var(--error, #f87171) 28%, transparent);
+}
+
+@media (max-width: 640px) {
+    .message-queue { padding: 8px 10px; }
+    .mq-chat-link { max-width: 82px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .message-queue,
+    .mq-dot {
+        animation: none;
+    }
 }

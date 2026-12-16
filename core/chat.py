@@ -452,6 +452,8 @@ class Chat:
             yield {"type": "user_message", "content": user_message}
 
         finished = await self._send_finish_preprocess()
+        if self._cancel_requested:
+            return
         if finished["type"] == "error":
             yield await self.throw_stream_error(finished["content"])
             return
@@ -477,6 +479,7 @@ class Chat:
         round_timings = None
         round_cache = None
         round_metrics_saved = False
+        was_cancelled = False
 
         # and stream the response to the caller of this method
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:53 +08:00 harness:Antigravity
@@ -543,6 +546,7 @@ class Chat:
                             fetched_token_usage = True
         except asyncio.CancelledError:
             # if the stream is cancelled at this level, we need to handle the accumulated content in a special way
+            was_cancelled = True
 
             if tool_calls_occurred:
                 # since at this point, tc_manager.process() has added a bunch of messages with content, reasoning, and toolcalls and their responses to context
@@ -567,6 +571,10 @@ class Chat:
                 "content": await self.context.get_total_tokens(),
                 "source": "API" if fetched_token_usage else "estimation",
             }
+            return
+
+        # Skip appending a blank assistant bubble when aborted before any output arrived.
+        if (was_cancelled or self._cancel_requested) and not final_content and not final_reasoning:
             return
 
         assistant_message = self._build_final_assistant_message(final_content, final_reasoning)

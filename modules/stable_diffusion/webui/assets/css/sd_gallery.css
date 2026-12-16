@@ -719,23 +719,51 @@
     .sd-wall-item { margin-bottom: 8px; }
 }
 
-/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:46 +08:00 harness:Antigravity */
-.sd-gal-selbtn,
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:58 +08:00 harness:Antigravity */
+.sd-gal-selbtn {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    padding: 3px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+.sd-gal-selbtn svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+}
+.sd-gal-selbtn:hover,
+.sd-gal-selbtn.is-active {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
 .sd-select-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     background: var(--bg-tertiary);
     border: 1px solid var(--border-color);
     color: var(--text-secondary);
-    border-radius: 6px;
-    padding: 3px 8px;
+    border-radius: var(--radius-sm);
+    padding: 4px 9px;
     font-family: var(--font-primary);
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 500;
     cursor: pointer;
     transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
-.sd-gal-selbtn:hover,
+.sd-select-btn svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
 .sd-select-btn:hover,
-.sd-gal-selbtn.is-active,
 .sd-select-btn.is-active {
     border-color: var(--accent);
     color: var(--accent);
@@ -747,21 +775,27 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 8px 14px;
-    background: var(--bg-tertiary);
+    padding: 9px 14px;
+    background: color-mix(in srgb, var(--bg-tertiary) 92%, var(--bg-primary));
     border-bottom: 1px solid var(--border-color);
     flex: 0 0 auto;
 }
 .sd-bulk-bar.is-sidebar {
     padding: 6px 8px;
     margin-bottom: 8px;
-    border: 1px solid var(--border-color);
+    border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border-color));
     border-radius: 8px;
+    flex-wrap: wrap;
 }
 .sd-bulk-count {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     color: var(--text-primary);
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg-secondary));
+    border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-color));
     white-space: nowrap;
 }
 .sd-bulk-actions {
@@ -771,16 +805,24 @@
     flex-wrap: wrap;
 }
 .sd-bulk-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
     color: var(--text-primary);
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     padding: 4px 9px;
     font-family: var(--font-primary);
     font-size: 11.5px;
     font-weight: 500;
     cursor: pointer;
-    transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+.sd-bulk-btn svg {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
 }
 .sd-bulk-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .sd-bulk-btn.is-primary {
@@ -793,7 +835,7 @@
     background: color-mix(in srgb, var(--error, #ef4444) 14%, var(--bg-secondary));
     color: var(--error, #f87171);
 }
-.sd-bulk-btn:disabled { opacity: 0.45; cursor: default; }
+.sd-bulk-btn:disabled { opacity: 0.42; cursor: default; }
 
 .sd-wall-item.is-selectable,
 .sd-gal-item.is-selectable {
@@ -802,28 +844,43 @@
 .sd-wall-item.is-selected,
 .sd-gal-item.is-selected {
     border-color: var(--accent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.sd-wall-item.is-selected img,
+.sd-gal-item.is-selected img {
+    filter: brightness(0.92);
 }
 .sd-select-check {
     position: absolute;
-    top: 6px;
-    left: 6px;
-    width: 20px;
-    height: 20px;
+    top: 7px;
+    left: 7px;
+    width: 22px;
+    height: 22px;
     border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.85);
-    background: rgba(0, 0, 0, 0.48);
+    border: 1.8px solid rgba(255, 255, 255, 0.9);
+    background: rgba(8, 10, 14, 0.56);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
     color: transparent;
-    font-size: 12px;
-    font-weight: 700;
     display: flex;
     align-items: center;
     justify-content: center;
     pointer-events: none;
-    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.sd-select-check svg {
+    width: 13px;
+    height: 13px;
+    transform: scale(0.7);
+    transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .sd-select-check.is-checked {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--bg-primary, #fff);
+    transform: scale(1.04);
+}
+.sd-select-check.is-checked svg {
+    transform: scale(1);
 }

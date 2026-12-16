@@ -242,8 +242,20 @@ def register(app, channel):
 
                             user_message = await chat.messages.get(last_user_message_index)
 
+                            async with ws_mgr._queue_lock:
+                                if ws_mgr._is_chat_busy(chat_id, chat) or ws_mgr._active_slot_count() >= ws_mgr.max_concurrent_streams():
+                                    await ws_mgr.send_to(websocket, {
+                                        "type": "message_blocked",
+                                        "streaming_chat_ids": list(ws_mgr.streaming_chat_ids),
+                                        "content": None,
+                                        "chat_id": chat_id,
+                                        "error": "Cannot regenerate while another stream is running."
+                                    })
+                                    continue
+                                ws_mgr._reserved_chat_ids.add(chat_id)
+
                             await ws_mgr.start_stream(channel, websocket, chat_id, user_message.get("content"),
-                                                      regenerate_from=last_user_message_index)
+                                                      regenerate_from=last_user_message_index, reserved=True)
 
                         case _:
                             channel.log(channel.name, f"Unknown websocket command received: {msg_type}")

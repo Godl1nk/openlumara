@@ -18,8 +18,13 @@
                 <button type="button" class="sd-select-btn"
                         :class="{ 'is-active': $store.sdgallery.selectMode }"
                         x-show="$store.sdgallery.wallImages().length > 0"
-                        @click="$store.sdgallery.toggleSelectMode()"
-                        x-text="$store.sdgallery.selectMode ? 'Done' : 'Select'"></button>
+                        @click="$store.sdgallery.toggleSelectMode()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3.5" y="3.5" width="17" height="17" rx="3"/>
+                        <path d="M8.5 12.2l2.3 2.3 4.8-5"/>
+                    </svg>
+                    <span x-text="$store.sdgallery.selectMode ? 'Done' : 'Select'"></span>
+                </button>
                 <select class="sd-wall-filter" title="Filter by category"
                         x-model="$store.sdgallery.wallFilter"
                         @change="$store.sdgallery.wallScroll = 0">
@@ -35,17 +40,24 @@
                 <span class="sd-bulk-count" x-text="$store.sdgallery.selectedTokens.length + ' selected'"></span>
                 <div class="sd-bulk-actions">
                     <button type="button" class="sd-bulk-btn"
-                            @click="$store.sdgallery.selectAll($store.sdgallery.wallImages())">Select all</button>
-                    <button type="button" class="sd-bulk-btn"
-                            x-show="$store.sdgallery.selectedTokens.length > 0"
-                            @click="$store.sdgallery.clearSelection()">Clear</button>
+                            @click="$store.sdgallery.selectedTokens.length === $store.sdgallery.wallImages().length ? $store.sdgallery.clearSelection() : $store.sdgallery.selectAll($store.sdgallery.wallImages())"
+                            x-text="$store.sdgallery.selectedTokens.length === $store.sdgallery.wallImages().length ? 'Deselect all' : 'Select all'"></button>
                     <button type="button" class="sd-bulk-btn is-primary"
                             :disabled="$store.sdgallery.bulkBusy || $store.sdgallery.selectedTokens.length === 0"
-                            @click="$store.sdgallery.downloadSelected()"
-                            x-text="$store.sdgallery.selectedTokens.length > 1 ? 'Download ZIP' : 'Download'"></button>
+                            @click="$store.sdgallery.downloadSelected()">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/>
+                        </svg>
+                        <span x-text="$store.sdgallery.selectedTokens.length > 1 ? 'Download ZIP' : 'Download'"></span>
+                    </button>
                     <button type="button" class="sd-bulk-btn is-danger"
                             :disabled="$store.sdgallery.bulkBusy || $store.sdgallery.selectedTokens.length === 0"
-                            @click="$store.sdgallery.deleteSelected()">Delete</button>
+                            @click="$store.sdgallery.deleteSelected()">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
+                        </svg>
+                        <span>Delete</span>
+                    </button>
                 </div>
             </div>
             <div class="sd-wall-body"
@@ -72,12 +84,16 @@
                                                     'is-selected': $store.sdgallery.isSelected(img.token)
                                                 }"
                                                 :title="$store.sdgallery.selectMode ? 'Click to select' : ((img.name || img.token) + ' — click to enlarge')"
-                                                @click="$store.sdgallery.handleTileClick(img.token, true)">
+                                                @click="$store.sdgallery.handleTileClick(img.token, true, $event, $store.sdgallery.wallImages())">
                                             <img :src="img.thumb_url || img.url" loading="lazy" decoding="async" :alt="img.name || 'generated image'"
                                                  :style="img.width && img.height ? `aspect-ratio: ${img.width}/${img.height}` : ''">
                                             <span class="sd-select-check" x-show="$store.sdgallery.selectMode" x-cloak
                                                   :class="{ 'is-checked': $store.sdgallery.isSelected(img.token) }"
-                                                  aria-hidden="true">&#10003;</span>
+                                                  aria-hidden="true">
+                                                <svg viewBox="0 0 16 16" fill="none">
+                                                    <path d="M3.5 8.2l3 3 6-6.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                                </svg>
+                                            </span>
                                             <span class="sd-wall-fav" x-show="img.favorite && !$store.sdgallery.selectMode" x-cloak>★</span>
                                             <span class="sd-gal-name" x-text="img.name || $store.sdgallery.excerpt(img)"></span>
                                         </button>

@@ -762,6 +762,18 @@
 
         #send {
             background: none;
+            &:not(.action-last) {
+                border-radius: 0;
+                margin-left: 4px;
+            }
+            &.is-queueing {
+                color: var(--accent);
+                background: color-mix(in srgb, var(--accent) 10%, transparent);
+            }
+            &.is-uploading {
+                color: var(--accent);
+                opacity: 0.78;
+            }
             &:hover {
                 background: var(--bg-tertiary);
                 color: var(--accent);
@@ -776,6 +788,7 @@
         }
 
         #stop {
+            margin-left: 0;
             background: var(--error-bg);
             color: var(--error);
 
