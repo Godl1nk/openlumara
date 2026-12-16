@@ -1,8 +1,14 @@
+{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:16 +08:00 harness:Antigravity #}
 <template x-if="$store.upload.files.length > 0">
     <div id="upload-queue-container" class="upload-queue">
         <div class="upload-section">
-            <template x-for="(file, index) in $store.upload.files" :key="'pending-' + index">
-                <div class="item">
+            <template x-for="(file, index) in $store.upload.files" :key="file.localId || ('pending-' + index)">
+                <div class="item"
+                     :class="{
+                         'is-uploading': file.status === 'uploading',
+                         'is-uploaded': file.status === 'uploaded',
+                         'is-error': file.status === 'error'
+                     }">
                     <div class="file-info">
                         <span class="file-icon">
                             <template x-if="file.name.startsWith('pasted-image-')">
@@ -12,9 +18,30 @@
                                 <span title="File attachment">{% include 'svg/paperclip.svg' %}</span>
                             </template>
                         </span>
-                        <span class="file-name" x-text="file.name"></span>
+                        <span class="file-name" x-text="file.name" :title="file.name"></span>
+                        <span class="file-size" x-text="$store.upload.formatSize(file.size)"></span>
                     </div>
-                    <button class="delete" @click="$store.upload.removeFile(index)" aria-label="Remove file">&times;</button>
+                    <div class="file-status">
+                        <template x-if="file.status === 'uploading'">
+                            <span class="status-uploading" aria-live="polite">
+                                <span class="upload-spinner" aria-hidden="true"></span>
+                                <span x-text="file.progress + '%'"></span>
+                            </span>
+                        </template>
+                        <template x-if="file.status === 'uploaded'">
+                            <span class="status-uploaded" title="Uploaded and ready to send">&#10003; Ready</span>
+                        </template>
+                        <template x-if="file.status === 'error'">
+                            <span class="status-error" :title="file.error || 'Upload failed'">
+                                <span x-text="file.error || 'Failed'"></span>
+                                <button type="button" class="retry-btn" @click="$store.upload.retryFile(index)">Retry</button>
+                            </span>
+                        </template>
+                        <button type="button" class="delete" @click="$store.upload.removeFile(index)" aria-label="Remove file">&times;</button>
+                    </div>
+                    <div class="upload-progress-track" x-show="file.status === 'uploading' || file.status === 'uploaded' || file.status === 'error'">
+                        <div class="upload-progress-bar" :style="`width: ${file.status === 'error' ? 100 : file.progress}%`"></div>
+                    </div>
                 </div>
             </template>
         </div>

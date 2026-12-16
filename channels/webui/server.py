@@ -21,6 +21,7 @@ import channels.webui.routes.libraries as libraries_routes
 import channels.webui.routes.system as system_routes
 import channels.webui.routes.themes as themes_routes
 import channels.webui.routes.pwa as pwa_routes
+import channels.webui.routes.uploads as uploads_routes
 import channels.webui.routes.ws as ws_routes
 
 # endpoints that are blocked when enable_admin_settings is off.
@@ -377,6 +378,7 @@ async def create_fastapi(channel):
     system_routes.register(app, channel)
     themes_routes.register(app, channel)
     pwa_routes.register(app, channel)
+    uploads_routes.register(app, channel)
     ws_routes.register(app, channel)
 
     return app

@@ -10,6 +10,7 @@ import core
 
 import channels.webui.utils as utils
 import channels.webui.chat_ops as chat_ops
+import channels.webui.routes.uploads as uploads_routes
 
 def register(app, channel):
     @app.websocket("/ws")
@@ -132,8 +133,9 @@ def register(app, channel):
                         case "user_message":
                             text = data.get("content")
                             files_data = data.get("files")
+                            upload_ids = data.get("upload_ids")
 
-                            if not text and not files_data:
+                            if not text and not files_data and not upload_ids:
                                 continue
 
                             chat = await chat_from_payload(data)
@@ -141,15 +143,22 @@ def register(app, channel):
                                 continue
 
                             files_dict = None
-                            if files_data:
+                            if upload_ids or files_data:
                                 if not channel.config.get("enable_file_upload", True):
                                     await send_error("File uploads are disabled")
                                     continue
 
-                                files_dict = {
-                                    f["name"]: base64.b64decode(f["data"])
-                                    for f in files_data
-                                }
+                                if upload_ids:
+                                    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:14 +08:00 harness:Antigravity
+                                    files_dict, upload_error = uploads_routes.consume_uploads(channel, upload_ids)
+                                    if upload_error:
+                                        await send_error(upload_error)
+                                        continue
+                                else:
+                                    files_dict = {
+                                        f["name"]: base64.b64decode(f["data"])
+                                        for f in files_data
+                                    }
 
                             await ws_mgr.start_stream(channel, websocket, chat.get("id"), message=text, files=files_dict, interrupt=True)
 

@@ -35,7 +35,7 @@
     @keydown.enter="
         if (!$event.shiftKey && !$store.ui.isMobile) {
             $event.preventDefault();
-            if (!$store.chat.user_input) { return; }
+            if (!($store.chat.user_input || '').trim() && $store.upload.files.length === 0) { return; }
 
             await $store.chat.send($store.chat.user_input);
             $el.style.height = '48px';
@@ -208,10 +208,11 @@
 {% include 'chat/context_pill.html' %}
 {% endif %}
 
-<button id="send" aria-label="Send message" :class="{ 'action-last': !$store.stream.isStreamingChat($store.chat.selectedChat) }"
+<button id="send" aria-label="Send message" :class="{ 'action-last': !$store.stream.isStreamingChat($store.chat.selectedChat), 'is-uploading': $store.upload.hasUploading() }"
+    :title="$store.upload.hasUploading() ? 'Waiting for file upload to finish…' : 'Send message'"
     @click="
         $event.preventDefault();
-        if (!$store.chat.user_input) { return; }
+        if (!($store.chat.user_input || '').trim() && $store.upload.files.length === 0) { return; }
 
         await $store.chat.send($store.chat.user_input);
         if ($refs['user-input']) $refs['user-input'].style.height = '48px';

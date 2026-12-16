@@ -56,10 +56,15 @@ async function simpleSocketSend(data) {
         if (chatId) payload = { ...data, chat_id: chatId };
     }
 
+    if (!window.socket || window.socket.readyState !== WebSocket.OPEN) {
+        return false;
+    }
+
     try {
-        return window.socket.send(JSON.stringify(payload));
+        window.socket.send(JSON.stringify(payload));
+        return true;
     } catch (e) {
-        return false
+        return false;
     }
 }
 

@@ -406,6 +406,7 @@ Edit the config file for this, or use /config
 
             ws_ping_interval=20,
             ws_ping_timeout=90,
+            ws_max_size=16 * 1024 * 1024,
 
             # only log critical http errors
             log_level="error"
@@ -682,6 +683,8 @@ Edit the config file for this, or use /config
             asyncio.ensure_future(self.websocket_manager.broadcast(log_message))
 
     async def on_shutdown(self):
+        import channels.webui.routes.uploads as uploads_routes
+        uploads_routes.cleanup_uploads(self)
         # broadcast first so clients know we're going away
         await self.websocket_manager.broadcast({"type": "shutdown"})
         

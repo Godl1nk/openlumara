@@ -1350,62 +1350,70 @@ CHAT_STORE = {
 
 
     async send(text) {
-        // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
-        if (this._sendingFirstMessage) return;
-        let chatId = this.selectedChat;
-        if (!chatId) {
-            this._sendingFirstMessage = true;
-            try {
-                chatId = await this.newChat();
-                if (!chatId) throw new Error('Could not create a chat');
-            } catch (error) {
-                console.error('chat creation failed:', error);
-                await Alpine.store('ui').toast('Could not create a chat. Please try again.');
-                return;
-            } finally {
-                this._sendingFirstMessage = false;
-            }
-        }
-        this.pushInputHistory(text);
-
-        await this.clearInput();
+        // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:16 +08:00 harness:Antigravity
+        if (this._sendingFirstMessage || this._sendingMessage) return;
 
         const uploadStore = Alpine.store("upload");
+        const cleanText = typeof text === 'string' ? text : '';
+        if (!cleanText.trim() && uploadStore.files.length === 0) return;
 
-        let files = null;
+        this._sendingMessage = true;
+        try {
+            let chatId = this.selectedChat;
+            if (!chatId) {
+                this._sendingFirstMessage = true;
+                try {
+                    chatId = await this.newChat();
+                    if (!chatId) throw new Error('Could not create a chat');
+                } catch (error) {
+                    console.error('chat creation failed:', error);
+                    await Alpine.store('ui').toast('Could not create a chat. Please try again.');
+                    return;
+                } finally {
+                    this._sendingFirstMessage = false;
+                }
+            }
 
-        if (uploadStore.files.length > 0) {
-            try {
-                files = await Promise.all(
-                    uploadStore.files.map(async (file) => ({
-                        name: file.name,
-                        data: await uploadStore.readFileAsBase64(file)
-                    }))
-                );
-            } catch (err) {
-                console.error('attachment read failed:', err);
-                this.user_input = text;
-                Alpine.store('ui').toast('Failed to read an attached file - nothing was sent.');
+            let uploadIds = null;
+            if (uploadStore.files.length > 0) {
+                if (uploadStore.hasUploading()) {
+                    await uploadStore.waitForUploads();
+                }
+                if (uploadStore.hasErrors()) {
+                    await Alpine.store('ui').toast(uploadStore.firstError() || 'Fix or remove failed uploads before sending.');
+                    return;
+                }
+                uploadIds = uploadStore.readyUploadIds();
+                if (uploadIds.length === 0 && !cleanText.trim()) {
+                    return;
+                }
+            }
+
+            const payload = {
+                type: "user_message",
+                chat_id: chatId,
+                content: cleanText,
+            };
+            if (uploadIds && uploadIds.length > 0) {
+                payload.upload_ids = uploadIds;
+            }
+
+            // backend confirms via user_message_added (websockets.js), which reloads the chat
+            const sent = await simpleSocketSend(payload);
+            if (!sent) {
+                await Alpine.store('ui').toast('Connection lost — please wait for reconnect and send again.');
                 return;
             }
+
+            if (cleanText.trim()) {
+                this.pushInputHistory(cleanText);
+            }
+            await this.clearInput();
+            uploadStore.clear({ keepServerFiles: true });
+            AudioManager.play("send_message");
+        } finally {
+            this._sendingMessage = false;
         }
-
-        AudioManager.play("send_message");
-
-        // backend confirms via user_message_added (websockets.js), which reloads the chat
-        const success = await simpleSocketSend({
-            type: "user_message",
-            chat_id: chatId,
-            content: text,
-            files: files
-        });
-
-        if (success === false) {
-            this.user_input = text;
-            return;
-        }
-
-        uploadStore.clear();
     },
 
     /* ----------------------
