@@ -478,7 +478,7 @@ def inspect_pdf_pages(content):
         for page_index, page in enumerate(pdf, 1):
             text_len = len((page.get_text() or "").strip())
             has_images = bool(page.get_images())
-            has_drawings = len(page.get_drawings()) >= 20 if text_len < 120 else False
+            has_drawings = (not has_images and text_len < 120 and len(page.get_drawings()) >= 20)
             if text_len < 100 and (has_images or has_drawings):
                 scanned_pages.append(page_index)
             elif has_images:
