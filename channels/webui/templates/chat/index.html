@@ -270,6 +270,7 @@
 
 <!-- input field -->
 <div id="input" {% if config.get('dock_input_bar') %}class="docked"{% endif %}>
+    {% include 'chat/queue.html' %}
     {% if config.get('enable_file_upload') %}
     {% include 'chat/upload.html' %}
     {% endif %}

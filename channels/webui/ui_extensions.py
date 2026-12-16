@@ -91,8 +91,13 @@ class UiExtensionsMixin:
                 for filename in sorted(files):
                     if not filename.endswith(f".{ext}"):
                         continue
-                    rel = os.path.relpath(os.path.join(root, filename), assets_dir).replace(os.sep, "/")
-                    urls.append(f"/ext-assets/{module_name}/{rel}")
+                    full_path = os.path.join(root, filename)
+                    rel = os.path.relpath(full_path, assets_dir).replace(os.sep, "/")
+                    try:
+                        ver = int(os.path.getmtime(full_path))
+                    except OSError:
+                        ver = 0
+                    urls.append(f"/ext-assets/{module_name}/{rel}?v={ver}")
                     
         return urls
 

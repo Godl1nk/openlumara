@@ -718,3 +718,112 @@
     .sd-wall-grid { gap: 8px; }
     .sd-wall-item { margin-bottom: 8px; }
 }
+
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:46 +08:00 harness:Antigravity */
+.sd-gal-selbtn,
+.sd-select-btn {
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-family: var(--font-primary);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.sd-gal-selbtn:hover,
+.sd-select-btn:hover,
+.sd-gal-selbtn.is-active,
+.sd-select-btn.is-active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg-tertiary));
+}
+
+.sd-bulk-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 14px;
+    background: var(--bg-tertiary);
+    border-bottom: 1px solid var(--border-color);
+    flex: 0 0 auto;
+}
+.sd-bulk-bar.is-sidebar {
+    padding: 6px 8px;
+    margin-bottom: 8px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+}
+.sd-bulk-count {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+.sd-bulk-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.sd-bulk-btn {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-family: var(--font-primary);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+.sd-bulk-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.sd-bulk-btn.is-primary {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border-color));
+    background: color-mix(in srgb, var(--accent) 16%, var(--bg-secondary));
+    color: var(--accent);
+}
+.sd-bulk-btn.is-danger {
+    border-color: color-mix(in srgb, var(--error, #ef4444) 55%, var(--border-color));
+    background: color-mix(in srgb, var(--error, #ef4444) 14%, var(--bg-secondary));
+    color: var(--error, #f87171);
+}
+.sd-bulk-btn:disabled { opacity: 0.45; cursor: default; }
+
+.sd-wall-item.is-selectable,
+.sd-gal-item.is-selectable {
+    cursor: pointer;
+}
+.sd-wall-item.is-selected,
+.sd-gal-item.is-selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.sd-select-check {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.85);
+    background: rgba(0, 0, 0, 0.48);
+    color: transparent;
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.sd-select-check.is-checked {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}

@@ -9,12 +9,17 @@
 
 {% if module_config.get('enable_gallery', true) %}
 <template x-if="$store.ui.currentModal === 'sd_gallery_wall'" x-cloak>
-    <div @keydown.escape.window="$store.ui.closeModal()">
+    <div @keydown.escape.window="$store.sdgallery.selectMode ? $store.sdgallery.exitSelectMode() : $store.ui.closeModal()">
         <div class="modal sd-wall-modal">
             <div class="header">
                 <h2>Gallery
                     <span class="sd-wall-count" x-text="'· ' + $store.sdgallery.wallImages().length"></span>
                 </h2>
+                <button type="button" class="sd-select-btn"
+                        :class="{ 'is-active': $store.sdgallery.selectMode }"
+                        x-show="$store.sdgallery.wallImages().length > 0"
+                        @click="$store.sdgallery.toggleSelectMode()"
+                        x-text="$store.sdgallery.selectMode ? 'Done' : 'Select'"></button>
                 <select class="sd-wall-filter" title="Filter by category"
                         x-model="$store.sdgallery.wallFilter"
                         @change="$store.sdgallery.wallScroll = 0">
@@ -24,7 +29,24 @@
                         <option :value="c" x-text="c"></option>
                     </template>
                 </select>
-                <button class="close" @click="$store.ui.closeModal()" aria-label="Close">&times;</button>
+                <button class="close" @click="$store.sdgallery.exitSelectMode(); $store.ui.closeModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="sd-bulk-bar" x-show="$store.sdgallery.selectMode" x-cloak>
+                <span class="sd-bulk-count" x-text="$store.sdgallery.selectedTokens.length + ' selected'"></span>
+                <div class="sd-bulk-actions">
+                    <button type="button" class="sd-bulk-btn"
+                            @click="$store.sdgallery.selectAll($store.sdgallery.wallImages())">Select all</button>
+                    <button type="button" class="sd-bulk-btn"
+                            x-show="$store.sdgallery.selectedTokens.length > 0"
+                            @click="$store.sdgallery.clearSelection()">Clear</button>
+                    <button type="button" class="sd-bulk-btn is-primary"
+                            :disabled="$store.sdgallery.bulkBusy || $store.sdgallery.selectedTokens.length === 0"
+                            @click="$store.sdgallery.downloadSelected()"
+                            x-text="$store.sdgallery.selectedTokens.length > 1 ? 'Download ZIP' : 'Download'"></button>
+                    <button type="button" class="sd-bulk-btn is-danger"
+                            :disabled="$store.sdgallery.bulkBusy || $store.sdgallery.selectedTokens.length === 0"
+                            @click="$store.sdgallery.deleteSelected()">Delete</button>
+                </div>
             </div>
             <div class="sd-wall-body"
                  x-effect="if ($el.scrollTop !== $store.sdgallery.wallScroll) $el.scrollTop = $store.sdgallery.wallScroll"
@@ -44,12 +66,19 @@
                                 <div class="sd-wall-col">
                                     <template x-for="img in col" :key="img.token">
                                         <button type="button" class="sd-wall-item"
-                                                :class="{ 'sd-gal-fresh': img.token === $store.sdgallery.freshToken }"
-                                                :title="(img.name || img.token) + ' — click to enlarge'"
-                                                @click="$store.sdgallery.openFromWall(img.token)">
-                                            <img :src="img.url" loading="lazy" :alt="img.name || 'generated image'"
+                                                :class="{
+                                                    'sd-gal-fresh': img.token === $store.sdgallery.freshToken,
+                                                    'is-selectable': $store.sdgallery.selectMode,
+                                                    'is-selected': $store.sdgallery.isSelected(img.token)
+                                                }"
+                                                :title="$store.sdgallery.selectMode ? 'Click to select' : ((img.name || img.token) + ' — click to enlarge')"
+                                                @click="$store.sdgallery.handleTileClick(img.token, true)">
+                                            <img :src="img.thumb_url || img.url" loading="lazy" decoding="async" :alt="img.name || 'generated image'"
                                                  :style="img.width && img.height ? `aspect-ratio: ${img.width}/${img.height}` : ''">
-                                            <span class="sd-wall-fav" x-show="img.favorite" x-cloak>★</span>
+                                            <span class="sd-select-check" x-show="$store.sdgallery.selectMode" x-cloak
+                                                  :class="{ 'is-checked': $store.sdgallery.isSelected(img.token) }"
+                                                  aria-hidden="true">&#10003;</span>
+                                            <span class="sd-wall-fav" x-show="img.favorite && !$store.sdgallery.selectMode" x-cloak>★</span>
                                             <span class="sd-gal-name" x-text="img.name || $store.sdgallery.excerpt(img)"></span>
                                         </button>
                                     </template>

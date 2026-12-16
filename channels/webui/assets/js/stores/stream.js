@@ -6,6 +6,8 @@ let STREAM_STORE = {
     chatTitles: {},
     chatStates: {},
     chatProgress: {},
+    queuedMessages: [],
+    maxConcurrency: 1,
     turn: [],
     processing: {},
 
@@ -17,6 +19,41 @@ let STREAM_STORE = {
 
     isStreamingChat(chatId) {
         return Boolean(chatId) && (this.streamingChatIds ?? []).includes(chatId);
+    },
+
+    // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:37 +08:00 harness:Antigravity
+    willQueue(chatId) {
+        if (this.isStreamingChat(chatId)) return true;
+        return (this.streamingChatIds ?? []).length >= Math.max(1, Number(this.maxConcurrency || 1));
+    },
+
+    queuedForChat(chatId) {
+        if (!chatId) return [];
+        return (this.queuedMessages ?? []).filter(item => item.chat_id === chatId);
+    },
+
+    queuedOtherChats(chatId) {
+        return (this.queuedMessages ?? []).filter(item => item.chat_id !== chatId);
+    },
+
+    queueGlobalIndex(itemId) {
+        const idx = (this.queuedMessages ?? []).findIndex(item => item.id === itemId);
+        return idx >= 0 ? idx + 1 : 1;
+    },
+
+    async sendQueuedNow(itemId) {
+        if (!itemId) return;
+        await simpleSocketSend({ type: 'queue_send_now', id: itemId });
+    },
+
+    async removeQueued(itemId) {
+        if (!itemId) return;
+        await simpleSocketSend({ type: 'queue_remove', id: itemId });
+    },
+
+    async clearChatQueue(chatId) {
+        if (!chatId) return;
+        await simpleSocketSend({ type: 'queue_clear', chat_id: chatId });
     },
 
     entryVisible: {},

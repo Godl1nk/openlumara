@@ -635,9 +635,132 @@
                 // trip from the lightbox restores position instead
                 this.wallScroll = 0;
                 this.wallFilter = "all";
+                this.selectMode = false;
+                this.selectedTokens = [];
                 this.setWallCols();
                 this.refresh();
                 Alpine.store("ui").openModal("sd_gallery_wall");
+            },
+            // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:44 +08:00 harness:Antigravity
+            selectMode: false,
+            selectedTokens: [],
+            bulkBusy: false,
+            toggleSelectMode: function () {
+                this.selectMode = !this.selectMode;
+                if (!this.selectMode) this.selectedTokens = [];
+            },
+            exitSelectMode: function () {
+                this.selectMode = false;
+                this.selectedTokens = [];
+            },
+            isSelected: function (token) {
+                return this.selectedTokens.indexOf(String(token || "")) !== -1;
+            },
+            toggleSelect: function (token) {
+                var key = String(token || "");
+                if (!key) return;
+                var idx = this.selectedTokens.indexOf(key);
+                if (idx === -1) this.selectedTokens = this.selectedTokens.concat([key]);
+                else this.selectedTokens = this.selectedTokens.filter(function (t) { return t !== key; });
+            },
+            selectAll: function (items) {
+                this.selectedTokens = (items || []).map(function (img) { return String(img.token || ""); }).filter(Boolean);
+            },
+            clearSelection: function () {
+                this.selectedTokens = [];
+            },
+            handleTileClick: function (token, fromWall) {
+                if (this.selectMode) {
+                    this.toggleSelect(token);
+                    return;
+                }
+                if (fromWall) this.openFromWall(token);
+                else this.open(token);
+            },
+            _selectedPayload: function () {
+                var tokens = [];
+                var filenames = [];
+                var selectedSet = {};
+                for (var i = 0; i < this.selectedTokens.length; i++) selectedSet[this.selectedTokens[i]] = true;
+                for (var j = 0; j < this.images.length; j++) {
+                    var img = this.images[j];
+                    if (!selectedSet[img.token]) continue;
+                    if (img.legacy_file) filenames.push(img.name);
+                    else tokens.push(img.token);
+                }
+                return { tokens: tokens, filenames: filenames, count: tokens.length + filenames.length };
+            },
+            downloadSelected: async function () {
+                if (this.bulkBusy) return;
+                var payload = this._selectedPayload();
+                if (!payload.count) return;
+                this.bulkBusy = true;
+                try {
+                    if (payload.count === 1) {
+                        var onlyToken = this.selectedTokens[0];
+                        var onlyImg = this.images.find(function (m) { return m.token === onlyToken; });
+                        if (onlyImg && onlyImg.url) {
+                            var singleResp = await fetch(onlyImg.url);
+                            if (!singleResp.ok) throw new Error("HTTP " + singleResp.status);
+                            var singleBlob = await singleResp.blob();
+                            var singleUrl = URL.createObjectURL(singleBlob);
+                            var singleLink = document.createElement("a");
+                            singleLink.href = singleUrl;
+                            var baseName = String(onlyImg.name || onlyImg.token || "image").replace(/[^a-zA-Z0-9._-]+/g, "_");
+                            singleLink.download = baseName.indexOf(".") !== -1 ? baseName : baseName + ".png";
+                            document.body.appendChild(singleLink);
+                            singleLink.click();
+                            singleLink.remove();
+                            setTimeout(function () { URL.revokeObjectURL(singleUrl); }, 5000);
+                            return;
+                        }
+                    }
+                    var resp = await fetch("/api/ext/stable_diffusion/download_zip", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", "X-OpenLumara": "1" },
+                        body: JSON.stringify({ tokens: payload.tokens, filenames: payload.filenames })
+                    });
+                    if (!resp.ok) throw new Error("Download failed (HTTP " + resp.status + ")");
+                    var blob = await resp.blob();
+                    var dlUrl = URL.createObjectURL(blob);
+                    var a = document.createElement("a");
+                    a.href = dlUrl;
+                    a.download = "gallery_images.zip";
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(function () { URL.revokeObjectURL(dlUrl); }, 5000);
+                    Alpine.store("ui")?.toast?.("Downloaded " + payload.count + " image" + (payload.count === 1 ? "" : "s") + ".");
+                } catch (e) {
+                    window.alert(String((e && e.message) || e || "Could not download selected images."));
+                } finally {
+                    this.bulkBusy = false;
+                }
+            },
+            deleteSelected: async function () {
+                if (this.bulkBusy) return;
+                var payload = this._selectedPayload();
+                if (!payload.count) return;
+                if (!window.confirm("Delete " + payload.count + " selected image" + (payload.count === 1 ? "" : "s") + " for good? This cannot be undone.")) {
+                    return;
+                }
+                this.bulkBusy = true;
+                try {
+                    var res = await simpleApiPost("/api/ext/stable_diffusion/delete_batch", {
+                        tokens: payload.tokens,
+                        filenames: payload.filenames
+                    });
+                    var deleted = (res && res.deleted) || [];
+                    for (var i = 0; i < deleted.length; i++) delete SD_IMG_URLS[deleted[i]];
+                    this.selectedTokens = [];
+                    this.selectMode = false;
+                    sdBuildGallery();
+                    Alpine.store("ui")?.toast?.("Deleted " + deleted.length + " image" + (deleted.length === 1 ? "" : "s") + ".");
+                } catch (e) {
+                    window.alert(String((e && (e.data || e.message)) || e || "Could not delete selected images."));
+                } finally {
+                    this.bulkBusy = false;
+                }
             },
             wallCols: 4,
             setWallCols: function () {

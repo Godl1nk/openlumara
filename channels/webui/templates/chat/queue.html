@@ -1,0 +1,62 @@
+{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:37 +08:00 harness:Antigravity #}
+<template x-if="$store.stream.queuedForChat($store.chat.selectedChat).length > 0 || $store.stream.queuedOtherChats($store.chat.selectedChat).length > 0">
+    <div id="message-queue-container" class="message-queue" x-cloak>
+        <div class="mq-head">
+            <span class="mq-title">
+                <span class="mq-dot" aria-hidden="true"></span>
+                <span x-show="$store.stream.queuedForChat($store.chat.selectedChat).length > 0"
+                      x-text="'Queued (' + $store.stream.queuedForChat($store.chat.selectedChat).length + ')'"></span>
+                <span x-show="$store.stream.queuedForChat($store.chat.selectedChat).length === 0"
+                      x-text="'Queue (' + $store.stream.queuedMessages.length + ' in other chats)'"></span>
+            </span>
+            <div class="mq-head-actions">
+                <span class="mq-other-pill"
+                      x-show="$store.stream.queuedForChat($store.chat.selectedChat).length > 0 && $store.stream.queuedOtherChats($store.chat.selectedChat).length > 0"
+                      x-text="'+' + $store.stream.queuedOtherChats($store.chat.selectedChat).length + ' other chat' + ($store.stream.queuedOtherChats($store.chat.selectedChat).length === 1 ? '' : 's')"></span>
+                <button type="button" class="mq-clear-btn"
+                        x-show="$store.stream.queuedForChat($store.chat.selectedChat).length > 1"
+                        @click="$store.stream.clearChatQueue($store.chat.selectedChat)">Clear</button>
+            </div>
+        </div>
+
+        <div class="mq-list" x-show="$store.stream.queuedForChat($store.chat.selectedChat).length > 0">
+            <template x-for="item in $store.stream.queuedForChat($store.chat.selectedChat)" :key="item.id">
+                <div class="mq-item">
+                    <span class="mq-pos" x-text="'#' + $store.stream.queueGlobalIndex(item.id)"></span>
+                    <span class="mq-text"
+                          x-text="item.content || (item.file_names?.length ? '(' + item.file_names.join(', ') + ')' : '(empty)')"
+                          :title="item.content"></span>
+                    <span class="mq-files"
+                          x-show="item.file_names && item.file_names.length > 0"
+                          x-text="'📎 ' + item.file_names.length"></span>
+                    <button type="button" class="mq-send-now"
+                            title="Interrupt active generation and send this message immediately"
+                            @click="$store.stream.sendQueuedNow(item.id)">Send now</button>
+                    <button type="button" class="mq-remove"
+                            aria-label="Remove queued message"
+                            title="Remove from queue"
+                            @click="$store.stream.removeQueued(item.id)">&times;</button>
+                </div>
+            </template>
+        </div>
+
+        <div class="mq-list mq-other-list"
+             x-show="$store.stream.queuedForChat($store.chat.selectedChat).length === 0 && $store.stream.queuedOtherChats($store.chat.selectedChat).length > 0">
+            <template x-for="item in $store.stream.queuedOtherChats($store.chat.selectedChat)" :key="item.id">
+                <div class="mq-item is-other">
+                    <span class="mq-pos" x-text="'#' + $store.stream.queueGlobalIndex(item.id)"></span>
+                    <button type="button" class="mq-chat-link"
+                            @click="$store.chat.loadChat(item.chat_id)"
+                            x-text="item.chat_title || 'Chat'"></button>
+                    <span class="mq-text" x-text="item.content || '(attachment)'"></span>
+                    <button type="button" class="mq-send-now"
+                            title="Interrupt active generation and send immediately"
+                            @click="$store.stream.sendQueuedNow(item.id)">Send now</button>
+                    <button type="button" class="mq-remove"
+                            aria-label="Remove queued message"
+                            @click="$store.stream.removeQueued(item.id)">&times;</button>
+                </div>
+            </template>
+        </div>
+    </div>
+</template>

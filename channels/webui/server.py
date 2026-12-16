@@ -181,7 +181,7 @@ async def create_fastapi(channel):
         path = request.url.path
         image_assets = "/ext-assets/stable_diffusion/"
         generated_image = path.startswith(image_assets) and (
-            path[len(image_assets):].replace("\\", "/").lstrip("/").partition("/")[0] == "gen"
+            path[len(image_assets):].replace("\\", "/").lstrip("/").partition("/")[0] in ("gen", "thumbs")
         )
         if path in public_paths or (path.startswith(public_prefixes) and not generated_image):
             return await call_next(request)
@@ -264,7 +264,10 @@ async def create_fastapi(channel):
                     # a reload (the ?v= bump ritual). no-cache revalidates
                     # every use; FileResponse's ETag/Last-Modified answer
                     # with a cheap 304 while unchanged.
-                    cache_control = "private, no-cache" if module_name == "stable_diffusion" and prefix == "gen" else "no-cache"
+                    if module_name == "stable_diffusion" and prefix in ("gen", "thumbs"):
+                        cache_control = "private, max-age=31536000, immutable"
+                    else:
+                        cache_control = "no-cache"
                     return fastapi.responses.FileResponse(full_path, headers={"Cache-Control": cache_control})
 
         # default: <module>/webui/assets/

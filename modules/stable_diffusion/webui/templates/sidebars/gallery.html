@@ -31,6 +31,12 @@
                     <rect x="7" y="3.5" width="10" height="17" rx="1.5"/>
                 </svg>
             </button>
+            <button type="button" class="sd-gal-selbtn"
+                    :class="{ 'is-active': $store.sdgallery.selectMode }"
+                    x-show="$store.sdgallery.todayImages().length > 0"
+                    :title="$store.sdgallery.selectMode ? 'Exit selection' : 'Select multiple images'"
+                    @click="$store.sdgallery.toggleSelectMode()"
+                    x-text="$store.sdgallery.selectMode ? 'Done' : 'Select'"></button>
             <button type="button" class="sd-gal-wallbtn" title="Open the gallery wall"
                     @click="$store.sdgallery.openWall()">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -90,16 +96,37 @@
         No images were generated yet today. Generate some by using the prompt box above or ask the AI to generate an image.
     </div>
 
+    <div class="sd-bulk-bar is-sidebar" x-show="$store.sdgallery.selectMode && $store.sdgallery.todayImages().length > 0" x-cloak>
+        <span class="sd-bulk-count" x-text="$store.sdgallery.selectedTokens.length + ' sel'"></span>
+        <div class="sd-bulk-actions">
+            <button type="button" class="sd-bulk-btn"
+                    @click="$store.sdgallery.selectAll($store.sdgallery.todayImages())">All</button>
+            <button type="button" class="sd-bulk-btn is-primary"
+                    :disabled="$store.sdgallery.bulkBusy || $store.sdgallery.selectedTokens.length === 0"
+                    @click="$store.sdgallery.downloadSelected()">Save</button>
+            <button type="button" class="sd-bulk-btn is-danger"
+                    :disabled="$store.sdgallery.bulkBusy || $store.sdgallery.selectedTokens.length === 0"
+                    @click="$store.sdgallery.deleteSelected()">Del</button>
+        </div>
+    </div>
+
     <div class="sd-gal-grid"
          @scroll.passive="$store.sdgallery.updateFade($el)"
          x-effect="if ($store.sdgallery.todayImages().length >= 0) $nextTick(() => $store.sdgallery.updateFade($el))">
         <template x-for="img in $store.sdgallery.todayImages()" :key="img.token">
             <button type="button" class="sd-gal-item"
-                    :class="{ 'sd-gal-fresh': img.token === $store.sdgallery.freshToken }"
-                    :title="(img.name || img.prompt || img.token) + ' — click to enlarge'"
-                    @click="$store.sdgallery.open(img.token)">
-                <img :src="img.url" loading="lazy" :alt="img.name || 'generated image'"
+                    :class="{
+                        'sd-gal-fresh': img.token === $store.sdgallery.freshToken,
+                        'is-selectable': $store.sdgallery.selectMode,
+                        'is-selected': $store.sdgallery.isSelected(img.token)
+                    }"
+                    :title="$store.sdgallery.selectMode ? 'Click to select' : ((img.name || img.prompt || img.token) + ' — click to enlarge')"
+                    @click="$store.sdgallery.handleTileClick(img.token, false)">
+                <img :src="img.thumb_url || img.url" loading="lazy" decoding="async" :alt="img.name || 'generated image'"
                      :style="img.width && img.height ? `aspect-ratio: ${img.width}/${img.height}` : ''">
+                <span class="sd-select-check" x-show="$store.sdgallery.selectMode" x-cloak
+                      :class="{ 'is-checked': $store.sdgallery.isSelected(img.token) }"
+                      aria-hidden="true">&#10003;</span>
                 {# the hover caption: the image's name, falling back to a
                    one-line prompt excerpt when it never got one #}
                 <span class="sd-gal-name" x-text="img.name || $store.sdgallery.excerpt(img)"></span>

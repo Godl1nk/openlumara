@@ -127,6 +127,7 @@ def register(app, channel):
                                 await send_error("chat_delete needs a chat_id")
                                 continue
 
+                            await ws_mgr.clear_queued(chat_id=str(chat_id))
                             if not await chat_ops.op_chat_delete(channel, chat_id):
                                 await send_error("Chat is missing or still streaming.")
 
@@ -160,7 +161,23 @@ def register(app, channel):
                                         for f in files_data
                                     }
 
-                            await ws_mgr.start_stream(channel, websocket, chat.get("id"), message=text, files=files_dict, interrupt=True)
+                            await ws_mgr.enqueue_or_start(
+                                channel,
+                                websocket,
+                                chat.get("id"),
+                                message=text,
+                                files=files_dict,
+                                send_now=bool(data.get("send_now")),
+                            )
+
+                        case "queue_send_now":
+                            await ws_mgr.send_queued_now(channel, websocket, data.get("id"))
+
+                        case "queue_remove":
+                            await ws_mgr.remove_queued(data.get("id"))
+
+                        case "queue_clear":
+                            await ws_mgr.clear_queued(chat_id=data.get("chat_id"))
 
                         case "message_edit":
                             index = data.get("index")

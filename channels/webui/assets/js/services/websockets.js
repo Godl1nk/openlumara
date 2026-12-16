@@ -313,6 +313,13 @@ async function handleWebSocketMessage(data) {
             break;
         }
 
+        case "queue_status":
+            stream.queuedMessages = Array.isArray(data.items) ? data.items : [];
+            if (Number.isFinite(Number(data.max_concurrency))) {
+                stream.maxConcurrency = Math.max(1, Number(data.max_concurrency));
+            }
+            break;
+
         case "stream_state":
             if (!belongsToActiveChat(data)) {
                 if (data.chat_id != null) {

@@ -278,6 +278,16 @@
     margin: 8px 0;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-color);
+    cursor: zoom-in;
+    transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.message.assistant .content img:hover {
+    border-color: var(--accent, var(--border-color));
+}
+
+.message.user .media-preview img {
+    cursor: zoom-in;
 }
 
 @media (prefers-reduced-motion: reduce) {

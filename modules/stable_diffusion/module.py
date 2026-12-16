@@ -11,6 +11,9 @@ import time
 import random
 import asyncio
 import hashlib
+import io
+import zipfile
+from fastapi import Response
 from .image_tools import ImageTools
 
 def _swallow_task_result(task):
@@ -207,11 +210,46 @@ class StableDiffusion(ImageTools, core.module.Module):
 
     @property
     def asset_mounts(self):
-        # expose the image folder to the webui under /ext-assets/stable_diffusion/gen/
+        # expose the image folder and cached thumbnails to the webui
         folder = self.config.get('output_folder')
         if folder:
             folder = os.path.expanduser(folder)
-        return {'gen': folder} if folder else {}
+            return {'gen': folder, 'thumbs': os.path.join(folder, '.thumbs')}
+        return {}
+
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:42 +08:00 harness:Antigravity
+    def _thumbs_dir(self) -> str:
+        thumbs = os.path.join(self.output_dir, '.thumbs')
+        os.makedirs(thumbs, exist_ok=True)
+        return thumbs
+
+    def _ensure_thumbnail_sync(self, source_path: str, thumb_key: str) -> str | None:
+        if not source_path or not os.path.isfile(source_path):
+            return None
+        try:
+            thumbs = self._thumbs_dir()
+            dest = os.path.join(thumbs, f"{thumb_key}.webp")
+            if os.path.isfile(dest) and os.path.getmtime(dest) >= os.path.getmtime(source_path):
+                return f"/ext-assets/stable_diffusion/thumbs/{thumb_key}.webp"
+            from PIL import Image
+            with Image.open(source_path) as img:
+                if img.mode not in ("RGB", "RGBA"):
+                    img = img.convert("RGB")
+                img.thumbnail((480, 480), Image.Resampling.LANCZOS)
+                tmp = dest + ".tmp"
+                img.save(tmp, format="WEBP", quality=80, method=4)
+                os.replace(tmp, dest)
+            return f"/ext-assets/stable_diffusion/thumbs/{thumb_key}.webp"
+        except Exception:
+            return None
+
+    def _remove_thumbnail_quiet(self, thumb_key: str):
+        if not thumb_key:
+            return
+        try:
+            os.remove(os.path.join(self.output_dir, '.thumbs', f"{thumb_key}.webp"))
+        except OSError:
+            pass
 
     async def on_ready(self):
         self._prepare_image_tools()
@@ -427,6 +465,11 @@ class StableDiffusion(ImageTools, core.module.Module):
                 base = token  # the name was refused: plain token.png will do
         entry = self._record_image(base, meta)
         entry['url'] = '/ext-assets/stable_diffusion/gen/{}.png'.format(base)
+        thumb_url = await asyncio.to_thread(
+            self._ensure_thumbnail_sync, os.path.join(self.output_dir, base + '.png'), base
+        )
+        if thumb_url:
+            entry['thumb_url'] = thumb_url
         entry['name'] = self._display_name(entry.get('name'))
         try:
             await self.channel.websocket_manager.broadcast({
@@ -964,8 +1007,10 @@ class StableDiffusion(ImageTools, core.module.Module):
         <token>.json sidecar, with the legacy sd_manifest.json filling in
         whatever the sidecar lacks (pre-sidecar images)."""
         images = {}
+        pending_thumbs = []
         try:
             legacy = self._load_manifest()
+            thumbs_dir = self._thumbs_dir()
             for fname in sorted(os.listdir(self.output_dir)):
                 stem, ext = os.path.splitext(fname)
                 if ext.lower() != '.png':
@@ -973,7 +1018,8 @@ class StableDiffusion(ImageTools, core.module.Module):
                 token = self._stem_token(stem)
                 if not token:
                     continue
-                if os.path.getsize(os.path.join(self.output_dir, fname)) == 0:
+                full_path = os.path.join(self.output_dir, fname)
+                if os.path.getsize(full_path) == 0:
                     continue  # placeholder for a generation still running
                 entry = dict(legacy.get(token) or {})
                 try:
@@ -988,20 +1034,57 @@ class StableDiffusion(ImageTools, core.module.Module):
                     # registry has not met yet (folder edited externally)
                     self._categories.add(str(entry['category']))
                 entry['url'] = '/ext-assets/stable_diffusion/gen/{}.png'.format(stem)
+                thumb_file = os.path.join(thumbs_dir, f"{stem}.webp")
+                if os.path.isfile(thumb_file):
+                    entry['thumb_url'] = '/ext-assets/stable_diffusion/thumbs/{}.webp'.format(stem)
+                else:
+                    pending_thumbs.append((token, full_path, stem))
                 entry['name'] = self._display_name(entry.get('name'))
                 images[token] = entry
         except Exception:
             pass
+        if pending_thumbs:
+            # Build up to 24 missing thumbnails in a worker thread so the gallery opens fast.
+            def _build_batch(batch):
+                built = {}
+                for tok, src_path, key in batch:
+                    url = self._ensure_thumbnail_sync(src_path, key)
+                    if url:
+                        built[tok] = url
+                return built
+            built_map = await asyncio.to_thread(_build_batch, pending_thumbs[:24])
+            for tok, t_url in built_map.items():
+                if tok in images:
+                    images[tok]['thumb_url'] = t_url
         edit_directory = self._get_output_dir()
         same_directory = os.path.realpath(self.output_dir) == os.path.realpath(edit_directory)
         generated_names = {entry["url"].rsplit("/", 1)[-1] for entry in images.values()} if same_directory else ()
+        legacy_pending = []
         for image in self._recent_images((edit_directory,), 100, exclude=generated_names):
             filename = image["filename"]
             token = "file-" + hashlib.sha256(filename.encode()).hexdigest()[:20]
-            images[token] = {
+            item = {
                 "url": self._view_url(filename), "name": filename,
                 "date": image["modified"], "legacy_file": True,
             }
+            thumb_file = os.path.join(self._thumbs_dir(), f"{token}.webp")
+            if os.path.isfile(thumb_file):
+                item["thumb_url"] = f"/ext-assets/stable_diffusion/thumbs/{token}.webp"
+            else:
+                legacy_pending.append((token, image["path"], token))
+            images[token] = item
+        if legacy_pending:
+            def _build_legacy(batch):
+                built = {}
+                for tok, src_path, key in batch:
+                    url = self._ensure_thumbnail_sync(src_path, key)
+                    if url:
+                        built[tok] = url
+                return built
+            built_legacy = await asyncio.to_thread(_build_legacy, legacy_pending[:24])
+            for tok, t_url in built_legacy.items():
+                if tok in images:
+                    images[tok]['thumb_url'] = t_url
         return {'images': images, 'categories': self._image_categories()}
 
     @webui.route('meta_update', method='POST')
@@ -1127,12 +1210,108 @@ class StableDiffusion(ImageTools, core.module.Module):
                 pass
             except Exception as e:
                 return self.result('Could not delete: {}'.format(e), success=False)
+        self._remove_thumbnail_quiet(base)
         try:
             await self.channel.websocket_manager.broadcast({
                 'type': 'sd_image_gone', 'token': token})
         except Exception:
             pass  # the frontend map refresh picks it up
         return {'success': True}
+
+    def _resolve_gallery_items(self, tokens: list, filenames: list) -> list[tuple[str, str, str, str]]:
+        """Resolve tokens and legacy filenames to (key, abs_path, download_name, thumb_key)."""
+        resolved = []
+        seen_paths = set()
+        for raw_token in (tokens or []):
+            token = str(raw_token or '').strip().lower()
+            if not self.TOKEN_RE.match(token):
+                continue
+            base = self._base_for_token(token)
+            if not base:
+                continue
+            full_path = os.path.join(self.output_dir, base + '.png')
+            if os.path.isfile(full_path) and full_path not in seen_paths:
+                seen_paths.add(full_path)
+                resolved.append((token, full_path, base + '.png', base))
+        edit_dir = os.path.realpath(self._get_output_dir())
+        for raw_name in (filenames or []):
+            safe_name = os.path.basename(str(raw_name or '').replace('\\', '/')).strip()
+            if not safe_name:
+                continue
+            candidate = os.path.realpath(os.path.join(edit_dir, safe_name))
+            if not candidate.startswith(edit_dir + os.sep) or not os.path.isfile(candidate):
+                continue
+            if candidate not in seen_paths:
+                seen_paths.add(candidate)
+                file_token = "file-" + hashlib.sha256(safe_name.encode()).hexdigest()[:20]
+                resolved.append((file_token, candidate, safe_name, file_token))
+        return resolved
+
+    @webui.route('delete_batch', method='POST')
+    async def _route_delete_batch(self, body=None, query=None):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:42 +08:00 harness:Antigravity
+        body = body if isinstance(body, dict) else {}
+        tokens = body.get('tokens') if isinstance(body.get('tokens'), list) else []
+        filenames = body.get('filenames') if isinstance(body.get('filenames'), list) else []
+        items = self._resolve_gallery_items(tokens, filenames)
+        if not items:
+            return self.result('No matching images selected.', success=False)
+        deleted_tokens = []
+        for token, full_path, _dl_name, thumb_key in items:
+            try:
+                os.remove(full_path)
+                if not token.startswith('file-'):
+                    sidecar = os.path.join(self.output_dir, thumb_key + '.json')
+                    if os.path.exists(sidecar):
+                        os.remove(sidecar)
+                self._remove_thumbnail_quiet(thumb_key)
+                deleted_tokens.append(token)
+            except OSError:
+                continue
+        if deleted_tokens:
+            try:
+                await self.channel.websocket_manager.broadcast({'type': 'sd_gallery_refresh'})
+            except Exception:
+                pass
+        return {'deleted': deleted_tokens, 'count': len(deleted_tokens)}
+
+    @webui.route('download_zip', method='POST')
+    async def _route_download_zip(self, body=None, query=None):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:42 +08:00 harness:Antigravity
+        body = body if isinstance(body, dict) else {}
+        tokens = body.get('tokens') if isinstance(body.get('tokens'), list) else []
+        filenames = body.get('filenames') if isinstance(body.get('filenames'), list) else []
+        items = self._resolve_gallery_items(tokens, filenames)
+        if not items:
+            return self.result('No matching images selected.', success=False)
+        if len(items) > 100:
+            return self.result('Select at most 100 images per ZIP download.', success=False)
+
+        def _pack_zip():
+            buf = io.BytesIO()
+            used_names = set()
+            with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_STORED) as archive:
+                for _token, full_path, dl_name, _thumb_key in items:
+                    arc_name = dl_name
+                    stem, ext = os.path.splitext(dl_name)
+                    suffix = 2
+                    while arc_name in used_names:
+                        arc_name = f"{stem}_{suffix}{ext}"
+                        suffix += 1
+                    used_names.add(arc_name)
+                    archive.write(full_path, arcname=arc_name)
+            return buf.getvalue()
+
+        zip_bytes = await asyncio.to_thread(_pack_zip)
+        return Response(
+            zip_bytes,
+            media_type='application/zip',
+            headers={
+                'Cache-Control': 'private, no-store',
+                'X-Content-Type-Options': 'nosniff',
+                'Content-Disposition': 'attachment; filename="gallery_images.zip"',
+            },
+        )
 
     @webui.route('resolution')
     async def _route_resolution(self, body=None, query=None):

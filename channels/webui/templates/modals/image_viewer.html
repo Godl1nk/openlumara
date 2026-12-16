@@ -1,0 +1,51 @@
+{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:29 +08:00 harness:Antigravity #}
+<template x-if="$store.imageViewer.open">
+    <div class="chat-lightbox"
+         role="dialog"
+         aria-modal="true"
+         aria-label="Image preview"
+         @click.self="$store.imageViewer.close()"
+         @keydown.escape.window="$store.imageViewer.close()"
+         @keydown.arrow-left.window="$store.imageViewer.prev()"
+         @keydown.arrow-right.window="$store.imageViewer.next()">
+        <div class="chat-lightbox-bar">
+            <div class="chat-lightbox-meta">
+                <span class="chat-lightbox-caption" x-text="$store.imageViewer.caption()"></span>
+                <span class="chat-lightbox-counter"
+                      x-show="$store.imageViewer.items.length > 1"
+                      x-text="($store.imageViewer.index + 1) + ' / ' + $store.imageViewer.items.length"></span>
+            </div>
+            <div class="chat-lightbox-actions">
+                <button type="button" class="chat-lb-btn"
+                        @click="$store.imageViewer.toggleZoom()"
+                        x-text="$store.imageViewer.zoomed ? 'Fit' : 'Zoom'"></button>
+                <button type="button" class="chat-lb-btn"
+                        x-show="$store.imageViewer.current()?.sdToken && $store.sdgallery"
+                        @click="$store.imageViewer.openGalleryDetails()">Details</button>
+                <button type="button" class="chat-lb-btn"
+                        @click="$store.imageViewer.downloadCurrent()">Download</button>
+                <button type="button" class="chat-lb-btn chat-lb-close"
+                        aria-label="Close image preview"
+                        @click="$store.imageViewer.close()">&times;</button>
+            </div>
+        </div>
+
+        <button type="button" class="chat-lb-nav prev"
+                x-show="$store.imageViewer.items.length > 1"
+                aria-label="Previous image"
+                @click.stop="$store.imageViewer.prev()">&#8249;</button>
+
+        <div class="chat-lightbox-stage"
+             :class="{ 'is-zoomed': $store.imageViewer.zoomed }"
+             @click.self="$store.imageViewer.close()">
+            <img :src="$store.imageViewer.current()?.src || ''"
+                 :alt="$store.imageViewer.caption()"
+                 @click.stop="$store.imageViewer.toggleZoom()" />
+        </div>
+
+        <button type="button" class="chat-lb-nav next"
+                x-show="$store.imageViewer.items.length > 1"
+                aria-label="Next image"
+                @click.stop="$store.imageViewer.next()">&#8250;</button>
+    </div>
+</template>
