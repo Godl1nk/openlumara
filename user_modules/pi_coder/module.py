@@ -50,8 +50,8 @@ class PiCoder(core.module.Module):
             "description": "Optional model ID override for Pi. Blank inherits OpenLumara's active model.",
         },
         "thinking_level": {
-            "default": "off",
-            "description": "Pi thinking level: off, minimal, low, medium, high, xhigh.",
+            "default": "auto",
+            "description": "Pi thinking level: auto (follow OpenLumara active model effort/thinking), off, minimal, low, medium, high, xhigh, max.",
         },
         "timeout_seconds": {
             "default": 1800,
@@ -129,27 +129,130 @@ class PiCoder(core.module.Module):
         return base
 
     def _resolve_llm_target(self) -> dict:
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:01 +08:00 harness:Antigravity
         api = getattr(self.manager, "API", None)
-        target_model = core.config.get("model", "name") or ""
+        target_model = (api.get_model() if api and hasattr(api, "get_model") else core.config.get("model", "name")) or ""
         api_url = core.config.get("api", "url") or ""
         api_key = core.config.get("api", "key") or ""
         context_window = 131072
         use_developer_role = bool(core.config.get("api", "use_developer_role", False))
+        max_output_tokens = None
+        temperature = None
+        custom_fields = {}
 
+        provider = None
+        model_entry = None
         if api and target_model:
             provider, model_entry = api.find_provider_for_model(target_model)
             if provider:
                 api_url = provider.get("url") or api_url
                 api_key = provider.get("key") or ""
-            if isinstance(model_entry, dict):
-                raw_ctx = model_entry.get("context_length")
-                if raw_ctx and str(raw_ctx).isdigit():
-                    context_window = int(raw_ctx)
+            if hasattr(api, "get_max_context"):
+                try:
+                    resolved_ctx = int(api.get_max_context(target_model) or 0)
+                    if resolved_ctx > 0:
+                        context_window = resolved_ctx
+                except (ValueError, TypeError):
+                    pass
+            if hasattr(api, "supports_developer_role"):
+                use_developer_role = bool(api.supports_developer_role)
 
         if context_window == 131072:
             cfg_ctx = core.config.get("model", "context_length")
             if cfg_ctx and str(cfg_ctx).isdigit():
                 context_window = int(cfg_ctx)
+
+        global_enable_thinking = bool(core.config.get("model", "enable_thinking", default=True))
+        standard_efforts = {"minimal", "low", "medium", "high", "xhigh", "max"}
+        thinking_level = "medium" if global_enable_thinking else "off"
+        enable_thinking = global_enable_thinking
+        reasoning_effort = "default" if global_enable_thinking else None
+
+        if isinstance(model_entry, dict):
+            raw_effort = str(model_entry.get("thinking_effort") or "default").strip()
+            effort_lower = raw_effort.lower()
+            if effort_lower == "none":
+                enable_thinking = False
+                thinking_level = "off"
+                reasoning_effort = None
+            elif effort_lower == "default":
+                enable_thinking = global_enable_thinking
+                thinking_level = "medium" if global_enable_thinking else "off"
+                reasoning_effort = "default" if global_enable_thinking else None
+            elif effort_lower in standard_efforts:
+                enable_thinking = True
+                thinking_level = effort_lower
+                reasoning_effort = effort_lower
+            else:
+                enable_thinking = True
+                thinking_level = "medium"
+                reasoning_effort = int(raw_effort) if (raw_effort.isascii() and raw_effort.isdecimal()) else raw_effort
+
+            raw_temp = model_entry.get("temperature")
+            if raw_temp not in (None, "", "default"):
+                try:
+                    parsed_temp = float(raw_temp)
+                    if 0.0 <= parsed_temp <= 2.0:
+                        temperature = parsed_temp
+                except (ValueError, TypeError):
+                    pass
+
+            raw_out = model_entry.get("max_output_tokens")
+            if raw_out not in (None, "", "default"):
+                try:
+                    parsed_out = int(raw_out)
+                    if parsed_out > 0:
+                        max_output_tokens = parsed_out
+                except (ValueError, TypeError):
+                    pass
+
+            raw_custom = model_entry.get("custom_fields")
+            if isinstance(raw_custom, dict):
+                custom_fields = dict(raw_custom)
+        else:
+            model_cfg = core.config.get("model", {}) or {}
+            custom_effort = str(model_cfg.get("custom_reasoning_effort") or "").strip()
+            preset_effort = str(model_cfg.get("reasoning_effort") or "").strip()
+            effective_effort = custom_effort or preset_effort
+            effort_lower = effective_effort.lower()
+            if effort_lower in ("", "default"):
+                enable_thinking = global_enable_thinking
+                thinking_level = "medium" if global_enable_thinking else "off"
+                reasoning_effort = "default" if global_enable_thinking else None
+            elif effort_lower == "none":
+                enable_thinking = False
+                thinking_level = "off"
+                reasoning_effort = None
+            elif effort_lower in standard_efforts:
+                enable_thinking = True
+                thinking_level = effort_lower
+                reasoning_effort = effort_lower
+            else:
+                enable_thinking = True
+                thinking_level = "medium"
+                reasoning_effort = int(effective_effort) if effective_effort.isdigit() else effective_effort
+
+            raw_temp = model_cfg.get("temperature")
+            if raw_temp not in (None, "", "default"):
+                try:
+                    parsed_temp = float(raw_temp)
+                    if 0.0 <= parsed_temp <= 2.0:
+                        temperature = parsed_temp
+                except (ValueError, TypeError):
+                    pass
+
+            raw_out = core.config.get("api", "max_output_tokens")
+            if raw_out not in (None, "", "default"):
+                try:
+                    parsed_out = int(raw_out)
+                    if parsed_out > 0:
+                        max_output_tokens = parsed_out
+                except (ValueError, TypeError):
+                    pass
+
+            raw_custom = core.config.get("api", "custom_fields", default={})
+            if isinstance(raw_custom, dict):
+                custom_fields = dict(raw_custom)
 
         return {
             "api_url": api_url.rstrip("/"),
@@ -157,6 +260,12 @@ class PiCoder(core.module.Module):
             "model": target_model,
             "context_window": context_window,
             "use_developer_role": use_developer_role,
+            "enable_thinking": enable_thinking,
+            "thinking_level": thinking_level,
+            "reasoning_effort": reasoning_effort,
+            "temperature": temperature,
+            "max_output_tokens": max_output_tokens,
+            "custom_fields": custom_fields,
         }
 
     def _runner_options(self) -> dict:
@@ -168,7 +277,7 @@ class PiCoder(core.module.Module):
             "enable_vision": bool(self.config.get("enable_vision", True)),
             "provider_override": self.config.get("provider_override") or "",
             "model_override": self.config.get("model_override") or "",
-            "thinking_level": self.config.get("thinking_level") or "off",
+            "thinking_level": self.config.get("thinking_level") or "auto",
             "timeout_seconds": int(
                 self.config.get("timeout_seconds")
                 if self.config.get("timeout_seconds") is not None

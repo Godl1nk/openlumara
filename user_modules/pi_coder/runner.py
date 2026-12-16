@@ -26,7 +26,7 @@ _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{4,80}$")
 _SAFE_CAPTURE_RE = re.compile(r"^[a-f0-9]{8,16}_\d+\.(png|jpg|jpeg|webp|gif)$")
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 _IMAGE_PATH_RE = re.compile(r"""(?:^|[\s"'=:(])((?:[A-Za-z0-9_./~-]+\.(?:png|jpe?g|webp|gif)))""", re.IGNORECASE)
-_VALID_THINKING = {"off", "minimal", "low", "medium", "high", "xhigh"}
+_VALID_THINKING = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 _IGNORED_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".pytest_cache", ".mypy_cache", "dist", "build"}
 _MAX_RUN_HISTORY = 50
 _MAX_SESSION_HISTORY = 60
@@ -283,6 +283,7 @@ class PiRunState:
     model: str
     provider: str
     read_only: bool
+    thinking_level: str = ""
     chat_id: str = ""
     continued_session: bool = False
     status: str = "running"
@@ -319,6 +320,7 @@ class PiRunState:
             "workspace_path": self.workspace_path,
             "model": self.model,
             "provider": self.provider,
+            "thinking": self.thinking_level,
             "session_id": self.session_id,
             "continued_session": self.continued_session,
             "read_only": self.read_only,
@@ -990,14 +992,60 @@ class PiCoderRunner:
         enable_reasoning: bool,
         enable_vision: bool = True,
         target_agent_dir: str = "",
+        max_output_tokens: int | None = None,
+        temperature: float | None = None,
+        enable_thinking: bool | None = None,
+        reasoning_effort=None,
+        custom_fields: dict | None = None,
     ) -> str:
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:02 +08:00 harness:Antigravity
         base_url = api_url.rstrip("/")
         if base_url.endswith("/chat/completions"):
             base_url = base_url[: -len("/chat/completions")]
 
         ctx = max(8192, int(context_window or 131072))
-        max_tokens = min(16384, max(4096, ctx // 4))
+        if isinstance(max_output_tokens, int) and max_output_tokens > 0:
+            max_tokens = max_output_tokens
+        else:
+            max_tokens = min(32768, max(8192, ctx // 4))
         resolved_key = api_key if api_key else "openlumara-local"
+
+        standard_effort = (
+            isinstance(reasoning_effort, str)
+            and reasoning_effort.lower() in (_VALID_THINKING - {"off"})
+        )
+        supports_reasoning_effort = bool(enable_reasoning and standard_effort)
+
+        sampling_params = {}
+        if isinstance(custom_fields, dict):
+            for field_key, field_val in custom_fields.items():
+                if field_key in ("tools", "model", "messages", "stream"):
+                    continue
+                sampling_params[field_key] = field_val
+
+        if temperature is not None:
+            sampling_params["temperature"] = float(temperature)
+
+        if enable_thinking is not None:
+            existing_kwargs = sampling_params.get("chat_template_kwargs")
+            merged_kwargs = dict(existing_kwargs) if isinstance(existing_kwargs, dict) else {}
+            merged_kwargs["enable_thinking"] = bool(enable_thinking)
+            sampling_params["chat_template_kwargs"] = merged_kwargs
+
+        if enable_reasoning and reasoning_effort not in (None, "", "default") and not standard_effort:
+            sampling_params["reasoning_effort"] = reasoning_effort
+
+        model_def = {
+            "id": model_id,
+            "name": model_id,
+            "reasoning": bool(enable_reasoning),
+            "input": ["text", "image"] if enable_vision else ["text"],
+            "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+            "contextWindow": ctx,
+            "maxTokens": max_tokens,
+        }
+        if sampling_params:
+            model_def["samplingParams"] = sampling_params
 
         payload = {
             "providers": {
@@ -1009,20 +1057,11 @@ class PiCoderRunner:
                     "compat": {
                         "supportsStore": False,
                         "supportsDeveloperRole": bool(use_developer_role),
+                        "supportsReasoningEffort": supports_reasoning_effort,
                         "supportsUsageInStreaming": True,
-                        "maxTokensField": "max_tokens",
+                        "maxTokensField": "max_completion_tokens",
                     },
-                    "models": [
-                        {
-                            "id": model_id,
-                            "name": model_id,
-                            "reasoning": bool(enable_reasoning),
-                            "input": ["text", "image"] if enable_vision else ["text"],
-                            "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
-                            "contextWindow": ctx,
-                            "maxTokens": max_tokens,
-                        }
-                    ],
+                    "models": [model_def],
                 }
             }
         }
@@ -1390,7 +1429,7 @@ class PiCoderRunner:
         enable_vision: bool = True,
         provider_override: str = "",
         model_override: str = "",
-        thinking_level: str = "off",
+        thinking_level: str = "auto",
         timeout_seconds: int = 1800,
         max_concurrent: int = 2,
         llm_target: dict | None = None,
@@ -1450,9 +1489,16 @@ class PiCoderRunner:
             create_if_named=True,
         )
 
-        thinking = (thinking_level or "off").strip().lower()
-        if thinking not in _VALID_THINKING:
-            thinking = "off"
+        raw_thinking = (thinking_level or "auto").strip().lower()
+        if raw_thinking in ("", "auto"):
+            target_thinking = str((llm_target or {}).get("thinking_level") or "off").strip().lower()
+            thinking = target_thinking if target_thinking in _VALID_THINKING else "off"
+            resolved_enable_thinking = (llm_target or {}).get("enable_thinking")
+            resolved_reasoning_effort = (llm_target or {}).get("reasoning_effort")
+        else:
+            thinking = raw_thinking if raw_thinking in _VALID_THINKING else "off"
+            resolved_enable_thinking = (thinking != "off")
+            resolved_reasoning_effort = thinking if thinking != "off" else None
 
         env = os.environ.copy()
         path_parts = env.get("PATH", "").split(os.pathsep) if env.get("PATH") else []
@@ -1486,6 +1532,11 @@ class PiCoderRunner:
                 enable_reasoning=(thinking != "off"),
                 enable_vision=bool(enable_vision),
                 target_agent_dir=run_agent_dir,
+                max_output_tokens=llm_target.get("max_output_tokens"),
+                temperature=llm_target.get("temperature"),
+                enable_thinking=resolved_enable_thinking,
+                reasoning_effort=resolved_reasoning_effort,
+                custom_fields=llm_target.get("custom_fields"),
             )
             env["PI_CODING_AGENT_DIR"] = run_agent_dir
         else:
@@ -1546,6 +1597,7 @@ class PiCoderRunner:
             workspace_path=ws_path,
             model=model_name,
             provider=provider_name,
+            thinking_level=thinking,
             read_only=bool(read_only),
             session_id=cleaned_session,
         )
