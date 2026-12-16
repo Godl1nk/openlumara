@@ -99,8 +99,9 @@ class Documents(core.module.Module):
 
     async def on_system_prompt(self):
         return (
-            "documents: create/read/edit PDF, DOCX, XLSX, PPTX, TXT/MD/CSV, PNG charts. "
+            "documents: create/read/view/edit PDF, DOCX, XLSX, PPTX, TXT/MD/CSV, PNG charts. "
             "Use for office docs, slide decks, spreadsheets. "
+            "Visual/scanned pages, charts, diagrams or slide/layout QA: documents_view. "
             "PDF/DOCX: Markdown+frontmatter. "
             "PPTX: Markdown(---) or JSON{theme:navy|midnight|forest|terracotta|editorial|minimal,slides:[{layout:title|section|content|two_column|metrics|quote,title,bullets,left,right,metrics,table,chart,image_id,notes}]}. "
             "XLSX: Markdown or JSON{sheets:[{name,rows,formats,merges,total_row,auto_filter,conditional_formats,chart,charts}]}. "
@@ -118,6 +119,11 @@ class Documents(core.module.Module):
         """Read or search document by ID (pages/paragraphs/sheets/slides/lines). Set tables=true on PDFs for structured table extraction. Returns outline, PDF form_fields, DOCX tables on start=1."""
         return await self._result(self.library.read, document_id, start, limit, query, offset,
                                   published_revision=published_revision, tables=tables)
+
+    @core.module.tool
+    async def view(self, document_id: str, start: int = 1, limit: int = 2, detail: str = "medium"):
+        """Visually inspect rendered pages of PDF/DOCX/PPTX/XLSX/PNG with vision. Use for scanned PDFs, diagrams, charts, P&IDs, or QAing created slides/docs. detail: low(896px), medium(1280px), high(1920px, max 2 pages)."""
+        return await self._result(self.library.view_pages, document_id, start, limit, detail)
 
     @core.module.tool
     async def create(self, name: str, text: str):
@@ -143,7 +149,8 @@ class Documents(core.module.Module):
         self.library.max_bytes = self._max_bytes()
         try:
             saved = await self._run(self.library.add, filename, file_data)
-            preview = await self._run(self.library.read, saved["id"], limit=4)
+            preview = await self._run(self.library.read, saved["id"], limit=4, ocr=False)
+            pdf_visuals = await self._run(self.library.inspect_pdf, saved["id"]) if saved["extension"] == "pdf" else None
         except formats.DocumentError as error:
             return {"type": "text", "text": f"Document upload failed: {error}"}
         excerpt = "\n".join(unit["text"] for unit in preview["units"]).strip()[:2400]
@@ -152,11 +159,30 @@ class Documents(core.module.Module):
             "Outline: " + " | ".join(f"{item['location']}:{item['title']}" for item in outline_items[:12]) + "\n"
             if outline_items else ""
         )
+        visual_hints = []
+        if pdf_visuals:
+            scanned = pdf_visuals.get("scanned_pages") or []
+            figures = pdf_visuals.get("figure_pages") or []
+            if scanned:
+                visual_hints.append(
+                    "Visual/scanned pages (no selectable text): "
+                    + ", ".join(str(p) for p in scanned[:15])
+                    + ("..." if len(scanned) > 15 else "")
+                    + " — use documents_view to inspect visually."
+                )
+            if figures:
+                visual_hints.append(
+                    "Pages with images/figures: "
+                    + ", ".join(str(p) for p in figures[:15])
+                    + ("..." if len(figures) > 15 else "")
+                )
+        visual_line = ("\n".join(visual_hints) + "\n") if visual_hints else ""
         return {"type": "text", "text": (
             f"OpenLumara document {saved['id']} | {saved['name']}\n"
             f"Rev: {saved['revision']} | {preview['total']} {preview['location_name']}(s) | Link: {saved['link']}\n"
             f"{outline_line}"
-            "Use documents_read (tables=true for PDF tables) or pass document_ids to analyst_run (pymupdf + OUTPUT_DIR) for bulk multi-page extraction/export. Load tools via tools_load if needed.\n"
+            f"{visual_line}"
+            "Use documents_read (tables=true for PDF tables), documents_view (vision for scans/diagrams/charts), or analyst_run(document_ids=...) for bulk extraction/export. Load tools via tools_load if needed.\n"
             f"Document excerpt:\n{excerpt or '[No selectable text in this excerpt.]'}"
         )}
 

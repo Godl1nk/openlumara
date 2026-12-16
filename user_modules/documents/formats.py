@@ -458,14 +458,36 @@ def word_outline(paragraphs):
     return headings
 
 
-def _pdf_page_text(page):
+def _pdf_page_text(page, ocr=True):
     text = page.get_text(sort=True)
     if not text.strip() and page.get_images():
-        ocr_text = _ocr_pdf_page(page)
-        if ocr_text:
-            return f"[OCR]\n{ocr_text}"
-        return "[Scanned/image-only page — no selectable text]"
+        if ocr:
+            ocr_text = _ocr_pdf_page(page)
+            if ocr_text:
+                return f"[OCR]\n{ocr_text}"
+        return "[Scanned/image-only page — use documents_view to inspect visually]"
     return text
+
+
+def inspect_pdf_pages(content):
+    """Fast metadata scan to detect scanned/visual-only pages and pages with figures/charts."""
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:30 +08:00 harness:Antigravity
+    with open_pdf(content) as pdf:
+        scanned_pages = []
+        figure_pages = []
+        for page_index, page in enumerate(pdf, 1):
+            text_len = len((page.get_text() or "").strip())
+            has_images = bool(page.get_images())
+            has_drawings = len(page.get_drawings()) >= 20 if text_len < 120 else False
+            if text_len < 100 and (has_images or has_drawings):
+                scanned_pages.append(page_index)
+            elif has_images:
+                figure_pages.append(page_index)
+        return {
+            "total": len(pdf),
+            "scanned_pages": scanned_pages[:30],
+            "figure_pages": figure_pages[:30],
+        }
 
 
 # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:17 +08:00 harness:Antigravity
@@ -520,11 +542,11 @@ def _pdf_form_fields(pdf):
 
 
 def read_document(extension, content, start=1, limit=4, query="", offset=0, rich=False, max_bytes=MAX_BYTES,
-                  tables=False):
+                  tables=False, ocr=True):
     if extension == "pdf":
         with open_pdf(content) as pdf:
             page_reader = (lambda index: _pdf_page_tables(pdf[index])) if (tables and not rich) else (
-                lambda index: _pdf_page_text(pdf[index])
+                lambda index: _pdf_page_text(pdf[index], ocr=ocr)
             )
             result = read_units(
                 len(pdf), page_reader, start, limit, query, offset, rich,
@@ -609,6 +631,59 @@ def render_pdf(content, location):
             raise DocumentError("This PDF page has invalid dimensions.")
         scale = min(2.25, 1900 / longest_side)
         return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False).tobytes("png")
+
+
+# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:30 +08:00 harness:Antigravity
+def render_pdf_vision_pages(content, start=1, limit=2, max_side=1280, quality=82):
+    """Render a slice of PDF pages to compact JPEG bytes sized for vision models."""
+    with open_pdf(content) as pdf:
+        total = len(pdf)
+        if not 1 <= start <= total:
+            raise DocumentError(f"Choose a page between 1 and {total}.")
+        end = min(total, start + max(1, limit) - 1)
+        rendered = []
+        for page_num in range(start, end + 1):
+            page = pdf[page_num - 1]
+            longest_side = max(page.rect.width, page.rect.height)
+            if not math.isfinite(longest_side) or longest_side <= 0:
+                raise DocumentError("This PDF page has invalid dimensions.")
+            scale = min(2.5, max_side / longest_side)
+            pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+            jpeg_bytes = pixmap.tobytes("jpeg", jpg_quality=quality)
+            rendered.append({
+                "page": page_num,
+                "width": pixmap.width,
+                "height": pixmap.height,
+                "bytes": jpeg_bytes,
+            })
+        next_page = end + 1 if end < total else None
+        return total, rendered, next_page
+
+
+def render_image_vision(content, max_side=1280, quality=82):
+    """Normalize an image document to compact RGB JPEG bytes for vision models."""
+    try:
+        pixmap = pymupdf.Pixmap(content)
+    except Exception as error:
+        raise DocumentError("This image could not be decoded.") from error
+    if pixmap.n - pixmap.alpha > 3:
+        pixmap = pymupdf.Pixmap(pymupdf.csRGB, pixmap)
+    if pixmap.alpha:
+        bg = pymupdf.Pixmap(pymupdf.csRGB, pixmap.irect, False)
+        bg.clear_with(255)
+        bg.copy(pixmap, pixmap.irect)
+        pixmap = bg
+    longest = max(pixmap.width, pixmap.height)
+    if longest > max_side and longest > 0:
+        scale = max_side / longest
+        doc = pymupdf.open()
+        try:
+            page = doc.new_page(width=pixmap.width * scale, height=pixmap.height * scale)
+            page.insert_image(page.rect, pixmap=pixmap)
+            pixmap = page.get_pixmap(alpha=False)
+        finally:
+            doc.close()
+    return pixmap.tobytes("jpeg", jpg_quality=quality), pixmap.width, pixmap.height
 
 
 def unique_position(text, find):

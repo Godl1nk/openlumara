@@ -28,6 +28,8 @@ class Chat:
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 18:59 +08:00 harness:Antigravity
         self._cancel_requested = False
         self._active_tool_task = None
+        # Ephemeral tool-attached images live only for the active agentic turn (never persisted to disk).
+        self._ephemeral_tool_images = {}
 
         # start the "push queue" which handles messages that are pushed to chats without
         # the user first sending a message. this is what powers announcements and the like
@@ -327,11 +329,13 @@ class Chat:
                 return
 
         self._cancel_requested = False
+        self._ephemeral_tool_images.clear()
         self._chain_idle.clear()
         self.sending_message = True
         try:
             return await self._send_inner(message, files=files, commands_authorized=commands_authorized, add_to_context=add_to_context, **kwargs)
         finally:
+            self._ephemeral_tool_images.clear()
             self._active_tool_task = None
             self._cancel_requested = False
             self._chain_idle.set()
@@ -407,6 +411,7 @@ class Chat:
 
         # reset push defer flag
         self._cancel_requested = False
+        self._ephemeral_tool_images.clear()
         self._chain_idle.clear()
         
         # set send flag
@@ -416,6 +421,7 @@ class Chat:
             async for token in self._send_stream_inner(message, files=files, commands_authorized=commands_authorized, add_to_context=add_to_context, **kwargs):
                 yield token
         finally:
+            self._ephemeral_tool_images.clear()
             self._active_tool_task = None
             self._cancel_requested = False
             self.sending_message = False
@@ -596,6 +602,18 @@ class Chat:
     def clear_active_tool_task(self, task=None):
         if task is None or self._active_tool_task is task:
             self._active_tool_task = None
+
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:28 +08:00 harness:Antigravity
+    def set_ephemeral_tool_images(self, tool_call_id: str, image_blocks: list, max_images: int = 6):
+        if not tool_call_id or not image_blocks:
+            return
+        self._ephemeral_tool_images[tool_call_id] = list(image_blocks)
+        total = sum(len(blocks) for blocks in self._ephemeral_tool_images.values())
+        while total > max_images and len(self._ephemeral_tool_images) > 1:
+            oldest_key = next(iter(self._ephemeral_tool_images))
+            if oldest_key == tool_call_id:
+                break
+            total -= len(self._ephemeral_tool_images.pop(oldest_key))
 
     async def cancel_active_turn(self):
         self._cancel_requested = True

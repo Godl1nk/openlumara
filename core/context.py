@@ -15,7 +15,8 @@ class Context:
         # prompt cache invalidation debugging
         self._prompt_cache_state = {}
 
-    async def get(self, system_prompt=True, end_prompt=True, history=True, prevent_recursion=False, trim=True):
+    async def get(self, system_prompt=True, end_prompt=True, history=True, prevent_recursion=False, trim=True,
+                  include_tool_images=True):
         """
         builds the full context window using system prompt + message history + end prompt
         to the API, we send this full context.
@@ -236,6 +237,23 @@ class Context:
 
             messages = enforced_messages
 
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:28 +08:00 harness:Antigravity
+        # Hydrate ephemeral tool images only for the active agentic loop (never persisted or sent on later turns).
+        ephemeral_images = getattr(self.chat, "_ephemeral_tool_images", None) if include_tool_images else None
+        if ephemeral_images and messages:
+            hydrated = []
+            for msg in messages:
+                tool_call_id = msg.get("tool_call_id") if msg.get("role") == "tool" else None
+                blocks = ephemeral_images.get(tool_call_id) if tool_call_id else None
+                if blocks and isinstance(msg.get("content"), str):
+                    hydrated.append({
+                        **msg,
+                        "content": [{"type": "text", "text": msg["content"]}, *blocks],
+                    })
+                else:
+                    hydrated.append(msg)
+            messages = hydrated
+
         # 2. Build and Trim Context
         # We combine them to check the total token count
 
@@ -388,7 +406,7 @@ Hard rules:
             compress_prompt += f'\n\nThe user\'s active request is the message below. Before the numbered sections, output a line "ACTIVE USER REQUEST:" followed by this message quoted verbatim. Do NOT paraphrase it.\n"""\n{active_request}\n"""'
 
         try:
-            compress_context = await self.chat.context.get(end_prompt=False)
+            compress_context = await self.chat.context.get(end_prompt=False, include_tool_images=False)
             if compress_context is None:
                 return False
 
@@ -466,7 +484,7 @@ Hard rules:
         # measure all parts from a single trimmed context build so the breakdown sums to what is actually sent to the API.
         max_context = self.channel.manager.API.get_max_context() if (hasattr(self.channel, 'manager') and hasattr(self.channel.manager, 'API') and hasattr(self.channel.manager.API, 'get_max_context')) else int(core.config.get("api", "max_context", default=16768))
 
-        full = await self.get()
+        full = await self.get(include_tool_images=False)
         if not isinstance(full, list):
             full = []
 

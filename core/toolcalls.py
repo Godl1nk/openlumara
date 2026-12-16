@@ -356,6 +356,22 @@ class ToolcallManager:
 
                 self.channel.log("toolcall", func_response.get("content"))
 
+            # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:28 +08:00 harness:Antigravity
+            ephemeral_images = []
+            if isinstance(func_response, dict):
+                raw_images = None
+                if "_images" in func_response:
+                    func_response = dict(func_response)
+                    raw_images = func_response.pop("_images", None)
+                elif isinstance(func_response.get("content"), dict) and "_images" in func_response["content"]:
+                    func_response = {**func_response, "content": dict(func_response["content"])}
+                    raw_images = func_response["content"].pop("_images", None)
+                if isinstance(raw_images, list):
+                    for item in raw_images[:6]:
+                        url = item if isinstance(item, str) else (item.get("url") if isinstance(item, dict) else None)
+                        if isinstance(url, str) and url.startswith("data:image/"):
+                            ephemeral_images.append({"type": "image_url", "image_url": {"url": url}})
+
             # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
             try:
                 func_response_str = func_response if isinstance(func_response, str) else json.dumps(func_response)
@@ -364,6 +380,9 @@ class ToolcallManager:
                 message = f"Tool returned an invalid result: {detail}"
                 self.channel.log("toolcall", message)
                 func_response_str = json.dumps({"status": "error", "content": message})
+
+            if ephemeral_images and chat is not None and hasattr(chat, "set_ephemeral_tool_images"):
+                chat.set_ephemeral_tool_images(tool_call_dict['id'], ephemeral_images)
 
             tool_response = {
                 "role": "tool",
@@ -389,59 +408,77 @@ class ToolcallManager:
             await chat.context.compress()
 
         try:
-            request_context = context if context is not None else await chat.context.get(
-                system_prompt=True, end_prompt=False
-            )
-            tool_options = {
-                "use_tools": not getattr(chat, "force_disable_tools", False),
-                "tools": tools if tools is not None else getattr(chat, "override_tools", None),
-            }
-            fixed = self.channel._apply_request_tool_policy(tool_options, chat=chat)
-            round_timings = None
-            round_cache = None
-            round_metrics_saved = False
-            async for token in self.channel.manager.API.send_stream(request_context, owner=chat, **tool_options):
-                token_type = token.get("type")
+            had_tool_images = bool(chat is not None and getattr(chat, "_ephemeral_tool_images", None))
+            for vision_attempt in range(2):
+                request_context = context if context is not None else await chat.context.get(
+                    system_prompt=True, end_prompt=False, include_tool_images=(vision_attempt == 0)
+                )
+                tool_options = {
+                    "use_tools": not getattr(chat, "force_disable_tools", False),
+                    "tools": tools if tools is not None else getattr(chat, "override_tools", None),
+                }
+                fixed = self.channel._apply_request_tool_policy(tool_options, chat=chat)
+                round_timings = None
+                round_cache = None
+                round_metrics_saved = False
+                retry_without_images = False
+                async for token in self.channel.manager.API.send_stream(request_context, owner=chat, **tool_options):
+                    token_type = token.get("type")
 
-                cache_sample = chat.extract_cache_sample(token)
-                if cache_sample is not None:
-                    round_cache = cache_sample
-                if token_type == "timings" and isinstance(token.get("content"), dict):
-                    round_timings = token.get("content")
+                    # If active model rejects multimodal tool images (e.g. text-only model), fall back once to text-only context.
+                    if token_type == "error":
+                        if vision_attempt == 0 and had_tool_images and not final_content and not final_reasoning:
+                            chat._ephemeral_tool_images.clear()
+                            had_tool_images = False
+                            retry_without_images = True
+                            self.channel.log("toolcall", "Model rejected tool images; retrying turn without vision attachments.")
+                            break
+                        yield token
+                        continue
 
-                if token_type == "content":
-                    final_content.append(token.get("content"))
-                    yield token
-                elif token_type == "reasoning":
-                    final_reasoning.append(token.get("content"))
-                    yield token
-                elif token_type in ["tool_call_delta", "tool", "tool_calls", "prompt_progress", "timings", "model_load_progress"]:
-                    yield token
-                elif token_type == "token_usage":
-                    # report token usage during recursive toolcalls
-                    usage = token.get("content")
-                    if token.get("source") == "API" and usage > 0:
-                        await chat.record_api_usage(usage)
-                    yield token
+                    cache_sample = chat.extract_cache_sample(token)
+                    if cache_sample is not None:
+                        round_cache = cache_sample
+                    if token_type == "timings" and isinstance(token.get("content"), dict):
+                        round_timings = token.get("content")
 
-                if token_type == "tool_calls":
-                    if not round_metrics_saved and (round_timings or round_cache):
-                        await chat.record_request_metrics(timings=round_timings, cache=round_cache)
-                        round_metrics_saved = True
-                    # re-calculate current token use and yield it
-                    yield {"type": "token_usage", "content": await chat.context.get_total_tokens(), "source": "estimation"}
+                    if token_type == "content":
+                        final_content.append(token.get("content"))
+                        yield token
+                    elif token_type == "reasoning":
+                        final_reasoning.append(token.get("content"))
+                        yield token
+                    elif token_type in ["tool_call_delta", "tool", "tool_calls", "prompt_progress", "timings", "model_load_progress"]:
+                        yield token
+                    elif token_type == "token_usage":
+                        # report token usage during recursive toolcalls
+                        usage = token.get("content")
+                        if token.get("source") == "API" and usage > 0:
+                            await chat.record_api_usage(usage)
+                        yield token
 
-                    had_recursive_call = True
-                    toolcall_request = await self._build_recursive_request(token, final_content, final_reasoning)
+                    if token_type == "tool_calls":
+                        if not round_metrics_saved and (round_timings or round_cache):
+                            await chat.record_request_metrics(timings=round_timings, cache=round_cache)
+                            round_metrics_saved = True
+                        # re-calculate current token use and yield it
+                        yield {"type": "token_usage", "content": await chat.context.get_total_tokens(), "source": "estimation"}
 
-                    async for sub_token in self.process(
-                        toolcall_request,
-                        chat=chat,
-                        push=push,
-                        context=context,
-                        tools=fixed
-                    ):
-                        yield sub_token
+                        had_recursive_call = True
+                        toolcall_request = await self._build_recursive_request(token, final_content, final_reasoning)
+
+                        async for sub_token in self.process(
+                            toolcall_request,
+                            chat=chat,
+                            push=push,
+                            context=context,
+                            tools=fixed
+                        ):
+                            yield sub_token
+
+                if retry_without_images:
+                    continue
+                break
 
             if not round_metrics_saved and (round_timings or round_cache):
                 await chat.record_request_metrics(timings=round_timings, cache=round_cache)

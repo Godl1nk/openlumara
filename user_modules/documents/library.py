@@ -1,6 +1,7 @@
 # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-11-26 11:32 +08:00 harness:Antigravity
 """Persistent document library shared by the WebUI and AI tools."""
 
+import base64
 import hashlib
 import io
 import re
@@ -277,7 +278,8 @@ class Library:
             )
         return pdf_bytes
 
-    def read(self, document_id, start=1, limit=4, query="", offset=0, rich=False, published_revision=0, tables=False):
+    def read(self, document_id, start=1, limit=4, query="", offset=0, rich=False, published_revision=0, tables=False,
+             ocr=True):
         start = integer(start, "page, paragraph or line", minimum=1)
         limit = integer(limit, "result limit", minimum=1)
         offset = integer(offset, "text offset")
@@ -303,7 +305,7 @@ class Library:
             preview = office.read_pptx(row["payload"], start, limit, query, offset, rich, max_bytes=self.max_bytes)
         else:
             preview = formats.read_document(extension, row["payload"], start, limit, query, offset, rich,
-                                            max_bytes=self.max_bytes, tables=bool(tables))
+                                            max_bytes=self.max_bytes, tables=bool(tables), ocr=bool(ocr))
         if rich and not query and extension in formats.OFFICE_PDF_FORMATS:
             pdf_bytes = self._office_pdf_preview(extension, row["payload"])
             if pdf_bytes:
@@ -357,6 +359,72 @@ class Library:
             if pdf_bytes:
                 return formats.render_pdf(pdf_bytes, integer(page, "page", minimum=1))
         raise DocumentError("Page rendering is unavailable for this document.")
+
+    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:30 +08:00 harness:Antigravity
+    def inspect_pdf(self, document_id):
+        with closing(self.connect()) as connection:
+            row = self.lookup(connection, document_id)
+        if row["extension"] != "pdf":
+            return None
+        return formats.inspect_pdf_pages(row["payload"])
+
+    def view_pages(self, document_id, start=1, limit=2, detail="medium"):
+        start = integer(start, "page", minimum=1)
+        limit = integer(limit, "page limit", minimum=1)
+        level = str(detail or "medium").strip().lower()
+        presets = {
+            "low": (896, 76, 4),
+            "medium": (1280, 82, 4),
+            "high": (1920, 86, 2),
+        }
+        if level not in presets:
+            level = "medium"
+        max_side, quality, max_pages = presets[level]
+        limit = min(limit, max_pages)
+
+        with closing(self.connect()) as connection:
+            row = self.lookup(connection, document_id)
+        info = document_info(row)
+        extension = row["extension"]
+
+        if extension == "png":
+            jpeg_bytes, width, height = formats.render_image_vision(row["payload"], max_side=max_side, quality=quality)
+            data_url = "data:image/jpeg;base64," + base64.b64encode(jpeg_bytes).decode("ascii")
+            return {
+                **info,
+                "total_pages": 1,
+                "viewed_pages": [{"page": 1, "width": width, "height": height, "kb": round(len(jpeg_bytes) / 1024, 1)}],
+                "detail": level,
+                "next": None,
+                "_images": [data_url],
+            }
+
+        if extension == "pdf":
+            pdf_bytes = row["payload"]
+        elif extension in formats.OFFICE_PDF_FORMATS:
+            pdf_bytes = self._office_pdf_preview(extension, row["payload"])
+            if not pdf_bytes:
+                raise DocumentError(f"Visual rendering of .{extension} requires LibreOffice on the host.")
+        else:
+            raise DocumentError("Visual page viewing supports PDF, DOCX, PPTX, XLSX and PNG documents.")
+
+        total, rendered, next_page = formats.render_pdf_vision_pages(
+            pdf_bytes, start=start, limit=limit, max_side=max_side, quality=quality
+        )
+        return {
+            **info,
+            "total_pages": total,
+            "viewed_pages": [
+                {"page": item["page"], "width": item["width"], "height": item["height"], "kb": round(len(item["bytes"]) / 1024, 1)}
+                for item in rendered
+            ],
+            "detail": level,
+            "next": next_page,
+            "_images": [
+                "data:image/jpeg;base64," + base64.b64encode(item["bytes"]).decode("ascii")
+                for item in rendered
+            ],
+        }
 
     def download(self, document_id, original=False, published_revision=0, revision=None):
         with closing(self.connect()) as connection:
