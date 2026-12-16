@@ -49,7 +49,9 @@
 
     <!-- LIVE / ACTIVITY TAB -->
     <div class="pi-drawer-pane" x-show="$store.piCoder.tab === 'live'">
-        <div class="pi-run-strip" x-show="$store.piCoder.allRuns().length > 0">
+        <div class="pi-run-strip"
+             x-show="$store.piCoder.allRuns().length > 0"
+             @wheel="if ($el.scrollWidth > $el.clientWidth && Math.abs($event.deltaY) > Math.abs($event.deltaX)) { $event.preventDefault(); $el.scrollLeft += $event.deltaY; }">
             <template x-for="item in $store.piCoder.allRuns()" :key="item.run_id">
                 <button type="button"
                         class="pi-run-chip"
