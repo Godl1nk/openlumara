@@ -1,6 +1,7 @@
 # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:18 +08:00 harness:Antigravity
 """External OpenLumara module adapting the Pi Coding Agent CLI without modifying core."""
 
+import base64
 import mimetypes
 import os
 from importlib import reload
@@ -116,9 +117,9 @@ class PiCoder(core.module.Module):
     async def on_system_prompt(self, chat=None):
         base = (
             "pi_coder: autonomous coding agent/IDE (plans, edits, git, bash, tests, agent-browser visual verify). "
-            "For ANY coding/app/website/game/SVG/Three.js/Canvas/HTML/script/debug/refactor request, call pi_coder_run in ONE call—do NOT plan, split into stages, or touch workspace via shell/read_file. "
-            "ALWAYS omit task (default sends user's raw prompt verbatim to Pi; NEVER reword or append notes/commentary). Only set task if user explicitly asked you to plan or latest message lacks prior-turn context. "
-            "Reply with Pi's result. Same-chat calls auto-continue; pick a fresh short workspace for new projects."
+            "For ANY coding/app/website/game/SVG/Three.js/Canvas/HTML/script/debug/refactor request, call pi_coder_run in ONE call—do NOT plan, split into stages, or touch workspace via shell/read_file/analyst/documents. "
+            "ALWAYS omit task (default forwards user's raw prompt verbatim to Pi; NEVER reword or append notes/commentary). Only set task if user explicitly asked you to plan or latest message lacks prior-turn context. "
+            "Pi Coder's chat card (Inspect/Files) already exposes workspace files for download; reply directly with Pi's result without re-reading or repackaging files. Same-chat calls auto-continue; pick a fresh short workspace for new projects."
         )
         active_runner = getattr(self, "runner", None)
         chat_id = self._chat_id(chat)
@@ -128,10 +129,12 @@ class PiCoder(core.module.Module):
             base += f"\nBound pi_coder: workspace={binding.get('workspace')}, session_id={sid}."
         return base
 
-    def _resolve_llm_target(self) -> dict:
-        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:01 +08:00 harness:Antigravity
+    def _resolve_llm_target(self, model_override: str = "") -> dict:
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-17 18:55 +08:00 harness:Antigravity
         api = getattr(self.manager, "API", None)
-        target_model = (api.get_model() if api and hasattr(api, "get_model") else core.config.get("model", "name")) or ""
+        override_name = (model_override or "").strip()
+        active_model = (api.get_model() if api and hasattr(api, "get_model") else core.config.get("model", "name")) or ""
+        target_model = override_name or active_model
         api_url = core.config.get("api", "url") or ""
         api_key = core.config.get("api", "key") or ""
         context_window = 131072
@@ -139,6 +142,7 @@ class PiCoder(core.module.Module):
         max_output_tokens = None
         temperature = None
         custom_fields = {}
+        omit_chat_template_kwargs = False
 
         provider = None
         model_entry = None
@@ -156,6 +160,9 @@ class PiCoder(core.module.Module):
                     pass
             if hasattr(api, "supports_developer_role"):
                 use_developer_role = bool(api.supports_developer_role)
+            rejected = getattr(api, "_extras_rejected", None)
+            if isinstance(rejected, set) and ((api_url or "").rstrip("/"), target_model) in rejected:
+                omit_chat_template_kwargs = True
 
         if context_window == 131072:
             cfg_ctx = core.config.get("model", "context_length")
@@ -166,7 +173,7 @@ class PiCoder(core.module.Module):
         standard_efforts = {"minimal", "low", "medium", "high", "xhigh", "max"}
         thinking_level = "medium" if global_enable_thinking else "off"
         enable_thinking = global_enable_thinking
-        reasoning_effort = "default" if global_enable_thinking else None
+        reasoning_effort = None
 
         if isinstance(model_entry, dict):
             raw_effort = str(model_entry.get("thinking_effort") or "default").strip()
@@ -178,14 +185,14 @@ class PiCoder(core.module.Module):
             elif effort_lower == "default":
                 enable_thinking = global_enable_thinking
                 thinking_level = "medium" if global_enable_thinking else "off"
-                reasoning_effort = "default" if global_enable_thinking else None
+                reasoning_effort = None
             elif effort_lower in standard_efforts:
                 enable_thinking = True
                 thinking_level = effort_lower
                 reasoning_effort = effort_lower
             else:
                 enable_thinking = True
-                thinking_level = "medium"
+                thinking_level = "high"
                 reasoning_effort = int(raw_effort) if (raw_effort.isascii() and raw_effort.isdecimal()) else raw_effort
 
             raw_temp = model_entry.get("temperature")
@@ -215,13 +222,13 @@ class PiCoder(core.module.Module):
             preset_effort = str(model_cfg.get("reasoning_effort") or "").strip()
             effective_effort = custom_effort or preset_effort
             effort_lower = effective_effort.lower()
-            if effort_lower in ("", "default"):
-                enable_thinking = global_enable_thinking
-                thinking_level = "medium" if global_enable_thinking else "off"
-                reasoning_effort = "default" if global_enable_thinking else None
-            elif effort_lower == "none":
+            if not global_enable_thinking or effort_lower == "none":
                 enable_thinking = False
                 thinking_level = "off"
+                reasoning_effort = None
+            elif effort_lower in ("", "default"):
+                enable_thinking = True
+                thinking_level = "medium"
                 reasoning_effort = None
             elif effort_lower in standard_efforts:
                 enable_thinking = True
@@ -229,7 +236,7 @@ class PiCoder(core.module.Module):
                 reasoning_effort = effort_lower
             else:
                 enable_thinking = True
-                thinking_level = "medium"
+                thinking_level = "high"
                 reasoning_effort = int(effective_effort) if effective_effort.isdigit() else effective_effort
 
             raw_temp = model_cfg.get("temperature")
@@ -266,7 +273,70 @@ class PiCoder(core.module.Module):
             "temperature": temperature,
             "max_output_tokens": max_output_tokens,
             "custom_fields": custom_fields,
+            "omit_chat_template_kwargs": omit_chat_template_kwargs,
         }
+
+    def _encode_ephemeral_screenshots(self, output: dict, opts: dict, max_images: int = 2) -> list[str]:
+        """Encode up to 2 workspace screenshots as compact ephemeral JPEGs for Aegis vision QA."""
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-17 18:55 +08:00 harness:Antigravity
+        if not opts.get("enable_vision", True) or not isinstance(output, dict):
+            return []
+        images = output.get("images") or []
+        if not images:
+            return []
+        encoded = []
+        for entry in images[-max_images:]:
+            if not isinstance(entry, dict) or entry.get("kind") != "workspace":
+                continue
+            ws_ref = entry.get("workspace") or output.get("workspace_path") or output.get("workspace")
+            rel_path = entry.get("path") or ""
+            if not ws_ref or not rel_path:
+                continue
+            try:
+                resolved = self.runner.resolve_workspace_file(
+                    ws_ref,
+                    rel_path,
+                    configured_root=opts["configured_root"],
+                    allowed_paths_raw=opts["allowed_paths_raw"],
+                )
+                with open(resolved, "rb") as handle:
+                    raw_bytes = handle.read(8 * 1024 * 1024)
+                if not raw_bytes:
+                    continue
+                mime = "image/jpeg"
+                payload = None
+                try:
+                    import pymupdf
+                    pixmap = pymupdf.Pixmap(raw_bytes)
+                    if pixmap.n - pixmap.alpha > 3:
+                        pixmap = pymupdf.Pixmap(pymupdf.csRGB, pixmap)
+                    if pixmap.alpha:
+                        bg = pymupdf.Pixmap(pymupdf.csRGB, pixmap.irect, False)
+                        bg.clear_with(255)
+                        bg.copy(pixmap, pixmap.irect)
+                        pixmap = bg
+                    longest = max(pixmap.width, pixmap.height)
+                    if longest > 1280 and longest > 0:
+                        scale = 1280 / longest
+                        doc = pymupdf.open()
+                        try:
+                            page = doc.new_page(width=pixmap.width * scale, height=pixmap.height * scale)
+                            page.insert_image(page.rect, pixmap=pixmap)
+                            pixmap = page.get_pixmap(alpha=False)
+                        finally:
+                            doc.close()
+                    payload = pixmap.tobytes("jpeg", jpg_quality=80)
+                except Exception:
+                    if len(raw_bytes) <= 1024 * 1024:
+                        guessed, _ = mimetypes.guess_type(resolved)
+                        if guessed and guessed.startswith("image/"):
+                            mime = guessed
+                            payload = raw_bytes
+                if payload:
+                    encoded.append(f"data:{mime};base64," + base64.b64encode(payload).decode("ascii"))
+            except Exception:
+                continue
+        return encoded
 
     def _runner_options(self) -> dict:
         return {
@@ -310,9 +380,12 @@ class PiCoder(core.module.Module):
                 new_session=bool(new_session),
                 chat_id=self._chat_id(),
                 read_only=bool(read_only),
-                llm_target=self._resolve_llm_target(),
+                llm_target=self._resolve_llm_target(model_override=opts.get("model_override") or ""),
                 **opts,
             )
+            ephemeral_shots = self._encode_ephemeral_screenshots(output, opts)
+            if ephemeral_shots:
+                output = {**output, "_images": ephemeral_shots}
             return self.result(output)
         except runner.PiCoderError as error:
             return self.result(str(error), success=False)

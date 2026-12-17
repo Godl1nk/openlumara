@@ -997,8 +997,9 @@ class PiCoderRunner:
         enable_thinking: bool | None = None,
         reasoning_effort=None,
         custom_fields: dict | None = None,
+        omit_chat_template_kwargs: bool = False,
     ) -> str:
-        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:02 +08:00 harness:Antigravity
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-17 18:55 +08:00 harness:Antigravity
         base_url = api_url.rstrip("/")
         if base_url.endswith("/chat/completions"):
             base_url = base_url[: -len("/chat/completions")]
@@ -1016,24 +1017,34 @@ class PiCoderRunner:
         )
         supports_reasoning_effort = bool(enable_reasoning and standard_effort)
 
+        # Mirror core/api.py merge precedence: custom_fields base, with resolved model controls taking precedence.
         sampling_params = {}
+        custom_reasoning_effort = None
         if isinstance(custom_fields, dict):
             for field_key, field_val in custom_fields.items():
                 if field_key in ("tools", "model", "messages", "stream"):
+                    continue
+                if field_key == "reasoning_effort":
+                    custom_reasoning_effort = field_val
                     continue
                 sampling_params[field_key] = field_val
 
         if temperature is not None:
             sampling_params["temperature"] = float(temperature)
 
-        if enable_thinking is not None:
+        if enable_thinking is not None and not omit_chat_template_kwargs:
             existing_kwargs = sampling_params.get("chat_template_kwargs")
             merged_kwargs = dict(existing_kwargs) if isinstance(existing_kwargs, dict) else {}
             merged_kwargs["enable_thinking"] = bool(enable_thinking)
             sampling_params["chat_template_kwargs"] = merged_kwargs
+        elif omit_chat_template_kwargs:
+            sampling_params.pop("chat_template_kwargs", None)
 
-        if enable_reasoning and reasoning_effort not in (None, "", "default") and not standard_effort:
+        if enable_reasoning and reasoning_effort not in (None, "", "default"):
+            # Explicit samplingParams.reasoning_effort guarantees exact wire value (including xhigh/max/numeric budgets).
             sampling_params["reasoning_effort"] = reasoning_effort
+        elif enable_reasoning and custom_reasoning_effort not in (None, "", "default"):
+            sampling_params["reasoning_effort"] = custom_reasoning_effort
 
         model_def = {
             "id": model_id,
@@ -1044,6 +1055,16 @@ class PiCoderRunner:
             "contextWindow": ctx,
             "maxTokens": max_tokens,
         }
+        if enable_reasoning:
+            # Pi only keeps xhigh and max unclamped when explicitly mapped to strings in thinkingLevelMap.
+            model_def["thinkingLevelMap"] = {
+                "minimal": "minimal",
+                "low": "low",
+                "medium": "medium",
+                "high": "high",
+                "xhigh": "xhigh",
+                "max": "max",
+            }
         if sampling_params:
             model_def["samplingParams"] = sampling_params
 
@@ -1537,6 +1558,7 @@ class PiCoderRunner:
                 enable_thinking=resolved_enable_thinking,
                 reasoning_effort=resolved_reasoning_effort,
                 custom_fields=llm_target.get("custom_fields"),
+                omit_chat_template_kwargs=bool(llm_target.get("omit_chat_template_kwargs", False)),
             )
             env["PI_CODING_AGENT_DIR"] = run_agent_dir
         else:
@@ -1581,7 +1603,8 @@ class PiCoderRunner:
                 "Headless browser automation is available via the 'agent-browser' CLI in bash "
                 "(open <url>, snapshot -i, click @e1, screenshot <file.png>, console, errors, close; "
                 "run 'agent-browser skills get core' for full usage). Save screenshots inside the workspace "
-                "so they render inline for the user, and always run 'agent-browser close' when done."
+                "so they render inline for the user, always run 'agent-browser close' when done, and stop any "
+                "background server by its saved PID (kill $PID) rather than 'pkill -f'."
             )
         if extra_prompts:
             cmd_args.extend(["--append-system-prompt", "\n".join(extra_prompts)])
