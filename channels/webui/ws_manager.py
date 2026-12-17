@@ -33,6 +33,8 @@ class WebSocketManager:
         self._send_now_lock = asyncio.Lock()
         self._reserved_chat_ids = set()
         self._priority_interrupts = 0
+        self._drain_task = None
+        self._drain_pending = False
 
     def _active_slot_count(self) -> int:
         return len(set(self.streaming_chat_ids) | self._reserved_chat_ids)
@@ -112,6 +114,36 @@ class WebSocketManager:
         if chat_id in self.streaming_chat_ids:
             self.streaming_chat_ids.remove(chat_id)
             await self.broadcast_stream_status()
+            self._schedule_drain()
+
+    def _schedule_drain(self):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-17 17:06 +08:00 harness:Antigravity
+        # Ensures background streams (scheduler, subagents, direct push_stream) always drain queued user messages.
+        if self._priority_interrupts > 0 or not self.message_queue:
+            return
+        self._drain_pending = True
+        if self._drain_task is not None and not self._drain_task.done():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._drain_task = loop.create_task(self._run_scheduled_drain())
+
+    async def _run_scheduled_drain(self):
+        try:
+            while self._drain_pending:
+                self._drain_pending = False
+                # Yield one tick so push_stream callers (e.g. scheduler) finish appending their final message first.
+                await asyncio.sleep(0)
+                await self._drain_queue()
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            self.channel.log(self.channel.name, f"Queue drain error: {core.detail_error(error)}")
+        finally:
+            if self._drain_task is asyncio.current_task():
+                self._drain_task = None
 
     def begin_stream(self, chat_id=None):
         self._next_stream_id += 1
@@ -482,6 +514,8 @@ class WebSocketManager:
                     if reserved_slot:
                         self._reserved_chat_ids.discard(chat_id)
                     self._priority_interrupts -= 1
+                    if self._priority_interrupts == 0:
+                        self._schedule_drain()
             return
 
         async with self._queue_lock:
