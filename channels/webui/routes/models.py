@@ -84,12 +84,17 @@ def register(app, channel):
 
     @app.post("/api/model/effort/set")
     async def model_effort_set(request: fastapi.Request):
-        """Sets legacy global reasoning effort defaults"""
+        """Sets reasoning effort for the active model and legacy global defaults"""
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
         data = await request.json()
-        channel.manager.API.set_reasoning_effort(effort=data.get("effort"), custom=data.get("custom"))
+        try:
+            channel.manager.API.set_reasoning_effort(effort=data.get("effort"), custom=data.get("custom"))
+        except ValueError as error:
+            return utils.api_result(str(error), success=False)
+        preset, custom = channel.manager.API.get_reasoning_effort()
         return utils.api_result({
-            "reasoning_effort": core.config.get("model", "reasoning_effort", default="none"),
-            "custom_reasoning_effort": core.config.get("model", "custom_reasoning_effort", default="")
+            "reasoning_effort": preset,
+            "custom_reasoning_effort": custom
         }, success=True)
 
     @app.post("/api/model/toggle")
@@ -159,14 +164,18 @@ def register(app, channel):
         if not data.get("url"):
             return utils.api_result("Base URL cannot be empty", success=False)
 
-        provider = await channel.manager.API.add_provider(
-            name=data.get("name", ""),
-            url=data.get("url", ""),
-            key=data.get("key", ""),
-            type=data.get("type", "llm"),
-            api_format=data.get("api_format", "auto"),
-            is_image_provider=bool(data.get("is_image_provider", False)),
-        )
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
+        try:
+            provider = await channel.manager.API.add_provider(
+                name=data.get("name", ""),
+                url=data.get("url", ""),
+                key=data.get("key", ""),
+                type=data.get("type", "llm"),
+                api_format=data.get("api_format", "auto"),
+                is_image_provider=bool(data.get("is_image_provider", False)),
+            )
+        except ValueError as error:
+            return utils.api_result(str(error), success=False)
         # Provider creation persists independently of the active chat endpoint.
         return utils.api_result(provider, success=True)
 
@@ -177,7 +186,10 @@ def register(app, channel):
         pid = data.get("id")
         if not pid:
             return utils.api_result("Missing provider ID", success=False)
-        provider = channel.manager.API.update_provider(pid, data.get("updates", {}))
+        try:
+            provider = channel.manager.API.update_provider(pid, data.get("updates", {}))
+        except ValueError as error:
+            return utils.api_result(str(error), success=False)
         return utils.api_result(provider, success=bool(provider))
 
     @app.post("/api/provider/delete")
@@ -187,8 +199,8 @@ def register(app, channel):
         pid = data.get("id")
         if not pid:
             return utils.api_result("Missing provider ID", success=False)
-        channel.manager.API.delete_provider(pid)
-        return utils.api_result("Deleted", success=True)
+        deleted = channel.manager.API.delete_provider(pid)
+        return utils.api_result("Deleted" if deleted else "Unknown provider ID", success=bool(deleted))
 
     @app.post("/api/provider/refresh")
     async def provider_refresh(request: fastapi.Request):

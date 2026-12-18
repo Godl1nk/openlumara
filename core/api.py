@@ -559,6 +559,7 @@ class APIClient():
             try:
                 status, body = await self._http_get(f"{self._router_origin}/models", timeout_total=5.0)
                 if status == 200:
+                    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
                     for entry in (json.loads(body).get("data") or []):
                         if entry.get("id") != model_name:
                             continue
@@ -566,6 +567,8 @@ class APIClient():
                         if state in (None, "", "loaded"):
                             return
                         break
+                    else:
+                        return
                 else:
                     return
             except Exception:
@@ -763,13 +766,34 @@ class APIClient():
         self.save_providers(providers)
         return disabled_list
 
+    def get_reasoning_effort(self) -> tuple[str, str]:
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
+        _, model = self.find_provider_for_model(self.get_model())
+        if model:
+            effort = str(model.get("thinking_effort") or "default").strip()
+            if effort.lower() in ("default", "none", "low", "medium", "high", "xhigh", "max"):
+                return effort.lower(), ""
+            return "none", effort
+        preset = str(core.config.get("model", "reasoning_effort", default="none") or "none").strip()
+        custom = str(core.config.get("model", "custom_reasoning_effort", default="") or "").strip()
+        return preset, custom
+
     def set_reasoning_effort(self, effort: str = None, custom: str = None):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
+        custom_clean = str(custom).strip() if custom is not None else None
+        effort_clean = str(effort).strip() if effort is not None else None
+        target_effort = custom_clean if custom_clean else effort_clean
+
+        provider, model = self.find_provider_for_model(self.get_model())
+        if provider and model and target_effort is not None:
+            self.update_model_settings(provider["id"], model["id"], {"thinking_effort": target_effort})
+
         if "model" not in core.config.config:
             core.config.config["model"] = {}
-        if effort is not None:
-            core.config.config["model"]["reasoning_effort"] = str(effort).strip()
-        if custom is not None:
-            core.config.config["model"]["custom_reasoning_effort"] = str(custom).strip()
+        if effort_clean is not None:
+            core.config.config["model"]["reasoning_effort"] = effort_clean
+        if custom_clean is not None:
+            core.config.config["model"]["custom_reasoning_effort"] = custom_clean
         core.config.config.save()
         return True
     # -------------------
@@ -943,8 +967,12 @@ class APIClient():
 
     async def add_provider(self, name: str, url: str, key: str = "", type: str = "llm", api_format: str = "auto", is_image_provider: bool = False):
         """Adds a new provider and queries its initial models."""
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
         url_clean = str(url).strip().rstrip("/")
-        name_clean = str(name).strip() or urllib.parse.urlparse(url_clean).netloc or "provider"
+        parsed = urllib.parse.urlparse(url_clean)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("Provider URL must be a valid http:// or https:// URL.")
+        name_clean = str(name).strip() or parsed.netloc or "provider"
         pid = f"p_{str(ulid.ULID()).lower()[-8:]}"
 
         new_provider = {
@@ -995,6 +1023,8 @@ class APIClient():
             return None
 
         discovered_ids = res.get("models", [])
+        if not discovered_ids and target.get("models"):
+            return target.get("models", [])
         existing_map = {}
         for m in target.get("models", []):
             mid = m["id"] if isinstance(m, dict) else str(m)
@@ -1025,12 +1055,23 @@ class APIClient():
         return merged
 
     def update_provider(self, provider_id: str, updates: dict):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
+        allowed_fields = ("name", "url", "key", "type", "api_format", "enabled", "is_image_provider")
+        if not isinstance(updates, dict):
+            return None
+        if "url" in updates:
+            url_clean = str(updates["url"] or "").strip().rstrip("/")
+            parsed = urllib.parse.urlparse(url_clean)
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                raise ValueError("Provider URL must be a valid http:// or https:// URL.")
+            updates = {**updates, "url": url_clean}
+
         providers = self.get_providers()
         for p in providers:
             if p["id"] == provider_id:
-                for k, v in updates.items():
-                    if k != "id":
-                        p[k] = v
+                for k in allowed_fields:
+                    if k in updates:
+                        p[k] = updates[k]
                 self.save_providers(providers)
 
                 # if this provider serves the active model, keep the connection
@@ -1048,8 +1089,30 @@ class APIClient():
         return None
 
     def delete_provider(self, provider_id: str):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
         providers = self.get_providers()
+        removed = next((p for p in providers if p["id"] == provider_id), None)
+        if removed is None:
+            return False
+
+        was_chat_provider = self.selected_provider_id() == provider_id
+        was_image_provider = self.selected_provider_id(image=True) == provider_id
         new_list = [p for p in providers if p["id"] != provider_id]
+
+        model_cfg = core.config.config.setdefault("model", {})
+        api_cfg = core.config.config.setdefault("api", {})
+        if was_chat_provider:
+            model_cfg["provider_id"] = ""
+            model_cfg["name"] = ""
+            if api_cfg.get("url") == removed.get("url"):
+                api_cfg["url"] = ""
+                api_cfg["key"] = ""
+            self._router_origin = None
+            self.connected = False
+        if was_image_provider:
+            model_cfg["image_provider_id"] = ""
+            model_cfg["image_model"] = ""
+
         self.save_providers(new_list)
         return True
 
@@ -1068,10 +1131,11 @@ class APIClient():
                             if k != "id":
                                 m[k] = v
 
-                        # Sync active model parameters immediately
-                        if "enabled" in settings:
+                        # Only clear legacy global disable when explicitly re-enabling this model.
+                        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
+                        if settings.get("enabled"):
                             disabled = self.get_disabled_models()
-                            core.config.config["model"]["disabled_models"] = [
+                            core.config.config.setdefault("model", {})["disabled_models"] = [
                                 name for name in disabled if name.casefold() != model_id.casefold()
                             ]
                         self.save_providers(providers)

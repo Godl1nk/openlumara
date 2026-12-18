@@ -116,18 +116,22 @@ class ImageTools:
 
 
     def _safe_image_path(self, path_str: str) -> str:
-        """Resolve and validate an image path."""
+        """Resolve and validate an image path inside the project root or image output dir."""
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
         p = Path(path_str)
         if not p.is_absolute():
-            # Check relative to output directory first, then project root
             out_p = Path(self._get_output_dir()) / p
             if out_p.exists():
-                return str(out_p.resolve())
+                resolved = str(out_p.resolve())
+                return resolved if self._is_allowed_dest(resolved) else ""
             root_p = Path(core.get_path()) / p
             if root_p.exists():
-                return str(root_p.resolve())
-            return str(out_p.resolve())
-        return str(p.resolve())
+                resolved = str(root_p.resolve())
+                return resolved if self._is_allowed_dest(resolved) else ""
+            resolved = str(out_p.resolve())
+            return resolved if self._is_allowed_dest(resolved) else ""
+        resolved = str(p.resolve())
+        return resolved if self._is_allowed_dest(resolved) else ""
 
     def _generate_mock(self, prompt: str, size: tuple):
         """Generates an attractive offline placeholder image without external API calls."""

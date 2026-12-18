@@ -379,6 +379,7 @@ class PiCoderRunner:
 
         self._runs: dict[str, PiRunState] = {}
         self._processes: dict[str, asyncio.subprocess.Process] = {}
+        self._cleanup_stale_run_dirs()
         self._history: list[dict] = self._load_json(self.history_path, [])
         self._sessions: dict[str, dict] = self._load_json(self.sessions_index_path, {})
         self._bindings: dict[str, dict] = self._load_json(self.bindings_path, {})
@@ -400,6 +401,20 @@ class PiCoderRunner:
                         "updated_at": float(item.get("ended_at") or item.get("started_at") or time.time()),
                     }
             self._persist_sessions()
+
+    def _cleanup_stale_run_dirs(self):
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
+        if not os.path.isdir(self.agent_dir):
+            return
+        try:
+            for entry in os.listdir(self.agent_dir):
+                if not entry.startswith("run_"):
+                    continue
+                candidate = os.path.join(self.agent_dir, entry)
+                if os.path.isdir(candidate):
+                    shutil.rmtree(candidate, ignore_errors=True)
+        except OSError:
+            pass
 
     def _load_json(self, path: str, default):
         if not os.path.isfile(path):
@@ -541,7 +556,8 @@ class PiCoderRunner:
         for folder in search_dirs:
             try:
                 for fname in os.listdir(folder):
-                    if session_id in fname and fname.endswith(".jsonl"):
+                    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
+                    if fname == f"{session_id}.jsonl" or fname.endswith(f"_{session_id}.jsonl"):
                         try:
                             os.remove(os.path.join(folder, fname))
                         except OSError:
@@ -1090,6 +1106,11 @@ class PiCoderRunner:
         os.makedirs(dest_dir, exist_ok=True)
         models_file = os.path.join(dest_dir, "models.json")
         _atomic_write_json(models_file, payload)
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
+        try:
+            os.chmod(models_file, 0o600)
+        except OSError:
+            pass
         return models_file
 
     def active_count(self) -> int:

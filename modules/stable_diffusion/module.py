@@ -1247,7 +1247,7 @@ class StableDiffusion(ImageTools, core.module.Module):
                 resolved.append((file_token, candidate, safe_name, file_token))
         return resolved
 
-    @webui.route('delete_batch', method='POST')
+    @webui.route('delete_batch', method='POST', admin_only=True)
     async def _route_delete_batch(self, body=None, query=None):
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:42 +08:00 harness:Antigravity
         body = body if isinstance(body, dict) else {}
@@ -1275,7 +1275,7 @@ class StableDiffusion(ImageTools, core.module.Module):
                 pass
         return {'deleted': deleted_tokens, 'count': len(deleted_tokens)}
 
-    @webui.route('download_zip', method='POST')
+    @webui.route('download_zip', method='POST', admin_only=True)
     async def _route_download_zip(self, body=None, query=None):
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:42 +08:00 harness:Antigravity
         body = body if isinstance(body, dict) else {}
