@@ -1311,7 +1311,14 @@ class PiCoderRunner:
         except Exception:
             return ""
 
-    def _apply_jsonl_event(self, state: PiRunState, event: dict, active_tools: dict, stream_blocks: dict):
+    def _apply_jsonl_event(
+        self,
+        state: PiRunState,
+        event: dict,
+        active_tools: dict,
+        stream_blocks: dict,
+        toolcall_bytes: dict | None = None,
+    ):
         event_type = event.get("type")
         if event_type == "session":
             session_id = str(event.get("id") or "").strip()
@@ -1323,6 +1330,8 @@ class PiCoderRunner:
         if event_type == "turn_start":
             state.turns += 1
             stream_blocks.clear()
+            if toolcall_bytes is not None:
+                toolcall_bytes.clear()
             return
 
         if event_type == "message_update":
@@ -1332,7 +1341,10 @@ class PiCoderRunner:
             sub = event.get("assistantMessageEvent")
             if isinstance(sub, dict):
                 sub_type = sub.get("type")
-                idx = sub.get("contentIndex", 0)
+                try:
+                    idx = int(sub.get("contentIndex", 0))
+                except (TypeError, ValueError):
+                    idx = 0
                 if sub_type == "thinking_delta":
                     delta = str(sub.get("delta") or "")
                     if not state.current_tool or state.current_tool == "thinking":
@@ -1397,8 +1409,9 @@ class PiCoderRunner:
                                     tc_path = str(tc_args.get("path") or tc_args.get("file_path") or tc_args.get("command") or "")
                     delta_len = len(str(sub.get("delta") or ""))
                     stream_key = f"tc-{state.turns}-{idx}"
-                    prev_bytes = int(stream_blocks.get(stream_key) or 0) + delta_len
-                    stream_blocks[stream_key] = prev_bytes
+                    tc_store = toolcall_bytes if toolcall_bytes is not None else active_tools
+                    prev_bytes = int(tc_store.get(stream_key) or 0) + delta_len
+                    tc_store[stream_key] = prev_bytes
                     label = tc_name or "tool"
                     if tc_path:
                         tc_path = _normalize_workspace_relpath(state.workspace_path, tc_path) if label in ("read", "edit", "write") else tc_path.splitlines()[0][:60]
@@ -1426,6 +1439,8 @@ class PiCoderRunner:
                         })
                 elif sub_type == "toolcall_end":
                     stream_key = f"tc-{state.turns}-{idx}"
+                    if toolcall_bytes is not None:
+                        toolcall_bytes.pop(stream_key, None)
                     state.stream_log = [entry for entry in state.stream_log if entry.get("id") != stream_key]
                 elif sub_type == "error":
                     err_obj = sub.get("error")
@@ -1728,6 +1743,7 @@ class PiCoderRunner:
 
         active_tools = {}
         stream_blocks = {}
+        toolcall_bytes = {}
         stderr_chunks = []
 
         async def _drain_stdout():
@@ -1751,12 +1767,12 @@ class PiCoderRunner:
                     except json.JSONDecodeError:
                         continue
                     if isinstance(parsed, dict):
-                        self._apply_jsonl_event(state, parsed, active_tools, stream_blocks)
+                        self._apply_jsonl_event(state, parsed, active_tools, stream_blocks, toolcall_bytes)
             if buffer:
                 try:
                     parsed = json.loads(bytes(buffer).decode("utf-8", errors="replace"))
                     if isinstance(parsed, dict):
-                        self._apply_jsonl_event(state, parsed, active_tools, stream_blocks)
+                        self._apply_jsonl_event(state, parsed, active_tools, stream_blocks, toolcall_bytes)
                 except json.JSONDecodeError:
                     pass
 
