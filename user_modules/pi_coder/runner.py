@@ -337,19 +337,26 @@ class PiRunState:
         }
 
     def detail_dict(self) -> dict:
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-20 11:02 +08:00 harness:Antigravity
         payload = self.summary_dict()
         clean_tools = [{k: v for k, v in item.items() if k != "_args"} for item in self.tool_events]
         clean_stream = [
             ({k: v for k, v in item.items() if k != "_args"} if isinstance(item, dict) else item)
             for item in self.stream_log
         ]
+        thinking_preview = self.thinking_text[-8000:] if len(self.thinking_text) > 8000 else self.thinking_text
+        raw_output = self.assistant_text or self.live_text or ""
+        if len(raw_output) > 16000:
+            output_preview = "…[earlier output omitted in live preview]\n\n" + raw_output[-16000:]
+        else:
+            output_preview = raw_output
         payload.update({
             "task": self.task,
             "tool_events": clean_tools,
             "stream_log": clean_stream,
-            "thinking_text": self.thinking_text,
-            "assistant_text": self.assistant_text or self.live_text,
-            "live_text": self.live_text,
+            "thinking_text": thinking_preview,
+            "assistant_text": output_preview,
+            "live_text": "",
             "usage": dict(self.usage),
             "git_diff": self.git_diff,
             "stderr_tail": self.stderr_tail,
@@ -379,6 +386,7 @@ class PiCoderRunner:
 
         self._runs: dict[str, PiRunState] = {}
         self._processes: dict[str, asyncio.subprocess.Process] = {}
+        self._bin_probe_cache: dict[str, tuple[float, bool, str, str, str]] = {}
         self._cleanup_stale_run_dirs()
         self._history: list[dict] = self._load_json(self.history_path, [])
         self._sessions: dict[str, dict] = self._load_json(self.sessions_index_path, {})
@@ -1116,13 +1124,12 @@ class PiCoderRunner:
     def active_count(self) -> int:
         return sum(1 for state in self._runs.values() if state.status == "running")
 
-    def status_snapshot(
-        self,
-        configured_pi: str = "",
-        configured_root: str = "",
-        allowed_paths_raw: str = "",
-        chat_id: str = "",
-    ) -> dict:
+    def _probe_binaries_cached(self, configured_pi: str = "") -> tuple[bool, str, str, str]:
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-20 11:02 +08:00 harness:Antigravity
+        now = time.monotonic()
+        cached = self._bin_probe_cache.get(configured_pi)
+        if cached and (now - cached[0]) < 60.0:
+            return cached[1], cached[2], cached[3], cached[4]
         pi_ok = True
         pi_path = ""
         pi_dirs = []
@@ -1133,6 +1140,18 @@ class PiCoderRunner:
             pi_ok = False
             pi_error = str(error)
         agent_browser_path, _ = find_agent_browser_binary(pi_dirs)
+        self._bin_probe_cache[configured_pi] = (now, pi_ok, pi_path, pi_error, agent_browser_path)
+        return pi_ok, pi_path, pi_error, agent_browser_path
+
+    def status_snapshot(
+        self,
+        configured_pi: str = "",
+        configured_root: str = "",
+        allowed_paths_raw: str = "",
+        chat_id: str = "",
+        include_detail: bool = True,
+    ) -> dict:
+        pi_ok, pi_path, pi_error, agent_browser_path = self._probe_binaries_cached(configured_pi)
 
         active_states = [state for state in self._runs.values() if state.status == "running"]
         active_states.sort(key=lambda item: item.started_at, reverse=True)
@@ -1142,7 +1161,7 @@ class PiCoderRunner:
             (state for state in active_states if cleaned_chat and state.chat_id == cleaned_chat),
             active_states[0] if active_states else None,
         )
-        active_detail = preferred_active.detail_dict() if preferred_active else None
+        active_detail = preferred_active.detail_dict() if (include_detail and preferred_active) else None
 
         recent = []
         seen = {item["run_id"] for item in active}
@@ -1360,6 +1379,54 @@ class PiCoderRunner:
                     state.live_text = "".join(stream_blocks[key] for key in sorted(stream_blocks))
                     if final_text and state.stream_log and state.stream_log[-1].get("kind") == "text":
                         state.stream_log[-1]["text"] = final_text[-6000:]
+                elif sub_type in ("toolcall_start", "toolcall_delta"):
+                    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-20 18:48 +08:00 harness:Antigravity
+                    if state.current_tool == "thinking":
+                        state.current_tool = ""
+                    partial = sub.get("partial")
+                    tc_name = ""
+                    tc_path = ""
+                    if isinstance(partial, dict):
+                        content_list = partial.get("content")
+                        if isinstance(content_list, list) and 0 <= idx < len(content_list):
+                            block = content_list[idx]
+                            if isinstance(block, dict):
+                                tc_name = str(block.get("name") or "")
+                                tc_args = block.get("arguments")
+                                if isinstance(tc_args, dict):
+                                    tc_path = str(tc_args.get("path") or tc_args.get("file_path") or tc_args.get("command") or "")
+                    delta_len = len(str(sub.get("delta") or ""))
+                    stream_key = f"tc-{state.turns}-{idx}"
+                    prev_bytes = int(stream_blocks.get(stream_key) or 0) + delta_len
+                    stream_blocks[stream_key] = prev_bytes
+                    label = tc_name or "tool"
+                    if tc_path:
+                        tc_path = _normalize_workspace_relpath(state.workspace_path, tc_path) if label in ("read", "edit", "write") else tc_path.splitlines()[0][:60]
+                        label = f"{label} {tc_path}"
+                    kb_str = f"{prev_bytes / 1024:.1f} KB" if prev_bytes >= 1024 else f"{prev_bytes} B"
+                    status_line = f"Streaming {label} ({kb_str})…"
+                    state.current_tool = status_line[:80]
+                    state.last_line = status_line[:140]
+                    if state.stream_log and state.stream_log[-1].get("id") == stream_key:
+                        state.stream_log[-1]["summary"] = f"{tc_path} ({kb_str} streaming…)" if tc_path else f"({kb_str} streaming…)"
+                        if tc_name:
+                            state.stream_log[-1]["tool"] = tc_name
+                    else:
+                        state.stream_log.append({
+                            "id": stream_key,
+                            "kind": "tool",
+                            "tool": tc_name or "tool",
+                            "summary": f"{tc_path} ({kb_str} streaming…)" if tc_path else f"({kb_str} streaming…)",
+                            "status": "running",
+                            "is_error": False,
+                            "duration_ms": None,
+                            "output_preview": "",
+                            "patch": None,
+                            "images": [],
+                        })
+                elif sub_type == "toolcall_end":
+                    stream_key = f"tc-{state.turns}-{idx}"
+                    state.stream_log = [entry for entry in state.stream_log if entry.get("id") != stream_key]
                 elif sub_type == "error":
                     err_obj = sub.get("error")
                     if isinstance(err_obj, dict):
@@ -1747,7 +1814,14 @@ class PiCoderRunner:
         if state.status == "cancelled":
             raise PiCoderError(state.error or "Pi Coder run was cancelled.")
         if state.status == "error":
-            raise PiCoderError(state.error or "Pi Coder failed.")
+            err_msg = state.error or "Pi Coder failed."
+            if state.files_changed or state.turns > 1:
+                files_note = f"; files already written: {', '.join(state.files_changed[:12])}" if state.files_changed else ""
+                err_msg = (
+                    f"{err_msg} (workspace: {state.workspace_name}, session_id: {state.session_id}, "
+                    f"turns completed: {state.turns}{files_note})"
+                )
+            raise PiCoderError(err_msg)
 
         final_summary = (state.assistant_text or state.live_text or "").strip()
         if len(final_summary) > 12000:

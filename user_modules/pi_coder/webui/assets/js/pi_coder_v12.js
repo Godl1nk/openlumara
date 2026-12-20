@@ -150,10 +150,12 @@
     }
 
     function renderMarkdownHtml(source) {
+        // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-20 11:02 +08:00 harness:Antigravity
         const src = String(source || "").trim();
         if (!src) return "";
-        if (typeof window.marked?.parse !== "function" || typeof window.DOMPurify?.sanitize !== "function") {
-            return `<pre class="pi-term-text">${esc(src)}</pre>`;
+        if (src.length > 16000 || typeof window.marked?.parse !== "function" || typeof window.DOMPurify?.sanitize !== "function") {
+            const preview = src.length > 16000 ? "…\n" + src.slice(-16000) : src;
+            return `<pre class="pi-term-text">${esc(preview)}</pre>`;
         }
         const clean = DOMPurify.sanitize(marked.parse(src), {
             ALLOWED_TAGS: [
@@ -171,12 +173,9 @@
             const langMatch = cls.match(/language-([a-z0-9_-]+)/i);
             const lang = langMatch ? langMatch[1] : "";
             const text = block.textContent || "";
+            if (!lang || text.length > 12000 || !hljs.getLanguage(lang)) continue;
             try {
-                if (lang && hljs.getLanguage(lang)) {
-                    block.innerHTML = hljs.highlight(text, {language: lang, ignoreIllegals: true}).value;
-                } else {
-                    block.innerHTML = hljs.highlightAuto(text).value;
-                }
+                block.innerHTML = hljs.highlight(text, {language: lang, ignoreIllegals: true}).value;
                 block.classList.add("hljs");
             } catch (_) {
                 // Keep sanitized plain text.
@@ -186,8 +185,11 @@
     }
 
     function renderDiffHtml(diffText, filePath = "") {
+        // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-20 11:02 +08:00 harness:Antigravity
         const lang = langFromPath(filePath);
-        return String(diffText || "").split("\n").map(line => {
+        const lines = String(diffText || "").split("\n");
+        const allowHighlight = Boolean(lang) && lines.length <= 200;
+        return lines.map(line => {
             // Pi line-numbered format: "+5 code", "-4 code", " 2 code", or "1 code"
             const numbered = line.match(/^([+\- ])\s*(\d+)\s?(.*)$/) || line.match(/^()(\d+)\s(.*)$/);
             if (numbered) {
@@ -195,7 +197,7 @@
                 const num = numbered[2];
                 const code = numbered[3] ?? "";
                 const cls = sign === "+" ? "is-add" : (sign === "-" ? "is-del" : "");
-                const body = lang ? highlightHtml(code, lang) : esc(code);
+                const body = allowHighlight ? highlightHtml(code, lang) : esc(code);
                 return (
                     `<div class="pi-diff-row ${cls}">` +
                     `<span class="pi-diff-sign">${esc(sign)}</span>` +
@@ -207,7 +209,7 @@
             const sign = line.startsWith("+") ? "+" : (line.startsWith("-") ? "-" : " ");
             const cls = sign === "+" ? "is-add" : (sign === "-" ? "is-del" : (line.startsWith("@@") ? "is-hunk" : ""));
             const content = sign !== " " ? line.slice(1) : line;
-            const body = lang && !line.startsWith("@@") && !line.startsWith("+++") && !line.startsWith("---")
+            const body = allowHighlight && !line.startsWith("@@") && !line.startsWith("+++") && !line.startsWith("---")
                 ? highlightHtml(content, lang)
                 : esc(content);
             return (
@@ -288,7 +290,10 @@
                 btn.innerHTML = PI_ICON_SVG + '<span class="pi-nav-dot" aria-hidden="true"></span>';
                 btn.addEventListener("click", () => {
                     const store = window.Alpine?.store?.("piCoder");
-                    if (store) store.toggle();
+                    if (!store) return;
+                    store.toggle();
+                    const ui = window.Alpine?.store?.("ui");
+                    if (store.open && ui?.isMobile) ui.showSidebar = false;
                 });
             }
 
@@ -419,7 +424,7 @@
             if (store?.imageUrls?.[imageKey(img)]) imgLoaded++;
         }
         const out = String(item.output_preview || "");
-        return `tool:${item.status || ""}:${item.duration_ms ?? ""}:${item.patch?.kind || ""}:${out.length}:${(item.images || []).length}:${imgLoaded}`;
+        return `tool:${item.tool || ""}:${item.summary || ""}:${item.status || ""}:${item.duration_ms ?? ""}:${item.patch?.kind || ""}:${out.length}:${(item.images || []).length}:${imgLoaded}`;
     }
 
     function ensureTerminalChrome(container) {
@@ -662,6 +667,8 @@
 
     function syncInlineProcessTerminals(store) {
         if (_syncingTerminals) return;
+        const ui = window.Alpine?.store?.("ui");
+        if (ui?.isMobile && ui?.showSidebar) return;
         const root = document.getElementById("messages");
         if (!root || !store) return;
 
@@ -800,21 +807,70 @@
             _refreshInFlight: false,
 
             init() {
+                // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-20 11:02 +08:00 harness:Antigravity
                 mountSidebarButton();
                 watchProcessCards();
-                this._watchTimer = setInterval(() => {
-                    const streamStore = Alpine.store("stream");
-                    const chatStore = Alpine.store("chat");
-                    const currentChat = String(chatStore?.selectedChat || "");
-                    const chatChanged = currentChat !== this._lastChatId;
-                    if (chatChanged) this._lastChatId = currentChat;
 
-                    const generating = Boolean(streamStore?.isStreaming?.());
-                    if (chatChanged || this.open || this.active.length > 0 || generating) {
-                        this.refresh(false);
+                let wasMobileSidebarOpen = false;
+                const scheduleNext = () => {
+                    clearTimeout(this._watchTimer);
+                    const ui = Alpine.store("ui");
+                    const isMobile = Boolean(ui?.isMobile);
+                    const sidebarCoversChat = isMobile && Boolean(ui?.showSidebar) && !this.open;
+                    const delay = document.hidden
+                        ? 3000
+                        : sidebarCoversChat
+                            ? 2500
+                            : (this.active.length > 0 || this.open)
+                                ? (isMobile ? 1200 : 800)
+                                : 1500;
+                    this._watchTimer = setTimeout(tick, delay);
+                };
+
+                const tick = async () => {
+                    if (!document.hidden) {
+                        const streamStore = Alpine.store("stream");
+                        const chatStore = Alpine.store("chat");
+                        const ui = Alpine.store("ui");
+                        const currentChat = String(chatStore?.selectedChat || "");
+                        const chatChanged = currentChat !== this._lastChatId;
+                        if (chatChanged) this._lastChatId = currentChat;
+
+                        const mobileSidebarOpen = Boolean(ui?.isMobile && ui?.showSidebar);
+                        const sidebarJustClosed = wasMobileSidebarOpen && !mobileSidebarOpen;
+                        wasMobileSidebarOpen = mobileSidebarOpen;
+
+                        const generating = Boolean(streamStore?.isStreaming?.());
+                        if (chatChanged || sidebarJustClosed || this.open || this.active.length > 0 || generating) {
+                            await this.refresh(false);
+                        }
                     }
-                }, 350);
-                this.refresh(false);
+                    scheduleNext();
+                };
+
+                document.addEventListener("visibilitychange", () => {
+                    if (!document.hidden && (this.open || this.active.length > 0)) {
+                        clearTimeout(this._watchTimer);
+                        tick();
+                    }
+                });
+
+                if (typeof Alpine.effect === "function") {
+                    let prevMobileOpen = false;
+                    Alpine.effect(() => {
+                        const ui = Alpine.store("ui");
+                        const mobileOpen = Boolean(ui?.isMobile && ui?.showSidebar);
+                        if (prevMobileOpen && !mobileOpen) {
+                            queueMicrotask(() => {
+                                if (this.active.length > 0) this.refresh(false);
+                                else scheduleTerminalSync(this);
+                            });
+                        }
+                        prevMobileOpen = mobileOpen;
+                    });
+                }
+
+                this.refresh(false).finally(scheduleNext);
             },
 
             get activeRun() {
@@ -1327,8 +1383,11 @@
                 if (this._refreshInFlight && !forceDetail) return;
                 this._refreshInFlight = true;
                 try {
+                    const ui = Alpine.store("ui");
+                    const sidebarCoversChat = Boolean(ui?.isMobile && ui?.showSidebar) && !this.open;
+                    const wantDetail = Boolean(forceDetail || this.open || (!sidebarCoversChat && this.active.length > 0));
                     const prevActiveId = this.activeRun?.run_id || "";
-                    const snap = await simpleApiFetch(endpoint("status"));
+                    const snap = await simpleApiFetch(endpoint("status", wantDetail ? {} : {detail: "0"}));
                     this.piAvailable = snap.pi_available;
                     this.piError = snap.pi_error || "";
                     this.binding = snap.binding || null;
@@ -1342,11 +1401,11 @@
                     if (snap.active_detail && snap.active_detail.run_id) {
                         this.activeDetail = snap.active_detail;
                         this.runCache = {...this.runCache, [snap.active_detail.run_id]: snap.active_detail};
-                    } else if (currentActiveId) {
+                    } else if (currentActiveId && (this.open || !sidebarCoversChat)) {
                         const detail = await simpleApiFetch(endpoint("run", {id: currentActiveId}));
                         this.activeDetail = detail;
                         this.runCache = {...this.runCache, [currentActiveId]: detail};
-                    } else {
+                    } else if (!currentActiveId) {
                         this.activeDetail = null;
                         if (prevActiveId) {
                             await this.fetchRunCached(prevActiveId);
@@ -1373,7 +1432,9 @@
                         this.loadFiles(this.filesWorkspace);
                     }
 
-                    scheduleTerminalSync(this);
+                    if (!sidebarCoversChat) {
+                        scheduleTerminalSync(this);
+                    }
                 } catch (_) {
                     // Ignore transient polling failures.
                 } finally {

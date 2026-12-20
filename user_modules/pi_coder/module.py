@@ -498,12 +498,16 @@ class PiCoder(core.module.Module):
             return self.result("Pi Coder module is not initialized.", success=False)
         query = query or {}
         opts = self._runner_options()
+        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-20 11:02 +08:00 harness:Antigravity
+        detail_flag = str(query.get("detail", "1")).strip().lower()
+        include_detail = detail_flag not in ("0", "false", "no")
         return self.result(
             self.runner.status_snapshot(
                 configured_pi=opts["configured_pi"],
                 configured_root=opts["configured_root"],
                 allowed_paths_raw=opts["allowed_paths_raw"],
                 chat_id=str(query.get("chat_id") or ""),
+                include_detail=include_detail,
             )
         )
 

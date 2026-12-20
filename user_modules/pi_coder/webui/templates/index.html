@@ -1,11 +1,11 @@
 {# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:20 +08:00 harness:Antigravity #}
 {% macro below_page(ctx) %}
 {% if ctx.config.get("enable_admin_settings", true) %}
+{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-20 11:02 +08:00 harness:Antigravity #}
+<template x-if="$store.piCoder.open">
 <aside class="pi-drawer"
-       x-show="$store.piCoder.open"
-       x-cloak
        aria-label="Pi Coder workspace drawer"
-       @keydown.escape.window="if ($store.piCoder.open) $store.piCoder.close()">
+       @keydown.escape.window="$store.piCoder.close()">
     <div class="pi-drawer-head">
         <div class="pi-drawer-title">
             <span class="pi-badge"
@@ -393,6 +393,7 @@
         </div>
     </div>
 </aside>
+</template>
 <div class="pi-lightbox"
      x-show="$store.piCoder.lightbox"
      x-cloak

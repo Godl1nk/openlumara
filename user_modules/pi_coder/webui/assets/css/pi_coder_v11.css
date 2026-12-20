@@ -1042,5 +1042,24 @@
     object-fit: contain;
 }
 
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-20 11:02 +08:00 harness:Antigravity */
+@media (max-width: 768px), (orientation: portrait) and (max-width: 1024px) {
+    .pi-drawer {
+        width: 100vw;
+        max-width: 100vw;
+        border-inline-start: 0;
+    }
+    .pi-drawer-head {
+        padding-top: max(12px, env(safe-area-inset-top, 0px));
+    }
+    .pi-drawer-head .pi-btn-close {
+        min-width: 36px;
+        min-height: 36px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+}
+
 
 
