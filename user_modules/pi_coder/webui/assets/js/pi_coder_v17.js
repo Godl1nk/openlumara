@@ -289,6 +289,17 @@
         : "";
     const trimSlash = path => String(path).replace(/[\\/]+$/, "");
     const samePath = (a, b) => Boolean(a) && Boolean(b) && trimSlash(a) === trimSlash(b);
+    // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 23:10 +08:00 harness:Claude
+    // Setting location.hash fires popstate, and core's back-swipe guard (init.js) answers every popstate
+    // by pushing a copy of the page, so back could never leave the Pi page. pushState fires no events,
+    // so we announce the change. Entering from chat adds one entry (back returns to chat); moving
+    // from another page or closing replaces it.
+    function goToRoute(hash) {
+        const target = hash === "#" ? location.pathname + location.search : hash;
+        if ((location.hash || "#") === hash) return;
+        history[location.hash ? "replaceState" : "pushState"](null, "", target);
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+    }
 
     const FILE_KINDS = {
         code: /\.(m?[jt]sx?|cjs|py|rs|go|c|h|cc|cpp|hpp|java|kt|rb|php|sh|bash|ps1|css|scss|less|html?|vue|svelte|sql)$/i,
@@ -1526,11 +1537,11 @@
             openPage(workspace = "") {
                 const match = workspace && this.workspaces.find(ws => samePath(ws.path, workspace) || ws.name === workspace);
                 const key = match ? this.projectRouteKey(match) : "";
-                location.hash = PAGE_ROUTE + (key ? "/" + encodeURIComponent(key) : "");
+                goToRoute(PAGE_ROUTE + (key ? "/" + encodeURIComponent(key) : ""));
             },
 
             closePage() {
-                if (isPageRoute()) location.hash = "#";
+                if (isPageRoute()) goToRoute("#");
             },
 
             projectRouteKey(ws) {

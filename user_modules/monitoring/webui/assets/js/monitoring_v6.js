@@ -2,6 +2,17 @@
 (() => {
     const endpoint = "/api/ext/monitoring/snapshot";
     const route = "#monitoring";
+    // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 23:10 +08:00 harness:Claude
+    // Setting location.hash fires popstate, and core's back-swipe guard (init.js) answers every popstate
+    // by pushing a copy of the page, so back could never leave Monitoring. pushState fires no events,
+    // so we announce the change. Entering from chat adds one entry (back returns to chat); moving
+    // from another page or closing replaces it.
+    function goToRoute(hash) {
+        const target = hash === "#" ? location.pathname + location.search : hash;
+        if ((location.hash || "#") === hash) return;
+        history[location.hash ? "replaceState" : "pushState"](null, "", target);
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+    }
     const integer = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
     const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
     const valid = value => Number.isFinite(value);
@@ -801,7 +812,7 @@
                 if (button.dataset.action === "cycle") cycleView();
                 else if (button.dataset.action === "pause") togglePause();
                 else if (button.dataset.action === "refresh") (paused ? fetchAndRender(true) : refresh());
-                else if (button.dataset.action === "chat") location.hash = "#";
+                else if (button.dataset.action === "chat") goToRoute("#");
             });
         });
 
@@ -822,7 +833,7 @@
                 else refresh();
             } else if (event.key === "Escape") {
                 event.preventDefault();
-                location.hash = "#";
+                goToRoute("#");
             }
         });
 
@@ -907,17 +918,20 @@
             const link = event.target.closest(".monitor-nav, .monitor-chip");
             if (link) {
                 opener = link;
-                if (link.classList.contains("monitor-nav") && location.hash === route) {
-                    event.preventDefault();
-                    location.hash = "#";
-                }
+                event.preventDefault();
+                goToRoute(link.classList.contains("monitor-nav") && location.hash === route ? "#" : route);
+                return;
+            }
+            if (event.target.closest(".monitor-close, .monitor-back")) {
+                event.preventDefault();
+                goToRoute("#");
                 return;
             }
             const tab = event.target.closest(".sidebar-tab[data-tab]:not(.monitor-nav)");
             if (tab && location.hash === route) {
                 const ui = window.Alpine?.store("ui");
                 const alreadyOpen = tab.classList.contains("active") && !ui?.sidebarCollapsed && !ui?.isMobile;
-                location.hash = "#";
+                goToRoute("#");
                 if (alreadyOpen) event.stopImmediatePropagation();
             }
         }, true);
@@ -956,6 +970,7 @@
                         .catch(() => {
                             status.textContent = "Could not open Monitoring. ";
                             const back = create("a", "Back to chat");
+                            back.className = "monitor-back";
                             back.href = "#";
                             status.append(back);
                         })
@@ -965,7 +980,7 @@
             } else {
                 refresh();
             }
-            if (!pane.hidden && !wasOpen) pane.querySelector(".monitor-back")?.focus({ preventScroll: true });
+            if (!pane.hidden && !wasOpen) pane.querySelector(".monitor-close")?.focus({ preventScroll: true });
         }
         window.addEventListener("hashchange", update);
         update();
