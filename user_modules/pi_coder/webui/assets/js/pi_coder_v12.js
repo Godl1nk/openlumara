@@ -253,6 +253,96 @@
         '<path d="M15 7v8a3 3 0 0 0 3 3"/>' +
         '</svg>';
 
+    // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:40 +08:00 harness:Claude
+    // the Pi page lives at #pi or #pi/<project>, mounted inside #main-wrapper like Monitoring
+    const PAGE_ROUTE = "#pi";
+    const isPageRoute = () => location.hash === PAGE_ROUTE || location.hash.startsWith(PAGE_ROUTE + "/");
+    const routeProject = () => location.hash.startsWith(PAGE_ROUTE + "/")
+        ? decodeURIComponent(location.hash.slice(PAGE_ROUTE.length + 1))
+        : "";
+    const trimSlash = path => String(path).replace(/[\\/]+$/, "");
+    const samePath = (a, b) => Boolean(a) && Boolean(b) && trimSlash(a) === trimSlash(b);
+
+    const FILE_KINDS = {
+        code: /\.(m?[jt]sx?|cjs|py|rs|go|c|h|cc|cpp|hpp|java|kt|rb|php|sh|bash|ps1|css|scss|less|html?|vue|svelte|sql)$/i,
+        image: /\.(png|jpe?g|gif|webp|svg|ico|bmp)$/i,
+        doc: /\.(md|txt|rst|pdf|docx?)$/i,
+        config: /(\.(json|ya?ml|toml|ini|cfg|conf|lock|env)|^dockerfile|^makefile)$/i,
+    };
+
+    function fileKind(name) {
+        return Object.keys(FILE_KINDS).find(kind => FILE_KINDS[kind].test(name)) || "";
+    }
+
+    // folder tree from the flat listing; rebuilt only when a new listing arrives
+    let treeCache = { files: null, dirs: null, skipped: null, root: null };
+
+    function buildFileTree(files, dirs, skipped) {
+        if (treeCache.files === files && treeCache.dirs === dirs && treeCache.skipped === skipped) return treeCache.root;
+        const makeDir = (name, path) => ({ name, path, children: new Map(), files: [], count: 0, size: 0, skipped: false });
+        const root = makeDir("", "");
+        const ensureDir = dirPath => {
+            let node = root;
+            for (const part of String(dirPath || "").split("/").filter(Boolean)) {
+                if (!node.children.has(part)) node.children.set(part, makeDir(part, node.path ? node.path + "/" + part : part));
+                node = node.children.get(part);
+            }
+            return node;
+        };
+        for (const dirPath of dirs || []) ensureDir(dirPath);
+        for (const dirPath of skipped || []) ensureDir(dirPath).skipped = true;
+        for (const entry of files || []) {
+            const cut = entry.path.lastIndexOf("/");
+            const size = Number(entry.size || 0);
+            const parent = ensureDir(cut === -1 ? "" : entry.path.slice(0, cut));
+            parent.files.push({ name: entry.path.slice(cut + 1), path: entry.path, size });
+            let node = root;
+            node.count++;
+            node.size += size;
+            for (const part of entry.path.split("/").slice(0, -1)) {
+                node = node.children.get(part);
+                node.count++;
+                node.size += size;
+            }
+        }
+        const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+        const finish = node => {
+            node.dirs = [...node.children.values()].sort((a, b) => (a.skipped - b.skipped) || byName(a, b));
+            node.files.sort(byName);
+            node.dirs.forEach(finish);
+        };
+        finish(root);
+        treeCache = { files, dirs, skipped, root };
+        return root;
+    }
+
+    // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 09:10 +08:00 harness:Claude
+    // model / thinking / shell choices for direct runs survive reloads
+    const RUN_PREFS_KEY = "piCoder.runPrefs";
+    function loadRunPrefs() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(RUN_PREFS_KEY) || "{}");
+            const prefs = {};
+            if (typeof saved.model === "string") prefs.model = saved.model;
+            if (typeof saved.thinking === "string") prefs.thinking = saved.thinking;
+            if (typeof saved.shell === "boolean") prefs.shell = saved.shell;
+            return prefs;
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function timeAgo(seconds) {
+        const stamp = Number(seconds || 0);
+        if (!stamp) return "";
+        const diff = Math.max(0, Date.now() / 1000 - stamp);
+        if (diff < 60) return "just now";
+        if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+        if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+        if (diff < 86400 * 30) return `${Math.floor(diff / 86400)}d ago`;
+        return new Date(stamp * 1000).toLocaleDateString();
+    }
+
     function findPhotoTab(root = document) {
         const direct = root.querySelector(
             '.sidebar-tab[data-tab^="stable_diffusion/"], .sidebar-tab[data-tab*="gallery" i], .sidebar-tab[data-tab*="image" i]'
@@ -268,10 +358,11 @@
         const btn = document.querySelector(".pi-sidebar-nav");
         if (!btn || !store) return;
         const running = store.activeRun !== null;
-        btn.classList.toggle("active", Boolean(store.open));
+        btn.classList.toggle("active", Boolean(store.pageOpen));
         btn.classList.toggle("is-running", running);
         btn.title = store.navTitle();
-        btn.setAttribute("aria-pressed", store.open ? "true" : "false");
+        if (store.pageOpen) btn.setAttribute("aria-current", "page");
+        else btn.removeAttribute("aria-current");
     }
 
     function mountSidebarButton() {
@@ -291,9 +382,8 @@
                 btn.addEventListener("click", () => {
                     const store = window.Alpine?.store?.("piCoder");
                     if (!store) return;
-                    store.toggle();
-                    const ui = window.Alpine?.store?.("ui");
-                    if (store.open && ui?.isMobile) ui.showSidebar = false;
+                    if (store.pageOpen) store.closePage();
+                    else store.openPage(store.project || store.activeWorkspacePath());
                 });
             }
 
@@ -670,7 +760,7 @@
         const ui = window.Alpine?.store?.("ui");
         if (ui?.isMobile && ui?.showSidebar) return;
         const root = document.getElementById("messages");
-        if (!root || !store) return;
+        if (!root || !store || store.pageOpen) return;
 
         _syncingTerminals = true;
         try {
@@ -802,6 +892,25 @@
             filesList: [],
             filesError: "",
             bindWorkspaceInput: "",
+            // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:40 +08:00 harness:Claude
+            filesDirs: [],
+            filesSkipped: [],
+            filesTruncated: false,
+            filesLoading: false,
+            _filesLoadedAt: 0,
+            treeOpen: {},
+            groupOpen: {},
+            pageOpen: false,
+            project: "",
+            projectTab: "activity",
+            projectFilter: "",
+            projectsMenu: false,
+            newProjectOpen: false,
+            newProjectName: "",
+            composer: { task: "", session: "latest", thinking: "auto", readOnly: false, model: "", shell: true, ...loadRunPrefs() },
+            modelInfo: { models: [], active: "", model_override: "", provider_override: "", allow_bash: true },
+            starting: false,
+            _pinnedRun: false,
             _lastChatId: "",
             _watchTimer: null,
             _refreshInFlight: false,
@@ -823,7 +932,7 @@
                             ? 2500
                             : (this.active.length > 0 || this.open)
                                 ? (isMobile ? 1200 : 800)
-                                : 1500;
+                                : this.pageOpen ? 2500 : 1500;
                     this._watchTimer = setTimeout(tick, delay);
                 };
 
@@ -841,7 +950,7 @@
                         wasMobileSidebarOpen = mobileSidebarOpen;
 
                         const generating = Boolean(streamStore?.isStreaming?.());
-                        if (chatChanged || sidebarJustClosed || this.open || this.active.length > 0 || generating) {
+                        if (chatChanged || sidebarJustClosed || this.open || this.pageOpen || this.active.length > 0 || generating) {
                             await this.refresh(false);
                         }
                     }
@@ -870,7 +979,18 @@
                     });
                 }
 
-                this.refresh(false).finally(scheduleNext);
+                window.addEventListener("hashchange", () => this._syncPageRoute());
+                // leaving the page through another sidebar tab or a chat, like Monitoring does
+                document.addEventListener("click", event => {
+                    if (!this.pageOpen) return;
+                    if (event.target.closest?.(".sidebar-tab[data-tab]:not(.pi-sidebar-nav), #sidebar .chats .item")) {
+                        this.closePage();
+                    }
+                }, true);
+                this.refresh(false).finally(() => {
+                    scheduleNext();
+                    this._syncPageRoute();
+                });
             },
 
             get activeRun() {
@@ -1078,18 +1198,403 @@
                 }
             },
 
-            async loadFiles(workspace) {
+            async loadFiles(workspace, reset = false) {
                 if (!workspace) return;
                 this.filesError = "";
+                if (reset) {
+                    this.filePreview = null;
+                    this.filesFilter = "";
+                }
+                this.filesLoading = true;
+                this._filesLoadedAt = Date.now();
                 try {
                     const data = await simpleApiFetch(endpoint("files", {workspace}));
                     this.filesWorkspace = data.workspace_path || workspace;
                     this.filesList = data.files || [];
+                    this.filesDirs = data.dirs || [];
+                    this.filesSkipped = data.skipped_dirs || [];
+                    this.filesTruncated = Boolean(data.truncated);
                 } catch (error) {
                     this.filesList = [];
+                    this.filesDirs = [];
+                    this.filesSkipped = [];
                     this.filesError = errMsg(error);
+                } finally {
+                    this.filesLoading = false;
                 }
             },
+
+            // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:40 +08:00 harness:Claude
+            // ---- folder tree
+            _treeKey(dirPath) {
+                return this.filesWorkspace + "::" + dirPath;
+            },
+
+            // small projects start fully expanded, big ones collapsed
+            _treeAutoOpen() {
+                return buildFileTree(this.filesList, this.filesDirs, this.filesSkipped).count <= 40;
+            },
+
+            isDirOpen(dirPath) {
+                const key = this._treeKey(dirPath);
+                return key in this.treeOpen ? this.treeOpen[key] : this._treeAutoOpen();
+            },
+
+            toggleDir(dirPath) {
+                this.treeOpen = {...this.treeOpen, [this._treeKey(dirPath)]: !this.isDirOpen(dirPath)};
+            },
+
+            setAllDirs(open) {
+                const next = {...this.treeOpen};
+                for (const dirPath of this.filesDirs) next[this._treeKey(dirPath)] = open;
+                this.treeOpen = next;
+            },
+
+            treeRows() {
+                const root = buildFileTree(this.filesList, this.filesDirs, this.filesSkipped);
+                const query = (this.filesFilter || "").trim().toLowerCase();
+                const memo = new Map();
+                const hasMatch = node => {
+                    if (!memo.has(node)) {
+                        memo.set(node, node.files.some(file => file.path.toLowerCase().includes(query)) || node.dirs.some(hasMatch));
+                    }
+                    return memo.get(node);
+                };
+                const rows = [];
+                const walk = (node, depth) => {
+                    for (const dir of node.dirs) {
+                        if (query && !hasMatch(dir) && !dir.path.toLowerCase().includes(query)) continue;
+                        const open = !dir.skipped && (query ? true : this.isDirOpen(dir.path));
+                        rows.push({key: "d:" + dir.path, type: "dir", name: dir.name, path: dir.path, depth, open,
+                                   skipped: dir.skipped, count: dir.count, size: dir.size});
+                        if (open) walk(dir, depth + 1);
+                    }
+                    for (const file of node.files) {
+                        if (query && !file.path.toLowerCase().includes(query)) continue;
+                        rows.push({key: "f:" + file.path, type: "file", name: file.name, path: file.path, depth,
+                                   size: file.size, kind: fileKind(file.name)});
+                    }
+                };
+                walk(root, 0);
+                return rows;
+            },
+
+            treeSummary() {
+                const root = buildFileTree(this.filesList, this.filesDirs, this.filesSkipped);
+                const folders = this.filesDirs.length;
+                return `${root.count} file${root.count === 1 ? "" : "s"} · ${folders} folder${folders === 1 ? "" : "s"} · ${this.formatBytes(root.size)}`;
+            },
+
+            pathParts(path) {
+                return String(path || "").split("/").filter(Boolean);
+            },
+
+            canPreviewHtml() {
+                const file = this.filePreview;
+                return Boolean(file && !file.is_image && /\.html?$/i.test(file.path || "") && Alpine.store("htmlPreview"));
+            },
+
+            async previewHtmlFile() {
+                const file = this.filePreview;
+                if (!this.canPreviewHtml()) return;
+                try {
+                    const response = await fetch(endpoint("download", {
+                        workspace: file.workspace || this.filesWorkspace || "",
+                        path: file.path || "",
+                    }), { headers: { "X-OpenLumara": "1" } });
+                    if (!response.ok) throw Error("Could not load the page.");
+                    Alpine.store("htmlPreview").show(await response.text());
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                }
+            },
+
+            async copyText(text, message = "Copied") {
+                try {
+                    await navigator.clipboard.writeText(String(text || ""));
+                    Alpine.store("ui").toast(message);
+                } catch (_) {
+                    Alpine.store("ui").toast("Clipboard access unavailable.");
+                }
+            },
+
+            ago(seconds) {
+                return timeAgo(seconds);
+            },
+
+            // ---- drawer sessions, grouped by project folder
+            sessionGroups() {
+                const groups = new Map();
+                for (const sess of this.sessions) {
+                    const key = sess.workspace_path || sess.workspace || "default";
+                    if (!groups.has(key)) groups.set(key, {key, name: sess.workspace || "default", sessions: []});
+                    groups.get(key).sessions.push(sess);
+                }
+                return [...groups.values()];
+            },
+
+            isGroupOpen(key) {
+                if (key in this.groupOpen) return this.groupOpen[key];
+                const first = this.sessionGroups()[0];
+                return Boolean(first && first.key === key) || samePath(key, this.binding?.workspace_path);
+            },
+
+            toggleGroup(key) {
+                this.groupOpen = {...this.groupOpen, [key]: !this.isGroupOpen(key)};
+            },
+
+            activeWorkspacePath() {
+                return this.selected?.workspace_path || this.binding?.workspace_path || this.filesWorkspace || "";
+            },
+
+            // ---- Pi page
+            openPage(workspace = "") {
+                const match = workspace && this.workspaces.find(ws => samePath(ws.path, workspace) || ws.name === workspace);
+                const key = match ? this.projectRouteKey(match) : "";
+                location.hash = PAGE_ROUTE + (key ? "/" + encodeURIComponent(key) : "");
+            },
+
+            closePage() {
+                if (isPageRoute()) location.hash = "#";
+            },
+
+            projectRouteKey(ws) {
+                return ws.scope === "allowed" ? ws.path : ws.name;
+            },
+
+            _syncPageRoute() {
+                const open = isPageRoute();
+                const wasOpen = this.pageOpen;
+                this.pageOpen = open;
+                document.getElementById("main-wrapper")?.classList.toggle("pi-page-open", open);
+                syncSidebarButton(this);
+                if (!open) {
+                    this.projectsMenu = false;
+                    if (wasOpen) scheduleTerminalSync(this);
+                    return;
+                }
+                const ui = Alpine.store("ui");
+                if (ui?.isMobile) ui.showSidebar = false;
+                if (this.open) this.close();
+                const wanted = routeProject();
+                if (!wasOpen) this.loadModels();
+                this.refresh(!wasOpen).then(() => this._pickProject(wanted));
+            },
+
+            _pickProject(wanted = "") {
+                const list = this.workspaces;
+                const target = (wanted && list.find(ws => ws.name === wanted || samePath(ws.path, wanted)))
+                    || list.find(ws => samePath(ws.path, this.project))
+                    || list.find(ws => samePath(ws.path, this.binding?.workspace_path))
+                    || list[0];
+                if (!target) {
+                    this.project = "";
+                    return;
+                }
+                if (!samePath(target.path, this.project)) this.selectProject(target.path);
+                else if (!samePath(this.filesWorkspace, target.path) || !this.filesList.length) this.loadFiles(target.path);
+            },
+
+            selectProject(path) {
+                const ws = this.workspaces.find(item => samePath(item.path, path));
+                if (!ws) return;
+                this.project = ws.path;
+                this.projectsMenu = false;
+                this.filesWorkspace = ws.path;
+                this.filesList = [];
+                this.filesDirs = [];
+                this.filesSkipped = [];
+                this.filesFilter = "";
+                this.filePreview = null;
+                this.composer.session = "latest";
+                this._pinnedRun = false;
+                if (isPageRoute()) history.replaceState(null, "", PAGE_ROUTE + "/" + encodeURIComponent(this.projectRouteKey(ws)));
+                const latest = this.projectRuns()[0];
+                this.selected = null;
+                this.selectedId = latest?.run_id || "";
+                if (latest) this.selectRun(latest.run_id);
+                this.loadFiles(ws.path);
+            },
+
+            setProjectTab(nextTab) {
+                this.projectTab = nextTab;
+                if (nextTab !== "files" || !this.project) return;
+                if (!samePath(this.filesWorkspace, this.project)) this.loadFiles(this.project, true);
+                else if (Date.now() - this._filesLoadedAt > 5000) this.loadFiles(this.project);
+            },
+
+            currentProject() {
+                return this.workspaces.find(ws => samePath(ws.path, this.project)) || null;
+            },
+
+            isCurrentProject(ws) {
+                return samePath(ws.path, this.project);
+            },
+
+            filteredProjects() {
+                const query = (this.projectFilter || "").trim().toLowerCase();
+                if (!query) return this.workspaces;
+                return this.workspaces.filter(ws => ws.name.toLowerCase().includes(query) || ws.path.toLowerCase().includes(query));
+            },
+
+            projectSubtitle(ws) {
+                if (ws.running) return "Pi is working…";
+                const parts = [];
+                if (ws.runs) parts.push(`${ws.runs} run${ws.runs === 1 ? "" : "s"}`);
+                const when = timeAgo(ws.last_activity);
+                if (when) parts.push(when);
+                return parts.join(" · ") || "empty";
+            },
+
+            _inProject(item) {
+                const project = this.currentProject();
+                if (!project || !item) return false;
+                return samePath(item.workspace_path, project.path)
+                    || (!item.workspace_path && item.workspace === project.name);
+            },
+
+            projectRuns() {
+                return this.allRuns().filter(item => this._inProject(item));
+            },
+
+            projectLiveRun() {
+                return this.active.find(item => this._inProject(item)) || null;
+            },
+
+            projectSessions() {
+                return this.sessions.filter(sess => this._inProject(sess));
+            },
+
+            runSubtitle(run) {
+                const parts = [];
+                if (run.status === "running") parts.push(run.current_tool ? run.current_tool.split(":")[0] + "…" : "working…");
+                else if (run.status && run.status !== "done") parts.push(run.status);
+                if (!run.chat_id) parts.push("direct");
+                const when = timeAgo(run.started_at);
+                if (when) parts.push(when);
+                if (run.elapsed_sec != null) parts.push(`${Math.round(run.elapsed_sec)}s`);
+                if (run.tool_count) parts.push(`${run.tool_count} tools`);
+                return parts.join(" · ");
+            },
+
+            // a run the user clicked stays selected even when another one starts
+            pickRun(runId) {
+                this._pinnedRun = true;
+                this.selectRun(runId);
+            },
+
+            continueSession(sessionId) {
+                this.composer.session = sessionId;
+                this.projectTab = "activity";
+                document.querySelector(".pi-composer-input")?.focus();
+            },
+
+            // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 09:10 +08:00 harness:Claude
+            async loadModels() {
+                try {
+                    this.modelInfo = await simpleApiFetch(endpoint("models"));
+                    if (this.composer.model && !this.modelInfo.models.includes(this.composer.model)) this.composer.model = "";
+                } catch (_) {
+                    // the composer still works with the default model
+                }
+            },
+
+            defaultModel() {
+                return this.modelInfo.model_override || this.modelInfo.active || "";
+            },
+
+            saveRunPrefs() {
+                try {
+                    localStorage.setItem(RUN_PREFS_KEY, JSON.stringify({
+                        model: this.composer.model,
+                        thinking: this.composer.thinking,
+                        shell: this.composer.shell,
+                    }));
+                } catch (_) {
+                    // private mode: preferences just don't persist
+                }
+            },
+
+            liveLabel() {
+                const run = this.projectLiveRun();
+                if (!run) return "";
+                const tool = run.current_tool ? run.current_tool.split(":")[0] : "";
+                const step = tool === "thinking" ? "thinking" : (tool ? `running ${tool}` : "planning");
+                return [step, run.model, run.tool_count ? `${run.tool_count} tools` : ""].filter(Boolean).join(" · ");
+            },
+
+            canStart() {
+                return Boolean(this.currentProject() && this.composer.task.trim() && !this.starting
+                    && !this.projectLiveRun() && this.piAvailable !== false);
+            },
+
+            async startRun() {
+                const project = this.currentProject();
+                if (!project || !this.canStart()) return;
+                const choice = this.composer.session;
+                const latest = this.projectSessions()[0]?.session_id || "";
+                const sessionId = choice === "latest" ? latest : (choice === "new" ? "" : choice);
+                this.starting = true;
+                try {
+                    const res = await simpleApiPost(prefix + "start", {
+                        chat_id: "",
+                        workspace: project.scope === "allowed" ? project.path : project.name,
+                        task: this.composer.task.trim(),
+                        session_id: sessionId,
+                        new_session: !sessionId,
+                        read_only: Boolean(this.composer.readOnly),
+                        thinking: this.composer.thinking,
+                        model: this.modelInfo.provider_override ? "" : this.composer.model,
+                        allow_bash: Boolean(this.composer.shell),
+                    });
+                    this.composer.task = "";
+                    this.composer.session = "latest";
+                    this.projectTab = "activity";
+                    this._pinnedRun = false;
+                    this.selectedId = res.run_id;
+                    await this.refresh(true);
+                    await this.selectRun(res.run_id);
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                } finally {
+                    this.starting = false;
+                }
+            },
+
+            async createProject() {
+                const name = (this.newProjectName || "").trim();
+                if (!name) return;
+                try {
+                    const res = await simpleApiPost(prefix + "create_workspace", {chat_id: "", name});
+                    this.newProjectName = "";
+                    this.newProjectOpen = false;
+                    await this.refresh(false);
+                    this.selectProject(res.path);
+                    if (res.existed) Alpine.store("ui").toast(`Opened existing project "${res.name}".`);
+                    document.querySelector(".pi-composer-input")?.focus();
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                }
+            },
+
+            // follow the project's live run, keep a valid selection, reload files when Pi touched them
+            _syncPageSelection(finishedRun) {
+                const runs = this.projectRuns();
+                const live = runs.find(item => item.status === "running");
+                if (live && !this._pinnedRun && this.selectedId !== live.run_id) {
+                    this.selectedId = live.run_id;
+                } else if (!runs.some(item => item.run_id === this.selectedId)) {
+                    this.selectedId = runs[0]?.run_id || "";
+                    if (!this.selectedId) this.selected = null;
+                }
+                const project = this.currentProject();
+                if (!project) return;
+                const stale = Date.now() - this._filesLoadedAt > 4000;
+                if ((finishedRun && this._inProject(finishedRun)) || (live && this.projectTab === "files" && stale)) {
+                    this.loadFiles(project.path);
+                }
+            },
+
 
             filteredFiles() {
                 const query = (this.filesFilter || "").trim().toLowerCase();
@@ -1311,6 +1816,12 @@
                     this.filesList = [];
                     this.filesWorkspace = "";
                     await this.refresh(true);
+                    if (this.pageOpen) {
+                        this.project = "";
+                        this._pickProject("");
+                        Alpine.store("ui").toast(`Deleted project "${label}".`);
+                        return;
+                    }
                     if (this.workspaces.length > 0) {
                         this.filesWorkspace = this.workspaces[0].path;
                         await this.loadFiles(this.filesWorkspace);
@@ -1384,9 +1895,11 @@
                 this._refreshInFlight = true;
                 try {
                     const ui = Alpine.store("ui");
-                    const sidebarCoversChat = Boolean(ui?.isMobile && ui?.showSidebar) && !this.open;
-                    const wantDetail = Boolean(forceDetail || this.open || (!sidebarCoversChat && this.active.length > 0));
+                    const sidebarCoversChat = Boolean(ui?.isMobile && ui?.showSidebar) && !this.open && !this.pageOpen;
+                    const viewing = this.open || this.pageOpen;
+                    const wantDetail = Boolean(forceDetail || viewing || (!sidebarCoversChat && this.active.length > 0));
                     const prevActiveId = this.activeRun?.run_id || "";
+                    const prevActive = [...this.active];
                     const snap = await simpleApiFetch(endpoint("status", wantDetail ? {} : {detail: "0"}));
                     this.piAvailable = snap.pi_available;
                     this.piError = snap.pi_error || "";
@@ -1401,7 +1914,7 @@
                     if (snap.active_detail && snap.active_detail.run_id) {
                         this.activeDetail = snap.active_detail;
                         this.runCache = {...this.runCache, [snap.active_detail.run_id]: snap.active_detail};
-                    } else if (currentActiveId && (this.open || !sidebarCoversChat)) {
+                    } else if (currentActiveId && (viewing || !sidebarCoversChat)) {
                         const detail = await simpleApiFetch(endpoint("run", {id: currentActiveId}));
                         this.activeDetail = detail;
                         this.runCache = {...this.runCache, [currentActiveId]: detail};
@@ -1412,13 +1925,18 @@
                         }
                     }
 
-                    if (this.active.length > 0 && (!this.selectedId || this.selected?.status !== "running")) {
+                    if (this.pageOpen) {
+                        const finished = prevActive.find(item => !this.active.some(now => now.run_id === item.run_id));
+                        if (this.project && !this.currentProject()) this._pickProject("");
+                        this._syncPageSelection(finished);
+                    } else if (this.active.length > 0 && (!this.selectedId || this.selected?.status !== "running")) {
                         this.selectedId = this.active[0].run_id;
                     } else if (!this.selectedId && this.recent.length > 0) {
                         this.selectedId = this.recent[0].run_id;
                     }
 
-                    if (this.open && this.tab === "live" && this.selectedId) {
+                    const detailVisible = this.pageOpen ? this.projectTab === "activity" : (this.open && this.tab === "live");
+                    if (detailVisible && this.selectedId) {
                         if (this.activeDetail && this.activeDetail.run_id === this.selectedId) {
                             this.selected = this.activeDetail;
                         } else if (forceDetail || this.selected?.status === "running" || this.selected?.run_id !== this.selectedId) {
@@ -1432,7 +1950,7 @@
                         this.loadFiles(this.filesWorkspace);
                     }
 
-                    if (!sidebarCoversChat) {
+                    if (!sidebarCoversChat && !this.pageOpen) {
                         scheduleTerminalSync(this);
                     }
                 } catch (_) {

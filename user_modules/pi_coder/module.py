@@ -1,9 +1,11 @@
 # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:18 +08:00 harness:Antigravity
 """External OpenLumara module adapting the Pi Coding Agent CLI without modifying core."""
 
+import asyncio
 import base64
 import mimetypes
 import os
+import uuid
 from importlib import reload
 from urllib.parse import quote
 
@@ -71,6 +73,8 @@ class PiCoder(core.module.Module):
     async def on_ready(self):
         if getattr(self, "runner", None) is None:
             self.runner = runner.PiCoderRunner(core.get_data_path(""))
+        # strong refs: the event loop only keeps weak ones to tasks
+        self._direct_runs = set()
 
     async def on_shutdown(self):
         active_runner = getattr(self, "runner", None)
@@ -510,6 +514,114 @@ class PiCoder(core.module.Module):
                 include_detail=include_detail,
             )
         )
+
+    @webui.route("start", method="POST", admin_only=True)
+    async def _route_start(self, body=None, query=None):
+        """Start Pi directly from the Pi page, without a chat. Returns once the run is live."""
+        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:20 +08:00 harness:Claude
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        body = body if isinstance(body, dict) else {}
+        task = str(body.get("task") or "").strip()
+        if not task:
+            return self.result("Tell Pi what to do first.", success=False)
+        opts = self._runner_options()
+        thinking = str(body.get("thinking") or "").strip().lower()
+        if thinking in ("auto", *runner._VALID_THINKING):
+            opts["thinking_level"] = thinking
+        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 09:10 +08:00 harness:Claude
+        model = str(body.get("model") or "").strip()
+        if model and not opts["provider_override"]:
+            if model not in await self._chat_model_ids():
+                return self.result(f"Model '{model}' is not an enabled OpenLumara model.", success=False)
+            opts["model_override"] = model
+        if body.get("allow_bash") is False:
+            opts["allow_bash"] = False
+        run_id = uuid.uuid4().hex[:10]
+        job = asyncio.create_task(self._run_direct(
+            run_id=run_id,
+            task=task,
+            workspace=str(body.get("workspace") or "").strip(),
+            session_id=str(body.get("session_id") or "").strip(),
+            new_session=bool(body.get("new_session")),
+            read_only=bool(body.get("read_only")),
+            opts=opts,
+        ))
+        self._direct_runs.add(job)
+        job.add_done_callback(self._direct_runs.discard)
+
+        # setup errors (bad workspace, no pi binary, too many runs) surface before the run registers
+        for _ in range(200):
+            if self.runner.get_run(run_id) is not None:
+                return self.result({"run_id": run_id})
+            if job.done():
+                break
+            await asyncio.sleep(0.05)
+        if job.done() and job.result():
+            return self.result(job.result(), success=False)
+        return self.result({"run_id": run_id})
+
+    async def _chat_model_ids(self) -> list[str]:
+        """Enabled, non-image model ids, as the chat model switcher offers them."""
+        api = getattr(self.manager, "API", None)
+        if api is None or not hasattr(api, "model_choices"):
+            return []
+        try:
+            choices = await api.model_choices()
+        except Exception:
+            return []
+        return list(dict.fromkeys(
+            choice["id"] for choice in choices if choice.get("enabled") and not choice.get("is_image")
+        ))
+
+    @webui.route("models", admin_only=True)
+    async def _route_models(self, body=None, query=None):
+        """Models a direct Pi run can use, plus the defaults it falls back to."""
+        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 09:10 +08:00 harness:Claude
+        api = getattr(self.manager, "API", None)
+        opts = self._runner_options()
+        return self.result({
+            "models": await self._chat_model_ids(),
+            "active": (api.get_model() if api and hasattr(api, "get_model") else "") or "",
+            "model_override": opts["model_override"],
+            "provider_override": opts["provider_override"],
+            "thinking_level": opts["thinking_level"],
+            "allow_bash": opts["allow_bash"],
+            "max_concurrent": opts["max_concurrent"],
+        })
+
+    async def _run_direct(self, *, run_id, task, workspace, session_id, new_session, read_only, opts) -> str:
+        """Runs one direct Pi task to completion; returns an error message, or "" on success."""
+        try:
+            await self.runner.run_task(
+                task=task,
+                workspace=workspace,
+                session_id=session_id,
+                new_session=new_session,
+                read_only=read_only,
+                llm_target=self._resolve_llm_target(model_override=opts.get("model_override") or ""),
+                run_id=run_id,
+                **opts,
+            )
+            return ""
+        except runner.PiCoderError as error:
+            return str(error)
+        except Exception as error:
+            return f"Pi Coder failed: {core.detail_error(error)}"
+
+    @webui.route("create_workspace", method="POST", admin_only=True)
+    async def _route_create_workspace(self, body=None, query=None):
+        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:20 +08:00 harness:Claude
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        body = body if isinstance(body, dict) else {}
+        try:
+            return self.result(self.runner.create_workspace(
+                str(body.get("name") or ""),
+                configured_root=self._runner_options()["configured_root"],
+            ))
+        except (runner.PiCoderError, OSError) as error:
+            return self.result(str(error), success=False)
 
     @webui.route("run", admin_only=True)
     async def _route_run(self, body=None, query=None):

@@ -24,6 +24,7 @@ class PiCoderError(Exception):
 _SAFE_WORKSPACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{4,80}$")
 _SAFE_CAPTURE_RE = re.compile(r"^[a-f0-9]{8,16}_\d+\.(png|jpg|jpeg|webp|gif)$")
+_SAFE_RUN_ID_RE = re.compile(r"^[a-f0-9]{10}$")
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 _IMAGE_PATH_RE = re.compile(r"""(?:^|[\s"'=:(])((?:[A-Za-z0-9_./~-]+\.(?:png|jpe?g|webp|gif)))""", re.IGNORECASE)
 _VALID_THINKING = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
@@ -899,7 +900,7 @@ class PiCoderRunner:
         workspace: str,
         configured_root: str = "",
         allowed_paths_raw: str = "",
-        max_files: int = 250,
+        max_files: int = 2000,
     ) -> dict:
         ws_name, ws_real = self.resolve_workspace(
             workspace,
@@ -908,9 +909,23 @@ class PiCoderRunner:
             create_if_named=False,
         )
         files = []
+        dirs = []
+        skipped_dirs = []
         truncated = False
         for current_root, dirnames, filenames in os.walk(ws_real):
-            dirnames[:] = sorted(name for name in dirnames if name not in _IGNORED_DIRS and not name.startswith("."))
+            # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:20 +08:00 harness:Claude
+            rel_root = os.path.relpath(current_root, ws_real).replace(os.sep, "/")
+            kept = []
+            for name in sorted(dirnames):
+                rel_dir = name if rel_root == "." else f"{rel_root}/{name}"
+                if name.startswith("."):
+                    continue
+                if name in _IGNORED_DIRS:
+                    skipped_dirs.append(rel_dir)
+                    continue
+                kept.append(name)
+                dirs.append(rel_dir)
+            dirnames[:] = kept
             for filename in sorted(filenames):
                 if filename.startswith("."):
                     continue
@@ -936,6 +951,8 @@ class PiCoderRunner:
             "workspace": ws_name,
             "workspace_path": ws_real,
             "files": files,
+            "dirs": dirs,
+            "skipped_dirs": skipped_dirs,
             "truncated": truncated,
         }
 
@@ -999,6 +1016,59 @@ class PiCoderRunner:
                 "scope": "allowed",
             })
         return items
+
+    def workspace_summaries(self, configured_root: str = "", allowed_paths_raw: str = "") -> list[dict]:
+        """Workspaces as projects: run/session counts and last activity, most recently active first."""
+        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:20 +08:00 harness:Claude
+        items = self.list_workspaces(configured_root, allowed_paths_raw)
+        by_path = {os.path.realpath(item["path"]): item for item in items}
+        for item in items:
+            try:
+                modified = os.stat(item["path"]).st_mtime
+            except OSError:
+                modified = 0
+            item.update({"running": 0, "runs": 0, "sessions": 0, "last_task": "", "last_activity": modified})
+
+        def _touch(path: str, stamp, task: str = ""):
+            item = by_path.get(os.path.realpath(path or "")) if path else None
+            if item is None:
+                return None
+            stamp = float(stamp or 0)
+            if stamp > item["last_activity"]:
+                item["last_activity"] = stamp
+                if task:
+                    item["last_task"] = task[:160]
+            elif task and not item["last_task"]:
+                item["last_task"] = task[:160]
+            return item
+
+        for entry in self._history:
+            item = _touch(entry.get("workspace_path"), entry.get("ended_at") or entry.get("started_at"), str(entry.get("task") or ""))
+            if item is not None:
+                item["runs"] += 1
+        for session in self._sessions.values():
+            item = _touch(session.get("workspace_path"), session.get("updated_at"))
+            if item is not None:
+                item["sessions"] += 1
+        for state in self._runs.values():
+            item = _touch(state.workspace_path, time.time(), state.task)
+            if item is not None and state.status == "running":
+                item["running"] += 1
+                item["runs"] += 1
+        return sorted(items, key=lambda item: (-item["running"], -item["last_activity"], item["name"].lower()))
+
+    def create_workspace(self, name: str, configured_root: str = "") -> dict:
+        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:20 +08:00 harness:Claude
+        requested = str(name or "").strip()
+        if not _SAFE_WORKSPACE_RE.match(requested):
+            raise PiCoderError("Project name must be 1-64 chars: letters, digits, '.', '_' or '-'.")
+        root_real = self.workspace_root(configured_root)
+        target = os.path.realpath(os.path.join(root_real, requested))
+        if not _is_within(root_real, target) or target == root_real:
+            raise PiCoderError("Project name escapes the workspace root.")
+        existed = os.path.isdir(target)
+        os.makedirs(target, exist_ok=True)
+        return {"name": requested, "path": target, "scope": "sandbox", "existed": existed}
 
     def _session_dir_for(self, workspace_path: str) -> str:
         digest = hashlib.sha256(workspace_path.encode("utf-8")).hexdigest()[:16]
@@ -1198,7 +1268,7 @@ class PiCoderRunner:
             "active_detail": active_detail,
             "recent": recent[:20],
             "sessions": self.list_sessions()[:30],
-            "workspaces": self.list_workspaces(configured_root, allowed_paths_raw),
+            "workspaces": self.workspace_summaries(configured_root, allowed_paths_raw),
         }
 
     def get_run(self, run_id: str) -> dict | None:
@@ -1557,6 +1627,7 @@ class PiCoderRunner:
         timeout_seconds: int = 1800,
         max_concurrent: int = 2,
         llm_target: dict | None = None,
+        run_id: str = "",
     ) -> dict:
         prompt = (task or "").strip()
         if not prompt:
@@ -1636,7 +1707,9 @@ class PiCoderRunner:
         env["PI_OFFLINE"] = "1"
         env["PI_TELEMETRY"] = "0"
 
-        run_id = uuid.uuid4().hex[:10]
+        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:20 +08:00 harness:Claude
+        if not _SAFE_RUN_ID_RE.match(run_id or "") or run_id in self._runs:
+            run_id = uuid.uuid4().hex[:10]
         provider_name = (provider_override or "").strip()
         model_name = (model_override or "").strip()
         run_agent_dir = ""
@@ -1738,7 +1811,14 @@ class PiCoderRunner:
         if os.name == "posix":
             spawn_kwargs["start_new_session"] = True
 
-        proc = await asyncio.create_subprocess_exec(pi_bin, *cmd_args, **spawn_kwargs)
+        try:
+            proc = await asyncio.create_subprocess_exec(pi_bin, *cmd_args, **spawn_kwargs)
+        except OSError as error:
+            # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:20 +08:00 harness:Claude
+            self._runs.pop(run_id, None)
+            if run_agent_dir:
+                shutil.rmtree(run_agent_dir, ignore_errors=True)
+            raise PiCoderError(f"Could not start Pi: {error}") from error
         self._processes[run_id] = proc
 
         active_tools = {}

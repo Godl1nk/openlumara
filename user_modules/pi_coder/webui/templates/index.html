@@ -1,7 +1,243 @@
 {# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:20 +08:00 harness:Antigravity #}
+{# -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:40 +08:00 harness:Claude #}
+{# shared pieces: the drawer and the Pi page render the same run detail, file preview and folder tree #}
+{% macro pi_file_preview() %}
+<div class="pi-file-preview" x-show="$store.piCoder.filePreview" x-cloak>
+    <div class="pi-file-preview-head">
+        <button type="button" class="pi-btn pi-btn-xs pi-preview-back" @click="$store.piCoder.filePreview = null"
+                aria-label="Back to file tree">&larr;</button>
+        <span class="pi-crumbs pi-mono">
+            <template x-for="(part, index) in $store.piCoder.pathParts($store.piCoder.filePreview?.path)" :key="index + part">
+                <span class="pi-crumb" x-text="part"></span>
+            </template>
+        </span>
+        <small class="pi-muted" x-text="$store.piCoder.formatBytes($store.piCoder.filePreview?.size)"></small>
+        <div class="pi-file-preview-actions">
+            <button type="button" class="pi-btn pi-btn-xs"
+                    x-show="$store.piCoder.canPreviewHtml()"
+                    @click="$store.piCoder.previewHtmlFile()"
+                    title="Run this single-file page in the HTML preview panel">Run</button>
+            <button type="button" class="pi-btn pi-btn-xs"
+                    x-show="!$store.piCoder.filePreview?.is_image"
+                    @click="$store.piCoder.copyPreview()">Copy</button>
+            <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.downloadPreview()">Download</button>
+            <button type="button" class="pi-btn pi-btn-xs pi-btn-close" aria-label="Close file"
+                    @click="$store.piCoder.filePreview = null">&times;</button>
+        </div>
+    </div>
+    <div class="pi-muted pi-small pi-preview-note" x-show="$store.piCoder.filePreview?.truncated">
+        Showing the first 64 KB. Download the file for the rest.
+    </div>
+    <template x-if="$store.piCoder.filePreview?.is_image">
+        <div class="pi-img-preview-box">
+            <button type="button" class="pi-img-preview-btn"
+                    @click="$store.piCoder.openLightbox({kind:'workspace', workspace:$store.piCoder.filePreview.workspace || $store.piCoder.filesWorkspace, path:$store.piCoder.filePreview.path, label:$store.piCoder.filePreview.path})">
+                <img :src="$store.piCoder.imageUrl({kind:'workspace', workspace:$store.piCoder.filePreview.workspace || $store.piCoder.filesWorkspace, path:$store.piCoder.filePreview.path})"
+                     :alt="$store.piCoder.filePreview.path">
+            </button>
+        </div>
+    </template>
+    <template x-if="!$store.piCoder.filePreview?.is_image">
+        <div class="pi-code-scroll"
+             x-html="$store.piCoder.renderCode($store.piCoder.filePreview?.content || '', $store.piCoder.filePreview?.path || '')"></div>
+    </template>
+</div>
+{% endmacro %}
+
+{% macro pi_file_explorer() %}
+<div class="pi-explorer" :class="{ 'has-preview': $store.piCoder.filePreview }">
+    <div class="pi-explorer-tree">
+        <div class="pi-explorer-bar">
+            <input type="search" class="pi-filter-input" placeholder="Filter files…" aria-label="Filter files"
+                   x-model="$store.piCoder.filesFilter">
+            <button type="button" class="pi-btn pi-btn-xs" title="Expand all folders"
+                    @click="$store.piCoder.setAllDirs(true)">Expand</button>
+            <button type="button" class="pi-btn pi-btn-xs" title="Collapse all folders"
+                    @click="$store.piCoder.setAllDirs(false)">Collapse</button>
+        </div>
+        <template x-if="$store.piCoder.filesError">
+            <div class="pi-error-box" x-text="$store.piCoder.filesError"></div>
+        </template>
+        <div class="pi-tree" role="tree" aria-label="Project files">
+            <template x-for="row in $store.piCoder.treeRows()" :key="row.key">
+                <button type="button" role="treeitem"
+                        class="pi-tree-item"
+                        :class="{ 'is-dir': row.type === 'dir', 'is-open': row.open, 'is-skipped': row.skipped,
+                                  'is-active': row.type === 'file' && $store.piCoder.filePreview?.path === row.path }"
+                        :data-kind="row.kind || ''"
+                        :style="`--depth: ${row.depth}`"
+                        :aria-expanded="row.type === 'dir' ? String(Boolean(row.open)) : null"
+                        :title="row.skipped ? row.path + ' (not indexed: build output or dependencies)' : row.path"
+                        @click="row.type === 'dir' ? $store.piCoder.toggleDir(row.path) : $store.piCoder.viewFile($store.piCoder.filesWorkspace, row.path)">
+                    <span class="pi-tree-caret" aria-hidden="true"></span>
+                    <span class="pi-tree-icon"><template x-if="row.type === 'dir'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></template><template x-if="row.type !== 'dir'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg></template></span>
+                    <span class="pi-tree-name" x-text="row.name"></span>
+                    <span class="pi-tree-meta"
+                          x-text="row.type === 'dir' ? (row.skipped ? 'skipped' : row.count) : $store.piCoder.formatBytes(row.size)"></span>
+                </button>
+            </template>
+        </div>
+        <div class="pi-empty pi-tree-empty" x-show="!$store.piCoder.filesError && !$store.piCoder.treeRows().length">
+            <p x-text="$store.piCoder.filesFilter ? 'No matching files.' : ($store.piCoder.filesLoading ? 'Loading files…' : 'This project is empty.')"></p>
+        </div>
+        <div class="pi-tree-foot pi-muted pi-small" x-show="$store.piCoder.filesList.length">
+            <span x-text="$store.piCoder.treeSummary()"></span>
+            <span x-show="$store.piCoder.filesTruncated"> · list truncated</span>
+        </div>
+    </div>
+    <div class="pi-explorer-preview">
+        {{ pi_file_preview() }}
+        <div class="pi-empty pi-preview-empty" x-show="!$store.piCoder.filePreview">
+            <p>Select a file to preview it.</p>
+        </div>
+    </div>
+</div>
+{% endmacro %}
+
+{% macro pi_run_detail(empty_hint) %}
+    <template x-if="!$store.piCoder.selected">
+        <div class="pi-empty">
+            <p>No Pi runs here yet.</p>
+            <small>{{ empty_hint }}</small>
+        </div>
+    </template>
+
+    <template x-for="runKey in [$store.piCoder.selected?.run_id || ($store.piCoder.selected ? 'run' : '')].filter(Boolean)" :key="runKey">
+        <div class="pi-detail" :data-status="$store.piCoder.selected?.status">
+            <div class="pi-meta-block">
+                <div class="pi-task-text" x-text="$store.piCoder.selected.task"></div>
+                <div class="pi-meta-row">
+                    <span x-text="'Model: ' + ($store.piCoder.selected.model || 'active')"></span>
+                    <span x-text="($store.piCoder.selected.turns || 0) + ' turns'"></span>
+                    <span x-text="($store.piCoder.selected.tool_events?.length || 0) + ' tools'"></span>
+                    <span x-text="($store.piCoder.selected.elapsed_sec ?? 0) + 's'"></span>
+                    <span class="pi-tag" x-show="$store.piCoder.selected.continued_session">continued</span>
+                    <span class="pi-tag pi-tag-direct" x-show="!$store.piCoder.selected.chat_id">direct</span>
+                    <span class="pi-tag pi-tag-direct" x-show="$store.piCoder.selected.read_only">read-only</span>
+                </div>
+                <div class="pi-meta-row" x-show="$store.piCoder.selected.usage?.totalTokens">
+                    <span class="pi-mono"
+                          x-text="$store.piCoder.usageLabel($store.piCoder.selected.usage)"></span>
+                </div>
+                <div class="pi-meta-row" x-show="$store.piCoder.selected.session_id">
+                    <span class="pi-mono" x-text="'Session: ' + $store.piCoder.selected.session_id"></span>
+                </div>
+                <div class="pi-session-actions" x-show="$store.piCoder.selected.status !== 'running'">
+                    <button type="button" class="pi-btn pi-btn-xs pi-btn-danger"
+                            @click="$store.piCoder.deleteRun($store.piCoder.selected.run_id)">Delete Run</button>
+                </div>
+                <div class="pi-error-box" x-show="$store.piCoder.selected.error"
+                     x-text="$store.piCoder.selected.error"></div>
+            </div>
+
+            <div class="pi-section" x-show="$store.piCoder.selected.thinking_text">
+                <div class="pi-section-head">
+                    <span class="pi-section-title">Live Thinking</span>
+                    <button type="button" class="pi-btn pi-btn-xs"
+                            @click="$store.piCoder.showThinking = !$store.piCoder.showThinking"
+                            x-text="$store.piCoder.showThinking ? 'Hide' : 'Show'"></button>
+                </div>
+                <pre class="pi-thinking-block"
+                     x-show="$store.piCoder.showThinking || $store.piCoder.selected.status === 'running'"
+                     x-text="$store.piCoder.selected.thinking_text"></pre>
+            </div>
+
+            <div class="pi-section" x-show="($store.piCoder.selected.files_changed || []).length > 0">
+                <div class="pi-section-title">Files Changed</div>
+                <div class="pi-files-list">
+                    <template x-for="filePath in $store.piCoder.selected.files_changed || []" :key="filePath">
+                        <button type="button"
+                                class="pi-file-chip"
+                                :class="{ 'is-active': $store.piCoder.filePreview?.path === filePath }"
+                                @click="$store.piCoder.viewFile($store.piCoder.selected.workspace_path || $store.piCoder.selected.workspace, filePath)"
+                                x-text="filePath"></button>
+                    </template>
+                </div>
+                {{ pi_file_preview() }}
+            </div>
+
+            <div class="pi-section" x-show="($store.piCoder.selected.images || []).length > 0">
+                <div class="pi-section-title">Screenshots &amp; Images</div>
+                <div class="pi-term-images">
+                    <template x-for="img in $store.piCoder.selected.images || []" :key="img.path || img.capture">
+                        <button type="button" class="pi-img-thumb" @click="$store.piCoder.openLightbox(img)">
+                            <img x-show="$store.piCoder.imageUrl(img)" :src="$store.piCoder.imageUrl(img)" :alt="img.label || 'image'">
+                            <span class="pi-img-loading" x-show="!$store.piCoder.imageUrl(img)" x-text="'Loading ' + (img.label || 'image') + '…'"></span>
+                            <span class="pi-img-cap" x-text="img.label || img.path || img.capture"></span>
+                        </button>
+                    </template>
+                </div>
+            </div>
+
+            <div class="pi-section">
+                <div class="pi-section-title">Tool Activity</div>
+                <template x-if="!($store.piCoder.selected.tool_events || []).length">
+                    <div class="pi-muted pi-small"
+                         x-text="$store.piCoder.selected.status === 'running' ? ($store.piCoder.selected.current_tool === 'thinking' ? 'Reasoning before first tool call…' : 'Starting Pi agent…') : 'No tool calls recorded.'"></div>
+                </template>
+                <div class="pi-timeline">
+                    <template x-for="step in $store.piCoder.selected.tool_events || []" :key="step.id">
+                        <div class="pi-step" :data-status="step.status">
+                            <div class="pi-step-head" role="button" tabindex="0"
+                                 @click="$store.piCoder.toggleStep(step.id)"
+                                 @keydown.enter.prevent="$store.piCoder.toggleStep(step.id)">
+                                <span class="pi-step-tool" x-text="step.tool"></span>
+                                <span class="pi-step-summary" x-text="step.summary || '(no args)'"></span>
+                                <button type="button"
+                                        class="pi-btn pi-btn-xs pi-step-open"
+                                        x-show="(step.tool === 'read' || step.tool === 'edit' || step.tool === 'write') && step.summary"
+                                        @click.stop="$store.piCoder.viewFile($store.piCoder.selected.workspace_path || $store.piCoder.selected.workspace, step.summary)">Open</button>
+                                <span class="pi-step-dur"
+                                      x-text="step.status === 'running' ? 'live…' : (step.duration_ms != null ? step.duration_ms + 'ms' : '')"></span>
+                            </div>
+                            <div class="pi-step-body"
+                                 x-show="$store.piCoder.stepExpanded(step)">
+                                <template x-if="step.patch && step.patch.kind === 'diff'">
+                                    <div class="pi-diff-lines"
+                                         x-html="$store.piCoder.renderDiff(step.patch.diff, step.summary)"></div>
+                                </template>
+                                <template x-if="step.patch && step.patch.kind === 'edit'">
+                                    <div class="pi-diff-lines"
+                                         x-html="$store.piCoder.renderEditPatch(step.patch, step.summary)"></div>
+                                </template>
+                                <template x-if="step.patch && step.patch.kind === 'write'">
+                                    <div class="pi-code-scroll"
+                                         x-html="$store.piCoder.renderCode(step.patch.content, step.summary, 28)"></div>
+                                </template>
+                                <pre class="pi-step-out"
+                                     x-show="step.output_preview && !(step.patch && step.patch.kind === 'diff')"
+                                     x-html="$store.piCoder.renderAnsi(step.output_preview)"></pre>
+                                <div class="pi-term-images" x-show="(step.images || []).length > 0">
+                                    <template x-for="img in step.images || []" :key="img.path || img.capture">
+                                        <button type="button" class="pi-img-thumb" @click="$store.piCoder.openLightbox(img)">
+                                            <img x-show="$store.piCoder.imageUrl(img)" :src="$store.piCoder.imageUrl(img)" :alt="img.label || 'image'">
+                                            <span class="pi-img-loading" x-show="!$store.piCoder.imageUrl(img)" x-text="'Loading ' + (img.label || 'image') + '…'"></span>
+                                            <span class="pi-img-cap" x-text="img.label || img.path || img.capture"></span>
+                                        </button>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <div class="pi-section" x-show="$store.piCoder.selected.git_diff">
+                <div class="pi-section-title">Git Diff</div>
+                <div class="pi-git-block" x-html="$store.piCoder.renderGitDiff($store.piCoder.selected.git_diff)"></div>
+            </div>
+
+            <div class="pi-section" x-show="$store.piCoder.selected.assistant_text || $store.piCoder.selected.live_text">
+                <div class="pi-section-title">Pi Output</div>
+                <article class="pi-output-md"
+                         x-html="$store.piCoder.renderMarkdown($store.piCoder.selected.assistant_text || $store.piCoder.selected.live_text)"></article>
+            </div>
+        </div>
+    </template>
+{% endmacro %}
+
 {% macro below_page(ctx) %}
 {% if ctx.config.get("enable_admin_settings", true) %}
-{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-20 11:02 +08:00 harness:Antigravity #}
 <template x-if="$store.piCoder.open">
 <aside class="pi-drawer"
        aria-label="Pi Coder workspace drawer"
@@ -21,6 +257,8 @@
                     x-show="$store.piCoder.selected?.status === 'running'"
                     @click="$store.piCoder.cancel($store.piCoder.selected.run_id)">Stop</button>
             <button type="button" class="pi-btn" @click="$store.piCoder.refresh(true)" title="Refresh">Refresh</button>
+            <button type="button" class="pi-btn" title="Open the full Pi workspace page"
+                    @click="$store.piCoder.openPage($store.piCoder.activeWorkspacePath())">Open page</button>
             <button type="button" class="pi-btn pi-btn-close" aria-label="Close Pi Coder drawer"
                     @click="$store.piCoder.close()">&times;</button>
         </div>
@@ -57,6 +295,7 @@
                         class="pi-run-chip"
                         :class="{ 'is-selected': $store.piCoder.selectedId === item.run_id }"
                         :data-status="item.status"
+                        :title="item.task"
                         @click="$store.piCoder.selectRun(item.run_id)">
                     <span class="pi-dot" :class="{ 'is-running': item.status === 'running' }"></span>
                     <span class="pi-chip-ws" x-text="item.workspace || 'default'"></span>
@@ -71,176 +310,16 @@
         </div>
 
         <div class="pi-drawer-body">
-            <template x-if="!$store.piCoder.selected">
-                <div class="pi-empty">
-                    <p>No Pi Coder runs yet.</p>
-                    <small>Ask the assistant to build, edit, or debug code and live Pi activity will stream here.</small>
-                </div>
-            </template>
-
-            <template x-if="$store.piCoder.selected">
-                <div class="pi-detail">
-                    <div class="pi-meta-block">
-                        <div class="pi-task-text" x-text="$store.piCoder.selected.task"></div>
-                        <div class="pi-meta-row">
-                            <span x-text="'Model: ' + ($store.piCoder.selected.model || 'active')"></span>
-                            <span x-text="($store.piCoder.selected.turns || 0) + ' turns'"></span>
-                            <span x-text="($store.piCoder.selected.tool_events?.length || 0) + ' tools'"></span>
-                            <span x-text="($store.piCoder.selected.elapsed_sec ?? 0) + 's'"></span>
-                            <span class="pi-tag" x-show="$store.piCoder.selected.continued_session">continued</span>
-                        </div>
-                        <div class="pi-meta-row" x-show="$store.piCoder.selected.usage?.totalTokens">
-                            <span class="pi-mono"
-                                  x-text="$store.piCoder.usageLabel($store.piCoder.selected.usage)"></span>
-                        </div>
-                        <div class="pi-meta-row" x-show="$store.piCoder.selected.session_id">
-                            <span class="pi-mono" x-text="'Session: ' + $store.piCoder.selected.session_id"></span>
-                        </div>
-                        <div class="pi-session-actions" x-show="$store.piCoder.selected.status !== 'running'">
-                            <button type="button" class="pi-btn pi-btn-xs pi-btn-danger"
-                                    @click="$store.piCoder.deleteRun($store.piCoder.selected.run_id)">Delete Run</button>
-                        </div>
-                        <div class="pi-error-box" x-show="$store.piCoder.selected.error"
-                             x-text="$store.piCoder.selected.error"></div>
-                    </div>
-
-                    <div class="pi-section" x-show="$store.piCoder.selected.thinking_text">
-                        <div class="pi-section-head">
-                            <span class="pi-section-title">Live Thinking</span>
-                            <button type="button" class="pi-btn pi-btn-xs"
-                                    @click="$store.piCoder.showThinking = !$store.piCoder.showThinking"
-                                    x-text="$store.piCoder.showThinking ? 'Hide' : 'Show'"></button>
-                        </div>
-                        <pre class="pi-thinking-block"
-                             x-show="$store.piCoder.showThinking || $store.piCoder.selected.status === 'running'"
-                             x-text="$store.piCoder.selected.thinking_text"></pre>
-                    </div>
-
-                    <div class="pi-section" x-show="($store.piCoder.selected.files_changed || []).length > 0">
-                        <div class="pi-section-title">Files Changed</div>
-                        <div class="pi-files-list">
-                            <template x-for="filePath in $store.piCoder.selected.files_changed || []" :key="filePath">
-                                <button type="button"
-                                        class="pi-file-chip"
-                                        :class="{ 'is-active': $store.piCoder.filePreview?.path === filePath }"
-                                        @click="$store.piCoder.viewFile($store.piCoder.selected.workspace_path || $store.piCoder.selected.workspace, filePath)"
-                                        x-text="filePath"></button>
-                            </template>
-                        </div>
-                        <div class="pi-file-preview" x-show="$store.piCoder.filePreview" x-cloak>
-                            <div class="pi-file-preview-head">
-                                <span class="pi-mono" x-text="$store.piCoder.filePreview?.path"></span>
-                                <div class="pi-file-preview-actions">
-                                    <button type="button" class="pi-btn pi-btn-xs"
-                                            x-show="!$store.piCoder.filePreview?.is_image"
-                                            @click="$store.piCoder.copyPreview()">Copy</button>
-                                    <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.downloadPreview()">Download</button>
-                                    <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.filePreview = null">Close</button>
-                                </div>
-                            </div>
-                            <template x-if="$store.piCoder.filePreview?.is_image">
-                                <div class="pi-img-preview-box">
-                                    <button type="button" class="pi-img-preview-btn"
-                                            @click="$store.piCoder.openLightbox({kind:'workspace', workspace:$store.piCoder.filePreview.workspace, path:$store.piCoder.filePreview.path, label:$store.piCoder.filePreview.path})">
-                                        <img :src="$store.piCoder.imageUrl({kind:'workspace', workspace:$store.piCoder.filePreview.workspace, path:$store.piCoder.filePreview.path})"
-                                             :alt="$store.piCoder.filePreview.path">
-                                    </button>
-                                </div>
-                            </template>
-                            <template x-if="!$store.piCoder.filePreview?.is_image">
-                                <div class="pi-code-scroll"
-                                     x-html="$store.piCoder.renderCode($store.piCoder.filePreview?.content || '', $store.piCoder.filePreview?.path || '')"></div>
-                            </template>
-                        </div>
-                    </div>
-
-                    <div class="pi-section" x-show="($store.piCoder.selected.images || []).length > 0">
-                        <div class="pi-section-title">Screenshots &amp; Images</div>
-                        <div class="pi-term-images">
-                            <template x-for="img in $store.piCoder.selected.images || []" :key="img.path || img.capture">
-                                <button type="button" class="pi-img-thumb" @click="$store.piCoder.openLightbox(img)">
-                                    <img x-show="$store.piCoder.imageUrl(img)" :src="$store.piCoder.imageUrl(img)" :alt="img.label || 'image'">
-                                    <span class="pi-img-loading" x-show="!$store.piCoder.imageUrl(img)" x-text="'Loading ' + (img.label || 'image') + '…'"></span>
-                                    <span class="pi-img-cap" x-text="img.label || img.path || img.capture"></span>
-                                </button>
-                            </template>
-                        </div>
-                    </div>
-
-                    <div class="pi-section">
-                        <div class="pi-section-title">Tool Activity</div>
-                        <template x-if="!($store.piCoder.selected.tool_events || []).length">
-                            <div class="pi-muted pi-small"
-                                 x-text="$store.piCoder.selected.status === 'running' ? ($store.piCoder.selected.current_tool === 'thinking' ? 'Reasoning before first tool call…' : 'Starting Pi agent…') : 'No tool calls recorded.'"></div>
-                        </template>
-                        <div class="pi-timeline">
-                            <template x-for="step in $store.piCoder.selected.tool_events || []" :key="step.id">
-                                <div class="pi-step" :data-status="step.status">
-                                    <div class="pi-step-head" role="button" tabindex="0"
-                                         @click="$store.piCoder.toggleStep(step.id)"
-                                         @keydown.enter.prevent="$store.piCoder.toggleStep(step.id)">
-                                        <span class="pi-step-tool" x-text="step.tool"></span>
-                                        <span class="pi-step-summary" x-text="step.summary || '(no args)'"></span>
-                                        <button type="button"
-                                                class="pi-btn pi-btn-xs pi-step-open"
-                                                x-show="(step.tool === 'read' || step.tool === 'edit' || step.tool === 'write') && step.summary"
-                                                @click.stop="$store.piCoder.viewFile($store.piCoder.selected.workspace_path || $store.piCoder.selected.workspace, step.summary)">Open</button>
-                                        <span class="pi-step-dur"
-                                              x-text="step.status === 'running' ? 'live…' : (step.duration_ms != null ? step.duration_ms + 'ms' : '')"></span>
-                                    </div>
-                                    <div class="pi-step-body"
-                                         x-show="$store.piCoder.stepExpanded(step)">
-                                        <template x-if="step.patch && step.patch.kind === 'diff'">
-                                            <div class="pi-diff-lines"
-                                                 x-html="$store.piCoder.renderDiff(step.patch.diff, step.summary)"></div>
-                                        </template>
-                                        <template x-if="step.patch && step.patch.kind === 'edit'">
-                                            <div class="pi-diff-lines"
-                                                 x-html="$store.piCoder.renderEditPatch(step.patch, step.summary)"></div>
-                                        </template>
-                                        <template x-if="step.patch && step.patch.kind === 'write'">
-                                            <div class="pi-code-scroll"
-                                                 x-html="$store.piCoder.renderCode(step.patch.content, step.summary, 28)"></div>
-                                        </template>
-                                        <pre class="pi-step-out"
-                                             x-show="step.output_preview && !(step.patch && step.patch.kind === 'diff')"
-                                             x-html="$store.piCoder.renderAnsi(step.output_preview)"></pre>
-                                        <div class="pi-term-images" x-show="(step.images || []).length > 0">
-                                            <template x-for="img in step.images || []" :key="img.path || img.capture">
-                                                <button type="button" class="pi-img-thumb" @click="$store.piCoder.openLightbox(img)">
-                                                    <img x-show="$store.piCoder.imageUrl(img)" :src="$store.piCoder.imageUrl(img)" :alt="img.label || 'image'">
-                                                    <span class="pi-img-loading" x-show="!$store.piCoder.imageUrl(img)" x-text="'Loading ' + (img.label || 'image') + '…'"></span>
-                                                    <span class="pi-img-cap" x-text="img.label || img.path || img.capture"></span>
-                                                </button>
-                                            </template>
-                                        </div>
-                                    </div>
-                                </div>
-                            </template>
-                        </div>
-                    </div>
-
-                    <div class="pi-section" x-show="$store.piCoder.selected.git_diff">
-                        <div class="pi-section-title">Git Diff</div>
-                        <div class="pi-git-block" x-html="$store.piCoder.renderGitDiff($store.piCoder.selected.git_diff)"></div>
-                    </div>
-
-                    <div class="pi-section" x-show="$store.piCoder.selected.assistant_text || $store.piCoder.selected.live_text">
-                        <div class="pi-section-title">Pi Output</div>
-                        <article class="pi-output-md"
-                                 x-html="$store.piCoder.renderMarkdown($store.piCoder.selected.assistant_text || $store.piCoder.selected.live_text)"></article>
-                    </div>
-                </div>
-            </template>
+            {{ pi_run_detail("Ask the assistant to build, edit, or debug code, or start Pi directly from the Pi page.") }}
         </div>
     </div>
 
-    <!-- FILES TAB -->
+    <!-- FILES TAB: folder tree of one project -->
     <div class="pi-drawer-pane" x-show="$store.piCoder.tab === 'files'">
         <div class="pi-toolbar">
-            <select class="pi-select" aria-label="Workspace"
+            <select class="pi-select" aria-label="Project"
                     x-model="$store.piCoder.filesWorkspace"
-                    @change="$store.piCoder.loadFiles($store.piCoder.filesWorkspace)">
+                    @change="$store.piCoder.loadFiles($store.piCoder.filesWorkspace, true)">
                 <template x-for="ws in $store.piCoder.workspaces" :key="ws.path">
                     <option :value="ws.path" x-text="ws.name + (ws.scope === 'allowed' ? ' (host)' : '')"></option>
                 </template>
@@ -255,62 +334,12 @@
                     @click="$store.piCoder.deleteWorkspace($store.piCoder.filesWorkspace)"
                     title="Delete sandbox workspace and its Pi sessions">Delete</button>
         </div>
-        <div class="pi-toolbar pi-filter-bar" x-show="$store.piCoder.filesList.length > 5">
-            <input type="text"
-                   class="pi-filter-input"
-                   placeholder="Filter files…"
-                   aria-label="Filter workspace files"
-                   x-model="$store.piCoder.filesFilter">
-        </div>
-        <div class="pi-drawer-body">
-            <template x-if="$store.piCoder.filesError">
-                <div class="pi-error-box" x-text="$store.piCoder.filesError"></div>
-            </template>
-            <template x-if="!$store.piCoder.filesError && !$store.piCoder.filteredFiles().length">
-                <div class="pi-empty">
-                    <p x-text="$store.piCoder.filesList.length ? 'No matching files.' : 'No files in this workspace.'"></p>
-                </div>
-            </template>
-            <div class="pi-file-tree" x-show="$store.piCoder.filteredFiles().length > 0">
-                <template x-for="entry in $store.piCoder.filteredFiles()" :key="entry.path">
-                    <button type="button"
-                            class="pi-tree-row"
-                            :class="{ 'is-active': $store.piCoder.filePreview?.path === entry.path }"
-                            @click="$store.piCoder.viewFile($store.piCoder.filesWorkspace, entry.path)">
-                        <span class="pi-mono" x-text="entry.path"></span>
-                        <small class="pi-muted" x-text="$store.piCoder.formatBytes(entry.size)"></small>
-                    </button>
-                </template>
-            </div>
-            <div class="pi-file-preview" x-show="$store.piCoder.filePreview" x-cloak>
-                <div class="pi-file-preview-head">
-                    <span class="pi-mono" x-text="$store.piCoder.filePreview?.path"></span>
-                    <div class="pi-file-preview-actions">
-                        <button type="button" class="pi-btn pi-btn-xs"
-                                x-show="!$store.piCoder.filePreview?.is_image"
-                                @click="$store.piCoder.copyPreview()">Copy</button>
-                        <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.downloadPreview()">Download</button>
-                        <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.filePreview = null">Close</button>
-                    </div>
-                </div>
-                <template x-if="$store.piCoder.filePreview?.is_image">
-                    <div class="pi-img-preview-box">
-                        <button type="button" class="pi-img-preview-btn"
-                                @click="$store.piCoder.openLightbox({kind:'workspace', workspace:$store.piCoder.filePreview.workspace || $store.piCoder.filesWorkspace, path:$store.piCoder.filePreview.path, label:$store.piCoder.filePreview.path})">
-                            <img :src="$store.piCoder.imageUrl({kind:'workspace', workspace:$store.piCoder.filePreview.workspace || $store.piCoder.filesWorkspace, path:$store.piCoder.filePreview.path})"
-                                 :alt="$store.piCoder.filePreview.path">
-                        </button>
-                    </div>
-                </template>
-                <template x-if="!$store.piCoder.filePreview?.is_image">
-                    <div class="pi-code-scroll"
-                         x-html="$store.piCoder.renderCode($store.piCoder.filePreview?.content || '', $store.piCoder.filePreview?.path || '')"></div>
-                </template>
-            </div>
+        <div class="pi-drawer-explorer">
+            {{ pi_file_explorer() }}
         </div>
     </div>
 
-    <!-- SESSIONS TAB -->
+    <!-- SESSIONS TAB: grouped by project folder -->
     <div class="pi-drawer-pane" x-show="$store.piCoder.tab === 'sessions'">
         <div class="pi-drawer-body">
             <div class="pi-meta-block">
@@ -359,41 +388,317 @@
                 <template x-if="!$store.piCoder.sessions.length">
                     <div class="pi-muted pi-small">No saved Pi sessions yet.</div>
                 </template>
-                <div class="pi-sessions-list">
-                    <template x-for="sess in $store.piCoder.sessions" :key="sess.session_id">
-                        <div class="pi-session-card"
-                             :class="{ 'is-bound': $store.piCoder.binding?.session_id === sess.session_id }">
-                            <div class="pi-session-head">
-                                <div>
-                                    <strong x-text="sess.workspace || 'default'"></strong>
-                                    <span class="pi-tag"
-                                          x-show="$store.piCoder.binding?.session_id === sess.session_id">attached</span>
+                <template x-for="group in $store.piCoder.sessionGroups()" :key="group.key">
+                    <div class="pi-session-group">
+                        <button type="button" class="pi-group-head"
+                                :class="{ 'is-open': $store.piCoder.isGroupOpen(group.key) }"
+                                :aria-expanded="String($store.piCoder.isGroupOpen(group.key))"
+                                @click="$store.piCoder.toggleGroup(group.key)">
+                            <span class="pi-tree-caret" aria-hidden="true"></span>
+                            <span class="pi-tree-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></span>
+                            <strong x-text="group.name"></strong>
+                            <span class="pi-tab-count" x-text="group.sessions.length"></span>
+                        </button>
+                        <div class="pi-sessions-list" x-show="$store.piCoder.isGroupOpen(group.key)">
+                            <template x-for="sess in group.sessions" :key="sess.session_id">
+                                <div class="pi-session-card"
+                                     :class="{ 'is-bound': $store.piCoder.binding?.session_id === sess.session_id }">
+                                    <div class="pi-session-head">
+                                        <span class="pi-muted pi-small" x-text="$store.piCoder.ago(sess.updated_at)"></span>
+                                        <span class="pi-tag"
+                                              x-show="$store.piCoder.binding?.session_id === sess.session_id">attached</span>
+                                        <span class="pi-mono pi-muted" x-text="sess.session_id.slice(0, 8)"></span>
+                                    </div>
+                                    <div class="pi-session-task" x-text="sess.last_task || '(no task summary)'"></div>
+                                    <div class="pi-meta-row">
+                                        <span x-text="(sess.runs || 1) + ' run' + ((sess.runs || 1) === 1 ? '' : 's')"></span>
+                                        <span x-text="(sess.turns || 0) + ' turns'"></span>
+                                        <span x-text="(sess.files_changed || []).length + ' files'"></span>
+                                    </div>
+                                    <div class="pi-session-actions">
+                                        <button type="button" class="pi-btn pi-btn-xs"
+                                                x-show="$store.piCoder.binding?.session_id !== sess.session_id"
+                                                @click="$store.piCoder.attachSession(sess)">Continue in this chat</button>
+                                        <button type="button" class="pi-btn pi-btn-xs"
+                                                @click="$store.piCoder.openFiles(sess.workspace_path || sess.workspace)">Files</button>
+                                        <button type="button" class="pi-btn pi-btn-xs pi-btn-danger"
+                                                @click="$store.piCoder.deleteSession(sess.session_id)">Delete</button>
+                                    </div>
                                 </div>
-                                <span class="pi-mono pi-muted" x-text="sess.session_id.slice(0, 8)"></span>
-                            </div>
-                            <div class="pi-session-task" x-text="sess.last_task || '(no task summary)'"></div>
-                            <div class="pi-meta-row">
-                                <span x-text="(sess.runs || 1) + ' run' + ((sess.runs || 1) === 1 ? '' : 's')"></span>
-                                <span x-text="(sess.turns || 0) + ' turns'"></span>
-                                <span x-text="(sess.files_changed || []).length + ' files'"></span>
-                            </div>
-                            <div class="pi-session-actions">
-                                <button type="button" class="pi-btn pi-btn-xs"
-                                        x-show="$store.piCoder.binding?.session_id !== sess.session_id"
-                                        @click="$store.piCoder.attachSession(sess)">Continue in this chat</button>
-                                <button type="button" class="pi-btn pi-btn-xs"
-                                        @click="$store.piCoder.openFiles(sess.workspace_path || sess.workspace)">Files</button>
-                                <button type="button" class="pi-btn pi-btn-xs pi-btn-danger"
-                                        @click="$store.piCoder.deleteSession(sess.session_id)">Delete</button>
-                            </div>
+                            </template>
                         </div>
-                    </template>
-                </div>
+                    </div>
+                </template>
             </div>
         </div>
     </div>
 </aside>
 </template>
+
+{# standalone Pi page: lives in #main-wrapper like Monitoring, opened via #pi or #pi/<project> #}
+<template x-teleport="#main-wrapper">
+<section class="pi-page" x-show="$store.piCoder.pageOpen" x-cloak aria-label="Pi Coder">
+<template x-if="$store.piCoder.pageOpen">
+<div class="pi-page-shell" :class="{ 'projects-open': $store.piCoder.projectsMenu }">
+
+    <!-- projects: every workspace is a folder -->
+    <aside class="pi-projects" aria-label="Pi projects">
+        <div class="pi-projects-head">
+            <span class="pi-brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14"/><path d="M9 7v11"/><path d="M15 7v8a3 3 0 0 0 3 3"/></svg><strong>Pi</strong></span>
+            <span class="pi-avail" :data-ok="String($store.piCoder.piAvailable !== false)"
+                  :title="$store.piCoder.piAvailable === false ? $store.piCoder.piError : 'Pi CLI ready'"
+                  x-text="$store.piCoder.piAvailable === false ? 'Pi missing' : ($store.piCoder.active.length ? $store.piCoder.active.length + ' running' : 'ready')"></span>
+            <button type="button" class="pi-btn pi-btn-xs" title="New project"
+                    @click="$store.piCoder.newProjectOpen = !$store.piCoder.newProjectOpen; $nextTick(() => $refs.newProject?.focus())">+ New</button>
+        </div>
+        <form class="pi-new-project" x-show="$store.piCoder.newProjectOpen" x-cloak
+              @submit.prevent="$store.piCoder.createProject()">
+            <input type="text" class="pi-filter-input" x-ref="newProject" maxlength="64"
+                   placeholder="project-name" aria-label="New project name" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*"
+                   x-model="$store.piCoder.newProjectName"
+                   @keydown.escape="$store.piCoder.newProjectOpen = false">
+            <button type="submit" class="pi-btn pi-btn-xs">Create</button>
+        </form>
+        <input type="search" class="pi-filter-input pi-projects-filter" placeholder="Find project…"
+               aria-label="Find project" x-show="$store.piCoder.workspaces.length > 6"
+               x-model="$store.piCoder.projectFilter">
+        <nav class="pi-projects-list">
+            <template x-for="(ws, index) in $store.piCoder.filteredProjects()" :key="ws.path">
+                <button type="button" class="pi-project-row"
+                        :style="`--i: ${Math.min(index, 12)}`"
+                        :class="{ 'is-active': $store.piCoder.isCurrentProject(ws), 'is-running': ws.running }"
+                        :aria-current="$store.piCoder.isCurrentProject(ws) ? 'page' : null"
+                        :title="ws.path"
+                        @click="$store.piCoder.selectProject(ws.path)">
+                    <span class="pi-tree-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></span>
+                    <span class="pi-project-text">
+                        <span class="pi-project-name">
+                            <span x-text="ws.name"></span>
+                            <span class="pi-dot is-running" x-show="ws.running" title="Pi is running here"></span>
+                            <span class="pi-tag pi-tag-host" x-show="ws.scope === 'allowed'">host</span>
+                        </span>
+                        <small class="pi-muted" x-text="$store.piCoder.projectSubtitle(ws)"></small>
+                    </span>
+                </button>
+            </template>
+            <div class="pi-empty" x-show="!$store.piCoder.workspaces.length">
+                <p>No projects yet.</p>
+                <small>Create one, then tell Pi what to build.</small>
+            </div>
+        </nav>
+        <a class="pi-back-link" href="#">&larr; Back to chat</a>
+    </aside>
+
+    <!-- one project -->
+    <main class="pi-project">
+        <header class="pi-project-head">
+            <button type="button" class="pi-btn pi-projects-toggle" aria-label="Projects"
+                    @click="$store.piCoder.projectsMenu = !$store.piCoder.projectsMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></button>
+            <div class="pi-project-title">
+                <strong x-text="$store.piCoder.currentProject()?.name || 'Pi'"></strong>
+                <button type="button" class="pi-path pi-mono" title="Copy path"
+                        x-show="$store.piCoder.currentProject()"
+                        @click="$store.piCoder.copyText($store.piCoder.currentProject().path, 'Path copied')"
+                        x-text="$store.piCoder.currentProject()?.path"></button>
+            </div>
+            <div class="pi-project-actions">
+                <button type="button" class="pi-btn pi-refresh-btn" @click="$store.piCoder.refresh(true); $store.piCoder.loadFiles($store.piCoder.project)">Refresh</button>
+                <button type="button" class="pi-btn" x-show="$store.piCoder.currentProject()"
+                        @click="$store.piCoder.downloadWorkspaceZip($store.piCoder.project)">ZIP</button>
+                <button type="button" class="pi-btn pi-btn-danger" x-show="$store.piCoder.currentProject()?.scope === 'sandbox'"
+                        @click="$store.piCoder.deleteWorkspace($store.piCoder.project)">Delete</button>
+                <a class="pi-btn pi-page-close" href="#" aria-label="Back to chat">&times;</a>
+            </div>
+        </header>
+
+        <div class="pi-drawer-banner" x-show="$store.piCoder.piAvailable === false" x-cloak>
+            <span x-text="$store.piCoder.piError || 'Pi CLI not detected on server.'"></span>
+        </div>
+
+        <template x-if="!$store.piCoder.currentProject()">
+            <div class="pi-empty pi-page-empty">
+                <div class="pi-orbit" aria-hidden="true"><span></span><span></span><b>&pi;</b></div>
+                <p>Pick or create a project.</p>
+                <small>Each project is its own folder. Pi works inside it and keeps its sessions there.</small>
+                <button type="button" class="pi-btn" @click="$store.piCoder.newProjectOpen = true; $store.piCoder.projectsMenu = true">+ New project</button>
+            </div>
+        </template>
+
+        <template x-if="$store.piCoder.currentProject()">
+        <div class="pi-project-body">
+            <div class="pi-tabs" role="tablist">
+                <button type="button" class="pi-tab" :class="{ 'is-active': $store.piCoder.projectTab === 'activity' }"
+                        @click="$store.piCoder.setProjectTab('activity')">
+                    Activity
+                    <span class="pi-tab-count" x-show="$store.piCoder.projectRuns().length" x-text="$store.piCoder.projectRuns().length"></span>
+                </button>
+                <button type="button" class="pi-tab" :class="{ 'is-active': $store.piCoder.projectTab === 'files' }"
+                        @click="$store.piCoder.setProjectTab('files')">
+                    Files
+                    <span class="pi-tab-count" x-show="$store.piCoder.filesList.length" x-text="$store.piCoder.filesList.length"></span>
+                </button>
+                <button type="button" class="pi-tab" :class="{ 'is-active': $store.piCoder.projectTab === 'sessions' }"
+                        @click="$store.piCoder.setProjectTab('sessions')">
+                    Sessions
+                    <span class="pi-tab-count" x-show="$store.piCoder.projectSessions().length" x-text="$store.piCoder.projectSessions().length"></span>
+                </button>
+            </div>
+
+            <div class="pi-live-strip" x-show="$store.piCoder.projectLiveRun()" x-cloak role="status">
+                <span class="pi-live-orb" aria-hidden="true"></span>
+                <span class="pi-live-text">
+                    <strong>Pi is working</strong>
+                    <span class="pi-muted" x-text="$store.piCoder.liveLabel()"></span>
+                </span>
+                <span class="pi-live-time pi-mono" x-text="Math.round($store.piCoder.projectLiveRun()?.elapsed_sec || 0) + 's'"></span>
+                <span class="pi-live-sweep" aria-hidden="true"></span>
+            </div>
+
+            <!-- ACTIVITY: this project's runs + selected run -->
+            <div class="pi-page-pane pi-activity" x-show="$store.piCoder.projectTab === 'activity'">
+                <div class="pi-run-list" x-show="$store.piCoder.projectRuns().length">
+                    <template x-for="(item, index) in $store.piCoder.projectRuns()" :key="item.run_id">
+                        <button type="button" class="pi-run-row" :style="`--i: ${Math.min(index, 12)}`"
+                                :class="{ 'is-selected': $store.piCoder.selectedId === item.run_id }"
+                                :data-status="item.status"
+                                @click="$store.piCoder.pickRun(item.run_id)">
+                            <span class="pi-dot" :class="{ 'is-running': item.status === 'running' }"></span>
+                            <span class="pi-run-text">
+                                <span class="pi-run-task" x-text="item.task || '(no task)'"></span>
+                                <small class="pi-muted" x-text="$store.piCoder.runSubtitle(item)"></small>
+                            </span>
+                        </button>
+                    </template>
+                </div>
+                <div class="pi-drawer-body pi-run-view">
+                    {{ pi_run_detail("Describe a change below and press Start. Pi works in this project's folder.") }}
+                </div>
+            </div>
+
+            <!-- FILES: folder tree -->
+            <div class="pi-page-pane" x-show="$store.piCoder.projectTab === 'files'">
+                {{ pi_file_explorer() }}
+            </div>
+
+            <!-- SESSIONS: this project's Pi sessions -->
+            <div class="pi-page-pane" x-show="$store.piCoder.projectTab === 'sessions'">
+                <div class="pi-drawer-body">
+                    <template x-if="!$store.piCoder.projectSessions().length">
+                        <div class="pi-empty">
+                            <p>No sessions in this project yet.</p>
+                            <small>A session is Pi's memory of a conversation. Your first run creates one.</small>
+                        </div>
+                    </template>
+                    <div class="pi-sessions-list">
+                        <template x-for="sess in $store.piCoder.projectSessions()" :key="sess.session_id">
+                            <div class="pi-session-card" :class="{ 'is-bound': $store.piCoder.composer.session === sess.session_id }">
+                                <div class="pi-session-head">
+                                    <span class="pi-muted pi-small" x-text="$store.piCoder.ago(sess.updated_at)"></span>
+                                    <span class="pi-mono pi-muted" x-text="sess.session_id.slice(0, 8)"></span>
+                                </div>
+                                <div class="pi-session-task" x-text="sess.last_task || '(no task summary)'"></div>
+                                <div class="pi-meta-row">
+                                    <span x-text="(sess.runs || 1) + ' run' + ((sess.runs || 1) === 1 ? '' : 's')"></span>
+                                    <span x-text="(sess.turns || 0) + ' turns'"></span>
+                                    <span x-text="(sess.files_changed || []).length + ' files'"></span>
+                                </div>
+                                <div class="pi-session-actions">
+                                    <button type="button" class="pi-btn pi-btn-xs"
+                                            @click="$store.piCoder.continueSession(sess.session_id)">Continue here</button>
+                                    <button type="button" class="pi-btn pi-btn-xs"
+                                            x-show="$store.chat?.selectedChat && $store.piCoder.binding?.session_id !== sess.session_id"
+                                            title="Bind this session to the chat you had open"
+                                            @click="$store.piCoder.attachSession(sess)">Use in chat</button>
+                                    <button type="button" class="pi-btn pi-btn-xs pi-btn-danger"
+                                            @click="$store.piCoder.deleteSession(sess.session_id)">Delete</button>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+
+            <!-- composer: start Pi directly -->
+            <form class="pi-composer" :class="{ 'is-running': $store.piCoder.projectLiveRun(), 'is-starting': $store.piCoder.starting }"
+                  @submit.prevent="$store.piCoder.startRun()">
+                <div class="pi-composer-box">
+                    <textarea class="pi-composer-input" rows="2" x-ref="piTask"
+                              :placeholder="'Tell Pi what to build or change in ' + ($store.piCoder.currentProject()?.name || 'this project') + '…'"
+                              aria-label="Task for Pi"
+                              x-model="$store.piCoder.composer.task"
+                              @keydown.enter="if (($event.ctrlKey || $event.metaKey) && !$event.isComposing) { $event.preventDefault(); $store.piCoder.startRun(); }"></textarea>
+                    <div class="pi-composer-row">
+                        <div class="pi-composer-opts">
+                        <label class="pi-pill" x-show="!$store.piCoder.modelInfo.provider_override" title="Model Pi runs on">
+                            <span class="pi-pill-key">Model</span>
+                            <select aria-label="Model" x-model="$store.piCoder.composer.model" @change="$store.piCoder.saveRunPrefs()">
+                                <option value="" x-text="'Default · ' + ($store.piCoder.defaultModel() || 'active model')"></option>
+                                <template x-for="model in $store.piCoder.modelInfo.models" :key="'m-' + model">
+                                    <option :value="model" x-text="model"></option>
+                                </template>
+                            </select>
+                        </label>
+                        <span class="pi-pill pi-pill-static" x-show="$store.piCoder.modelInfo.provider_override"
+                              :title="'Pi uses its own provider from module settings: ' + $store.piCoder.modelInfo.provider_override">
+                            <span class="pi-pill-key">Provider</span>
+                            <span x-text="$store.piCoder.modelInfo.provider_override + ($store.piCoder.modelInfo.model_override ? ' · ' + $store.piCoder.modelInfo.model_override : '')"></span>
+                        </span>
+                        <label class="pi-pill" title="Continue a Pi session, or start a fresh one">
+                            <span class="pi-pill-key">Session</span>
+                            <select aria-label="Session" x-model="$store.piCoder.composer.session">
+                                <option value="latest" x-text="$store.piCoder.projectSessions().length ? 'Continue latest' : 'New'"></option>
+                                <option value="new" x-show="$store.piCoder.projectSessions().length">New</option>
+                                <template x-for="sess in $store.piCoder.projectSessions()" :key="'opt-' + sess.session_id">
+                                    <option :value="sess.session_id" x-text="sess.session_id.slice(0, 8) + ' · ' + (sess.last_task || '').slice(0, 36)"></option>
+                                </template>
+                            </select>
+                        </label>
+                        <label class="pi-pill" title="How hard Pi thinks before acting">
+                            <span class="pi-pill-key">Thinking</span>
+                            <select aria-label="Thinking level" x-model="$store.piCoder.composer.thinking" @change="$store.piCoder.saveRunPrefs()">
+                                <option value="auto">auto</option>
+                                <option value="off">off</option>
+                                <option value="minimal">minimal</option>
+                                <option value="low">low</option>
+                                <option value="medium">medium</option>
+                                <option value="high">high</option>
+                                <option value="xhigh">xhigh</option>
+                                <option value="max">max</option>
+                            </select>
+                        </label>
+                        <button type="button" class="pi-pill pi-toggle" :aria-pressed="String($store.piCoder.composer.readOnly)"
+                                title="Pi can read and search, but not edit files or run commands"
+                                @click="$store.piCoder.composer.readOnly = !$store.piCoder.composer.readOnly">Read-only</button>
+                        <button type="button" class="pi-pill pi-toggle"
+                                x-show="$store.piCoder.modelInfo.allow_bash && !$store.piCoder.composer.readOnly"
+                                :aria-pressed="String($store.piCoder.composer.shell)"
+                                title="Let Pi run shell commands (installs, builds, tests, browser checks)"
+                                @click="$store.piCoder.composer.shell = !$store.piCoder.composer.shell; $store.piCoder.saveRunPrefs()">Shell</button>
+                        </div>
+                        <div class="pi-composer-actions">
+                        <span class="pi-composer-hint pi-muted pi-small"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></span>
+                        <button type="button" class="pi-btn pi-btn-danger pi-stop-btn"
+                                x-show="$store.piCoder.projectLiveRun()"
+                                @click="$store.piCoder.cancel($store.piCoder.projectLiveRun().run_id)">Stop</button>
+                        <button type="submit" class="pi-btn pi-btn-primary pi-start-btn"
+                                :disabled="!$store.piCoder.canStart()">
+                            <span x-text="$store.piCoder.starting ? 'Starting' : ($store.piCoder.projectLiveRun() ? 'Running' : 'Start')"></span>
+                            <span class="pi-start-dots" x-show="$store.piCoder.starting || $store.piCoder.projectLiveRun()" aria-hidden="true"><i></i><i></i><i></i></span>
+                            <svg x-show="!$store.piCoder.starting && !$store.piCoder.projectLiveRun()" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+                        </button>
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </div>
+        </template>
+    </main>
+    <div class="pi-projects-scrim" @click="$store.piCoder.projectsMenu = false"></div>
+</div>
+</template>
+</section>
+</template>
+
 <div class="pi-lightbox"
      x-show="$store.piCoder.lightbox"
      x-cloak
