@@ -727,15 +727,15 @@
                         </label>
                         <label class="pi-pill" title="How hard Pi thinks before acting">
                             <span class="pi-pill-key">Thinking</span>
-                            <select aria-label="Thinking level" x-model="$store.piCoder.composer.thinking" @change="$store.piCoder.saveRunPrefs()">
-                                <option value="auto" x-text="$store.piCoder.autoThinkingLabel()">auto</option>
-                                <option value="off">off</option>
-                                <option value="minimal">minimal</option>
-                                <option value="low">low</option>
-                                <option value="medium">medium</option>
-                                <option value="high">high</option>
-                                <option value="xhigh">xhigh</option>
-                                <option value="max">max</option>
+                            {# -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:40 +08:00 harness:Claude #}
+                            {# the model's thinking options from Settings → API; :selected because the list changes with the model #}
+                            <select aria-label="Thinking level"
+                                    @change="$store.piCoder.composer.thinking = $event.target.value; $store.piCoder.saveRunPrefs()">
+                                <option value="auto" :selected="$store.piCoder.composerThinking() === 'auto'"
+                                        x-text="$store.piCoder.autoThinkingLabel()">auto</option>
+                                <template x-for="option in $store.piCoder.thinkingChoices()" :key="'t-' + option">
+                                    <option :value="option" :selected="$store.piCoder.composerThinking() === option" x-text="option"></option>
+                                </template>
                             </select>
                         </label>
                         <button type="button" class="pi-pill pi-toggle" :aria-pressed="String($store.piCoder.composer.readOnly)"

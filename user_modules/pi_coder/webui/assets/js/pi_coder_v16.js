@@ -1710,9 +1710,24 @@
             },
 
             // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:10 +08:00 harness:Claude
+            // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:40 +08:00 harness:Claude
+            // thinking choices are the selected model's own options from the API settings
+            _modelThinking() {
+                return this.modelInfo.thinking?.[this.composer.model || this.defaultModel()];
+            },
+
             autoThinkingLabel() {
-                const effort = this.modelInfo.thinking_efforts?.[this.composer.model || this.defaultModel()];
-                return effort ? `auto · ${effort}` : "auto";
+                const current = this._modelThinking()?.current;
+                return current ? `auto · ${current}` : "auto";
+            },
+
+            thinkingChoices() {
+                return this._modelThinking()?.options || [];
+            },
+
+            // a saved pick the selected model doesn't offer falls back to auto
+            composerThinking() {
+                return this.thinkingChoices().includes(this.composer.thinking) ? this.composer.thinking : "auto";
             },
 
             saveRunPrefs() {
@@ -1755,7 +1770,7 @@
                         session_id: sessionId,
                         new_session: !sessionId,
                         read_only: Boolean(this.composer.readOnly),
-                        thinking: this.composer.thinking,
+                        thinking: this.composerThinking(),
                         model: this.modelInfo.provider_override ? "" : this.composer.model,
                         allow_bash: Boolean(this.composer.shell),
                     });

@@ -13,6 +13,7 @@ from fastapi import Response
 
 import channels.webui.api as webui
 import core
+from core.api import MODEL_OPTION_DEFAULTS
 
 from . import runner
 
@@ -134,7 +135,31 @@ class PiCoder(core.module.Module):
             base += f"\nBound pi_coder: workspace={binding.get('workspace')}, session_id={sid}."
         return base
 
-    def _resolve_llm_target(self, model_override: str = "") -> dict:
+    # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:40 +08:00 harness:Claude
+    @staticmethod
+    def _thinking_options(model_entry) -> list[str]:
+        """A model's thinking choices as the chat's thinking menu lists them: default, none, then its presets."""
+        entry = model_entry if isinstance(model_entry, dict) else {}
+        standard = MODEL_OPTION_DEFAULTS["thinking_effort"]
+        stored = entry.get("thinking_effort_options")
+        presets = stored if isinstance(stored, list) else [*standard, entry.get("previous_thinking_effort")]
+        options = ["default", "none"]
+        for value in [*presets, entry.get("thinking_effort")]:
+            text = str(value if value is not None else "").strip()
+            options.append(text.lower() if text.lower() in ("default", "none", *standard) else text)
+        return list(dict.fromkeys(option for option in options if option))
+
+    def _model_entry(self, model_name: str):
+        api = getattr(self.manager, "API", None)
+        if not api or not hasattr(api, "find_provider_for_model"):
+            return None
+        return api.find_provider_for_model(model_name)[1]
+
+    def _default_model(self) -> str:
+        api = getattr(self.manager, "API", None)
+        return (api.get_model() if api and hasattr(api, "get_model") else core.config.get("model", "name")) or ""
+
+    def _resolve_llm_target(self, model_override: str = "", effort_override: str = "") -> dict:
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-17 18:55 +08:00 harness:Antigravity
         api = getattr(self.manager, "API", None)
         override_name = (model_override or "").strip()
@@ -180,7 +205,7 @@ class PiCoder(core.module.Module):
         reasoning_effort = None
 
         if isinstance(model_entry, dict):
-            raw_effort = str(model_entry.get("thinking_effort") or "default").strip()
+            raw_effort = str(effort_override or model_entry.get("thinking_effort") or "default").strip()
             effort_lower = raw_effort.lower()
             if effort_lower == "none":
                 enable_thinking = False
@@ -224,15 +249,15 @@ class PiCoder(core.module.Module):
             model_cfg = core.config.get("model", {}) or {}
             custom_effort = str(model_cfg.get("custom_reasoning_effort") or "").strip()
             preset_effort = str(model_cfg.get("reasoning_effort") or "").strip()
-            effective_effort = custom_effort or preset_effort
+            effective_effort = str(effort_override or custom_effort or preset_effort).strip()
             effort_lower = effective_effort.lower()
-            if not global_enable_thinking or effort_lower == "none":
+            if effort_lower == "none" or (not global_enable_thinking and not effort_override):
                 enable_thinking = False
                 thinking_level = "off"
                 reasoning_effort = None
             elif effort_lower in ("", "default"):
-                enable_thinking = True
-                thinking_level = "medium"
+                enable_thinking = global_enable_thinking
+                thinking_level = "medium" if global_enable_thinking else "off"
                 reasoning_effort = None
             elif effort_lower in standard_efforts:
                 enable_thinking = True
@@ -526,15 +551,21 @@ class PiCoder(core.module.Module):
         if not task:
             return self.result("Tell Pi what to do first.", success=False)
         opts = self._runner_options()
-        thinking = str(body.get("thinking") or "").strip().lower()
-        if thinking in ("auto", *runner._VALID_THINKING):
-            opts["thinking_level"] = thinking
         # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 09:10 +08:00 harness:Claude
         model = str(body.get("model") or "").strip()
         if model and not opts["provider_override"]:
             if model not in await self._chat_model_ids():
                 return self.result(f"Model '{model}' is not an enabled OpenLumara model.", success=False)
             opts["model_override"] = model
+        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:40 +08:00 harness:Claude
+        # a composer pick is one of the model's thinking options from the API settings, applied as its effort
+        effort = str(body.get("thinking") or "").strip()
+        effort = "" if effort.lower() == "auto" else effort
+        if effort and not opts["provider_override"]:
+            target_model = opts["model_override"] or self._default_model()
+            if effort not in self._thinking_options(self._model_entry(target_model)):
+                return self.result(f"'{effort}' is not one of {target_model}'s thinking options.", success=False)
+        opts["thinking_level"] = "auto"
         if body.get("allow_bash") is False:
             opts["allow_bash"] = False
         run_id = uuid.uuid4().hex[:10]
@@ -546,6 +577,7 @@ class PiCoder(core.module.Module):
             new_session=bool(body.get("new_session")),
             read_only=bool(body.get("read_only")),
             opts=opts,
+            effort=effort,
         ))
         self._direct_runs.add(job)
         job.add_done_callback(self._direct_runs.discard)
@@ -581,15 +613,18 @@ class PiCoder(core.module.Module):
         api = getattr(self.manager, "API", None)
         opts = self._runner_options()
         models = await self._chat_model_ids()
-        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:10 +08:00 harness:Claude
-        # what "auto" thinking follows: each model's thinking effort from the API settings
-        efforts = {}
+        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:40 +08:00 harness:Claude
+        # each model's thinking menu from the API settings; "current" is what auto follows
+        thinking = {}
         for model_id in models:
-            _, model_entry = api.find_provider_for_model(model_id) if hasattr(api, "find_provider_for_model") else (None, None)
-            efforts[model_id] = str((model_entry or {}).get("thinking_effort") or "default")
+            model_entry = self._model_entry(model_id)
+            thinking[model_id] = {
+                "current": str((model_entry or {}).get("thinking_effort") or "default"),
+                "options": self._thinking_options(model_entry),
+            }
         return self.result({
             "models": models,
-            "thinking_efforts": efforts,
+            "thinking": thinking,
             "active": (api.get_model() if api and hasattr(api, "get_model") else "") or "",
             "model_override": opts["model_override"],
             "provider_override": opts["provider_override"],
@@ -598,7 +633,7 @@ class PiCoder(core.module.Module):
             "max_concurrent": opts["max_concurrent"],
         })
 
-    async def _run_direct(self, *, run_id, task, workspace, session_id, new_session, read_only, opts) -> str:
+    async def _run_direct(self, *, run_id, task, workspace, session_id, new_session, read_only, opts, effort="") -> str:
         """Runs one direct Pi task to completion; returns an error message, or "" on success."""
         try:
             await self.runner.run_task(
@@ -607,7 +642,7 @@ class PiCoder(core.module.Module):
                 session_id=session_id,
                 new_session=new_session,
                 read_only=read_only,
-                llm_target=self._resolve_llm_target(model_override=opts.get("model_override") or ""),
+                llm_target=self._resolve_llm_target(model_override=opts.get("model_override") or "", effort_override=effort),
                 run_id=run_id,
                 **opts,
             )
