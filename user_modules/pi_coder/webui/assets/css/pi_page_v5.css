@@ -817,6 +817,10 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
 /* step rows used width:100% plus padding, clipping the duration on the right */
 .pi-step-head { box-sizing: border-box; }
 .pi-drawer-title strong { white-space: nowrap; }
+/* -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 21:05 +08:00 harness:Claude
+   the project name gets its own line: beside the buttons it wrapped one word per line on phones */
+.pi-drawer-title { flex-wrap: wrap; row-gap: 2px; }
+.pi-drawer-title small { flex: 1 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* drawer: sessions grouped by project folder */
 .pi-session-group { display: flex; flex-direction: column; gap: 6px; }
