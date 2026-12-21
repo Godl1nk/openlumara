@@ -790,6 +790,69 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
     background: color-mix(in srgb, var(--bg-tertiary) 80%, transparent);
 }
 .pi-tree-foot { flex: 0 0 auto; padding: 7px 12px; border-top: 1px solid var(--border-color); }
+
+/* -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 21:40 +08:00 harness:Claude
+   explorer file actions: row menu, multi-select and drop-to-upload */
+.pi-explorer { position: relative; }
+.pi-tree-row { display: flex; align-items: center; border-radius: 6px; }
+.pi-tree-row > .pi-tree-item { flex: 1 1 auto; min-width: 0; }
+.pi-tree-row:hover > .pi-tree-item:not(.is-active) { background: var(--pi-hover, var(--bg-tertiary)); }
+.pi-tree-row.is-selected { background: color-mix(in srgb, var(--accent, #60a5fa) 14%, transparent); }
+.pi-tree-check { flex: 0 0 auto; margin: 0 2px 0 6px; accent-color: var(--accent, #60a5fa); }
+.pi-tree-more {
+    flex: 0 0 26px;
+    height: 26px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    opacity: 0;
+}
+.pi-tree-row:hover > .pi-tree-more, .pi-tree-row:focus-within > .pi-tree-more, .pi-tree-more:focus-visible { opacity: 1; }
+.pi-tree-more:hover { background: var(--pi-hover, var(--bg-tertiary)); color: var(--text-primary); }
+@media (hover: none) { .pi-tree-more { opacity: .7; } }
+.pi-tree.is-drop { outline: 2px dashed var(--accent, #60a5fa); outline-offset: -4px; border-radius: 8px; }
+.pi-select-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border-color);
+    font-size: .78rem;
+}
+.pi-select-bar > span { flex: 1 1 auto; color: var(--text-secondary); }
+.pi-file-menu {
+    position: absolute;
+    z-index: 30;
+    min-width: 180px;
+    padding: 4px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--bg-secondary, var(--bg-primary));
+    box-shadow: 0 10px 30px rgb(0 0 0 / .35);
+}
+.pi-file-menu button {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 30px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: .8rem;
+    text-align: left;
+    cursor: pointer;
+}
+.pi-file-menu button:hover, .pi-file-menu button:focus-visible { background: var(--pi-hover, var(--bg-tertiary)); }
+.pi-file-menu button.is-danger { color: var(--danger, #f87171); }
+.pi-file-menu kbd { color: var(--text-secondary); font: inherit; font-size: .7rem; opacity: .7; }
+@media (hover: none) { .pi-file-menu kbd { display: none; } .pi-file-menu button { min-height: 40px; } }
 .pi-tree-empty { margin: 24px auto; }
 .pi-preview-empty { margin: 40px auto; opacity: .8; }
 

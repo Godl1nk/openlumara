@@ -36,6 +36,9 @@ _MAX_PREVIEW_CHARS = 2400
 _MAX_THINKING_CHARS = 4000
 _MAX_CAPTURES_PER_RUN = 8
 _MAX_CAPTURE_BYTES = 5 * 1024 * 1024
+# -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 21:40 +08:00 harness:Claude
+_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+_MAX_FILE_OPS = 500
 
 
 def is_raster_image_path(path: str) -> bool:
@@ -998,6 +1001,74 @@ class PiCoderRunner:
         safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", ws_name).strip("_") or "workspace"
         return f"{safe_name}.zip", buf.getvalue()
 
+    # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 21:40 +08:00 harness:Claude
+    # ---- file management from the Pi page explorer
+    def _project_entry(self, workspace: str, rel_path: str, configured_root: str, allowed_paths_raw: str) -> tuple[str, str]:
+        """-> (workspace real path, entry path). The entry is joined lexically so a symlink is handled
+        as the link itself; only its parent folder is resolved and must stay inside the workspace."""
+        _, ws_real = self.resolve_workspace(
+            workspace, configured_root=configured_root, allowed_paths_raw=allowed_paths_raw, create_if_named=False,
+        )
+        cleaned = str(rel_path or "").replace("\\", "/").strip().strip("/")
+        entry = os.path.normpath(os.path.join(ws_real, cleaned))
+        if not cleaned or entry == ws_real or not _is_within(ws_real, entry) \
+                or not _is_within(ws_real, os.path.realpath(os.path.dirname(entry))):
+            raise PiCoderError(f"'{rel_path}' is not a path inside the project.")
+        return ws_real, entry
+
+    def delete_project_paths(self, workspace: str, paths: list, configured_root: str = "", allowed_paths_raw: str = "") -> dict:
+        if not isinstance(paths, list) or not paths:
+            raise PiCoderError("Choose files or folders to delete.")
+        deleted = []
+        for rel_path in paths[:_MAX_FILE_OPS]:
+            _, entry = self._project_entry(workspace, rel_path, configured_root, allowed_paths_raw)
+            if os.path.islink(entry) or os.path.isfile(entry):
+                os.remove(entry)
+            elif os.path.isdir(entry):
+                shutil.rmtree(entry)
+            else:
+                continue  # already gone, e.g. inside a folder deleted earlier in this list
+            deleted.append(str(rel_path))
+        return {"deleted": deleted}
+
+    def move_project_path(self, workspace: str, old_path: str, new_path: str, configured_root: str = "", allowed_paths_raw: str = "") -> dict:
+        ws_real, source = self._project_entry(workspace, old_path, configured_root, allowed_paths_raw)
+        _, target = self._project_entry(workspace, new_path, configured_root, allowed_paths_raw)
+        if not os.path.lexists(source):
+            raise PiCoderError(f"'{old_path}' no longer exists.")
+        if os.path.lexists(target):
+            raise PiCoderError(f"'{new_path}' already exists.")
+        if _is_within(source, target):
+            raise PiCoderError("A folder cannot be moved into itself.")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.move(source, target)
+        return {"path": os.path.relpath(target, ws_real).replace(os.sep, "/")}
+
+    def create_project_entry(self, workspace: str, rel_path: str, folder: bool, configured_root: str = "", allowed_paths_raw: str = "") -> dict:
+        ws_real, entry = self._project_entry(workspace, rel_path, configured_root, allowed_paths_raw)
+        if os.path.lexists(entry):
+            raise PiCoderError(f"'{rel_path}' already exists.")
+        os.makedirs(entry if folder else os.path.dirname(entry), exist_ok=True)
+        if not folder:
+            open(entry, "x").close()
+        return {"path": os.path.relpath(entry, ws_real).replace(os.sep, "/")}
+
+    def upload_project_file(self, workspace: str, rel_path: str, content_b64: str, overwrite: bool,
+                            configured_root: str = "", allowed_paths_raw: str = "") -> dict:
+        ws_real, entry = self._project_entry(workspace, rel_path, configured_root, allowed_paths_raw)
+        if not isinstance(content_b64, str) or len(content_b64) > 4 * ((_MAX_UPLOAD_BYTES + 2) // 3):
+            raise PiCoderError(f"Uploads are limited to {_MAX_UPLOAD_BYTES // (1024 * 1024)} MiB per file.")
+        try:
+            content = base64.b64decode(content_b64, validate=True)
+        except ValueError as error:
+            raise PiCoderError("The upload could not be decoded.") from error
+        if os.path.isdir(entry) or os.path.islink(entry) or (os.path.exists(entry) and not overwrite):
+            raise PiCoderError(f"'{rel_path}' already exists.")
+        os.makedirs(os.path.dirname(entry), exist_ok=True)
+        with open(entry, "wb") as handle:
+            handle.write(content)
+        return {"path": os.path.relpath(entry, ws_real).replace(os.sep, "/"), "size": len(content)}
+
     def list_workspaces(self, configured_root: str = "", allowed_paths_raw: str = "") -> list[dict]:
         root_real = self.workspace_root(configured_root)
         items = []
@@ -1100,10 +1171,10 @@ class PiCoderRunner:
             base_url = base_url[: -len("/chat/completions")]
 
         ctx = max(8192, int(context_window or 131072))
-        if isinstance(max_output_tokens, int) and max_output_tokens > 0:
-            max_tokens = max_output_tokens
-        else:
-            max_tokens = min(32768, max(8192, ctx // 4))
+        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:10 +08:00 harness:Claude
+        # Pi always sends max_completion_tokens (maxTokens clamped to the context left). Chat sends none
+        # for a "default" output limit, so let that fill the context instead of a 32k cap that cut off long thinking.
+        max_tokens = max_output_tokens if isinstance(max_output_tokens, int) and max_output_tokens > 0 else ctx
         resolved_key = api_key if api_key else "openlumara-local"
 
         standard_effort = (
@@ -1124,7 +1195,8 @@ class PiCoderRunner:
                     continue
                 sampling_params[field_key] = field_val
 
-        if temperature is not None:
+        # custom fields win over the model's temperature in core/api.py too
+        if temperature is not None and "temperature" not in sampling_params:
             sampling_params["temperature"] = float(temperature)
 
         if enable_thinking is not None and not omit_chat_template_kwargs:

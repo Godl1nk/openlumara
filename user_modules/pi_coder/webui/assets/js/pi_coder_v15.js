@@ -11,6 +11,14 @@
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
+    // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 21:40 +08:00 harness:Claude
+    const readBase64 = file => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");
+        reader.onerror = () => reject(Error(`Could not read ${file.name}.`));
+        reader.readAsDataURL(file);
+    });
+    const plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
     const EXT_LANG = {
         py: "python", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript",
@@ -1036,6 +1044,9 @@
             filesLoading: false,
             _filesLoadedAt: 0,
             treeOpen: {},
+            // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 21:40 +08:00 harness:Claude
+            fileSelect: false,
+            fileSelected: {},
             groupOpen: {},
             pageOpen: false,
             project: "",
@@ -1360,6 +1371,7 @@
                 this._filesLoadedAt = Date.now();
                 try {
                     const data = await simpleApiFetch(endpoint("files", {workspace}));
+                    if ((data.workspace_path || workspace) !== this.filesWorkspace) this.clearFileSelection();
                     this.filesWorkspace = data.workspace_path || workspace;
                     assignIfChanged(this, "filesList", data.files || []);
                     assignIfChanged(this, "filesDirs", data.dirs || []);
@@ -1697,6 +1709,12 @@
                 return this.modelInfo.model_override || this.modelInfo.active || "";
             },
 
+            // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:10 +08:00 harness:Claude
+            autoThinkingLabel() {
+                const effort = this.modelInfo.thinking_efforts?.[this.composer.model || this.defaultModel()];
+                return effort ? `auto · ${effort}` : "auto";
+            },
+
             saveRunPrefs() {
                 try {
                     localStorage.setItem(RUN_PREFS_KEY, JSON.stringify({
@@ -1881,22 +1899,154 @@
             },
 
             async downloadPreview() {
-                if (!this.filePreview) return;
+                if (this.filePreview) await this.downloadFile(this.filePreview.workspace || this.filesWorkspace || "", this.filePreview.path || "");
+            },
+
+            async downloadFile(workspace, path) {
                 try {
-                    const response = await fetch(endpoint("download", {
-                        workspace: this.filePreview.workspace || this.filesWorkspace || "",
-                        path: this.filePreview.path || "",
-                    }), { headers: { "X-OpenLumara": "1" } });
+                    const response = await fetch(endpoint("download", {workspace, path}), { headers: { "X-OpenLumara": "1" } });
                     if (!response.ok) throw Error("Download failed.");
                     const blob = await response.blob();
                     const link = document.createElement("a");
                     link.href = URL.createObjectURL(blob);
-                    link.download = (this.filePreview.path || "file").split("/").pop();
+                    link.download = (path || "file").split("/").pop();
                     link.click();
                     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
                 } catch (error) {
                     Alpine.store("ui").toast(errMsg(error));
                 }
+            },
+
+            // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 21:40 +08:00 harness:Claude
+            // ---- file management in the explorer
+            async _fileOp(route, body) {
+                try {
+                    return await simpleApiPost(prefix + route, {workspace: this.filesWorkspace, ...body});
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                    return null;
+                } finally {
+                    await this.loadFiles(this.filesWorkspace);
+                }
+            },
+
+            _openDir(dirPath) {
+                if (dirPath) this.treeOpen = {...this.treeOpen, [this._treeKey(dirPath)]: true};
+            },
+
+            async deleteFiles(paths) {
+                if (!paths.length) return;
+                const label = paths.length === 1 ? `"${paths[0]}"` : plural(paths.length, "item");
+                if (!window.confirm(`Delete ${label}? This cannot be undone.`)) return;
+                const result = await this._fileOp("delete_files", {paths});
+                if (!result) return;
+                const shown = this.filePreview?.path;
+                if (shown && paths.some(path => shown === path || shown.startsWith(path + "/"))) this.filePreview = null;
+                this.clearFileSelection();
+                Alpine.store("ui").toast(`Deleted ${plural(result.deleted.length, "item")}.`);
+            },
+
+            async renameFile(path) {
+                const next = window.prompt("Rename or move to (path inside the project):", path)?.trim();
+                if (!next || next === path) return;
+                const result = await this._fileOp("move_file", {path, new_path: next});
+                if (!result) return;
+                this._openDir(result.path.split("/").slice(0, -1).join("/"));
+                const shown = this.filePreview?.path;
+                if (shown && (shown === path || shown.startsWith(path + "/"))) {
+                    await this.viewFile(this.filesWorkspace, result.path + shown.slice(path.length));
+                }
+            },
+
+            async createFileEntry(dirPath, folder) {
+                const name = window.prompt(folder ? "New folder name:" : "New file name:", "")?.trim();
+                if (!name) return;
+                const result = await this._fileOp("create_file", {path: (dirPath ? dirPath + "/" : "") + name, folder});
+                if (!result) return;
+                this._openDir(dirPath);
+                if (!folder) await this.viewFile(this.filesWorkspace, result.path);
+            },
+
+            pickUpload(dirPath) {
+                const input = document.createElement("input");
+                input.type = "file";
+                input.multiple = true;
+                input.onchange = () => this.uploadFiles(dirPath, [...input.files]);
+                input.click();
+            },
+
+            async uploadFiles(dirPath, files) {
+                if (!files.length || !this.filesWorkspace) return;
+                const workspace = this.filesWorkspace;
+                const targetOf = file => (dirPath ? dirPath + "/" : "") + file.name;
+                const existing = new Set(this.filesList.map(file => file.path));
+                const clashes = files.filter(file => existing.has(targetOf(file))).length;
+                if (clashes && !window.confirm(`Replace ${plural(clashes, "existing file")}?`)) return;
+                let uploaded = 0;
+                for (const file of files) {
+                    try {
+                        await simpleApiPost(prefix + "upload_file", {
+                            workspace, path: targetOf(file), content: await readBase64(file), overwrite: clashes > 0,
+                        });
+                        uploaded++;
+                    } catch (error) {
+                        Alpine.store("ui").toast(`${file.name}: ${errMsg(error)}`);
+                    }
+                }
+                this._openDir(dirPath);
+                await this.loadFiles(workspace);
+                if (uploaded) Alpine.store("ui").toast(`Uploaded ${plural(uploaded, "file")}.`);
+            },
+
+            async copyFilePath(path) {
+                try {
+                    await navigator.clipboard.writeText(path);
+                    Alpine.store("ui").toast(`Copied ${path}`);
+                } catch (_) {
+                    Alpine.store("ui").toast("Clipboard access unavailable.");
+                }
+            },
+
+            mentionInTask(path) {
+                const task = this.composer.task.trimEnd();
+                this.composer.task = (task ? task + " " : "") + path + " ";
+                document.querySelector(".pi-composer-input")?.focus();
+            },
+
+            isFileSelected(path) {
+                return Boolean(this.fileSelected[path]);
+            },
+
+            toggleFileSelected(path) {
+                const next = {...this.fileSelected};
+                if (next[path]) delete next[path];
+                else next[path] = true;
+                this.fileSelected = next;
+                this.fileSelect = true;
+            },
+
+            selectedFilePaths() {
+                return Object.keys(this.fileSelected);
+            },
+
+            // toggles between every visible row and none
+            selectAllFiles() {
+                const paths = this.treeRows().map(row => row.path);
+                const allSelected = paths.every(path => this.fileSelected[path]);
+                this.fileSelected = allSelected ? {} : Object.fromEntries(paths.map(path => [path, true]));
+            },
+
+            clearFileSelection() {
+                this.fileSelect = false;
+                this.fileSelected = {};
+            },
+
+            // the row menu sits inside the explorer, so it moves with the drawer or page around it
+            fileMenuAt(explorer, trigger, row) {
+                const box = explorer.getBoundingClientRect(), at = trigger.getBoundingClientRect();
+                const below = at.bottom - box.top;
+                return {row, right: Math.max(4, box.right - at.right),
+                        ...(below + 250 > box.height ? {bottom: box.bottom - at.top} : {top: below})};
             },
 
             async downloadWorkspaceZip(workspace) {

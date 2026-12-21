@@ -163,16 +163,15 @@ class PiCoder(core.module.Module):
                         context_window = resolved_ctx
                 except (ValueError, TypeError):
                     pass
-            if hasattr(api, "supports_developer_role"):
-                use_developer_role = bool(api.supports_developer_role)
+            # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:10 +08:00 harness:Claude
+            # supports_developer_role reads the chat's active model; Pi may run a different one
+            if hasattr(api, "get_model_option"):
+                developer_role = api.get_model_option("use_developer_role", default=False, model_name=target_model)
+                use_developer_role = developer_role.strip().lower() in ("1", "true", "yes", "on") \
+                    if isinstance(developer_role, str) else bool(developer_role)
             rejected = getattr(api, "_extras_rejected", None)
             if isinstance(rejected, set) and ((api_url or "").rstrip("/"), target_model) in rejected:
                 omit_chat_template_kwargs = True
-
-        if context_window == 131072:
-            cfg_ctx = core.config.get("model", "context_length")
-            if cfg_ctx and str(cfg_ctx).isdigit():
-                context_window = int(cfg_ctx)
 
         global_enable_thinking = bool(core.config.get("model", "enable_thinking", default=True))
         standard_efforts = {"minimal", "low", "medium", "high", "xhigh", "max"}
@@ -581,8 +580,16 @@ class PiCoder(core.module.Module):
         # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 09:10 +08:00 harness:Claude
         api = getattr(self.manager, "API", None)
         opts = self._runner_options()
+        models = await self._chat_model_ids()
+        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:10 +08:00 harness:Claude
+        # what "auto" thinking follows: each model's thinking effort from the API settings
+        efforts = {}
+        for model_id in models:
+            _, model_entry = api.find_provider_for_model(model_id) if hasattr(api, "find_provider_for_model") else (None, None)
+            efforts[model_id] = str((model_entry or {}).get("thinking_effort") or "default")
         return self.result({
-            "models": await self._chat_model_ids(),
+            "models": models,
+            "thinking_efforts": efforts,
             "active": (api.get_model() if api and hasattr(api, "get_model") else "") or "",
             "model_override": opts["model_override"],
             "provider_override": opts["provider_override"],
@@ -835,6 +842,40 @@ class PiCoder(core.module.Module):
             })
         except (runner.PiCoderError, OSError) as error:
             return self.result(str(error), success=False)
+
+    # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 21:40 +08:00 harness:Claude
+    def _project_file_op(self, operation: str, body, *args):
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        opts = self._runner_options()
+        try:
+            return self.result(getattr(self.runner, operation)(
+                str(body.get("workspace") or "").strip(), *args,
+                configured_root=opts["configured_root"], allowed_paths_raw=opts["allowed_paths_raw"],
+            ))
+        except (runner.PiCoderError, OSError) as error:
+            return self.result(str(error), success=False)
+
+    @webui.route("delete_files", method="POST", admin_only=True)
+    async def _route_delete_files(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        return self._project_file_op("delete_project_paths", body, body.get("paths"))
+
+    @webui.route("move_file", method="POST", admin_only=True)
+    async def _route_move_file(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        return self._project_file_op("move_project_path", body, body.get("path"), body.get("new_path"))
+
+    @webui.route("create_file", method="POST", admin_only=True)
+    async def _route_create_file(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        return self._project_file_op("create_project_entry", body, body.get("path"), bool(body.get("folder")))
+
+    @webui.route("upload_file", method="POST", admin_only=True)
+    async def _route_upload_file(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        return self._project_file_op("upload_project_file", body, body.get("path"), body.get("content"),
+                                     bool(body.get("overwrite")))
 
     @webui.route("delete_session", method="POST", admin_only=True)
     async def _route_delete_session(self, body=None, query=None):

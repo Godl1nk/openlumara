@@ -46,40 +46,101 @@
 {% endmacro %}
 
 {% macro pi_file_explorer() %}
-<div class="pi-explorer" :class="{ 'has-preview': $store.piCoder.filePreview }">
+{# -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 21:40 +08:00 harness:Claude #}
+{# fileMenu is per explorer, so the drawer and the page never open each other's menu #}
+<div class="pi-explorer" :class="{ 'has-preview': $store.piCoder.filePreview }"
+     x-data="{ fileMenu: null, dropping: false }">
     <div class="pi-explorer-tree">
         <div class="pi-explorer-bar">
             <input type="search" class="pi-filter-input" placeholder="Filter files…" aria-label="Filter files"
                    x-model="$store.piCoder.filesFilter">
+            <button type="button" class="pi-btn pi-btn-xs" title="New file, new folder or upload" aria-label="Add files"
+                    :disabled="!$store.piCoder.filesWorkspace"
+                    @click.stop="fileMenu = $store.piCoder.fileMenuAt($root, $el, {type: 'dir', path: '', name: ''})">+</button>
+            <button type="button" class="pi-btn pi-btn-xs" title="Select files to delete" :aria-pressed="String($store.piCoder.fileSelect)"
+                    @click="$store.piCoder.fileSelect ? $store.piCoder.clearFileSelection() : $store.piCoder.fileSelect = true">Select</button>
             <button type="button" class="pi-btn pi-btn-xs" title="Expand all folders"
                     @click="$store.piCoder.setAllDirs(true)">Expand</button>
             <button type="button" class="pi-btn pi-btn-xs" title="Collapse all folders"
                     @click="$store.piCoder.setAllDirs(false)">Collapse</button>
         </div>
+        <div class="pi-select-bar" x-show="$store.piCoder.fileSelect" x-cloak>
+            <span x-text="$store.piCoder.selectedFilePaths().length + ' selected'"></span>
+            <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.selectAllFiles()">All</button>
+            <button type="button" class="pi-btn pi-btn-xs pi-btn-danger"
+                    :disabled="!$store.piCoder.selectedFilePaths().length"
+                    @click="$store.piCoder.deleteFiles($store.piCoder.selectedFilePaths())">Delete</button>
+            <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.clearFileSelection()">Done</button>
+        </div>
         <template x-if="$store.piCoder.filesError">
             <div class="pi-error-box" x-text="$store.piCoder.filesError"></div>
         </template>
-        <div class="pi-tree" role="tree" aria-label="Project files">
+        <div class="pi-tree" role="tree" aria-label="Project files" :class="{ 'is-drop': dropping }"
+             @scroll.passive="fileMenu = null"
+             @dragover.prevent="dropping = $event.dataTransfer.types.includes('Files')"
+             @dragleave.self="dropping = false"
+             @drop.prevent="dropping = false; $store.piCoder.uploadFiles('', [...$event.dataTransfer.files])">
             <template x-for="row in $store.piCoder.treeRows()" :key="row.key">
-                <button type="button" role="treeitem"
-                        class="pi-tree-item"
-                        :class="{ 'is-dir': row.type === 'dir', 'is-open': row.open, 'is-skipped': row.skipped,
-                                  'is-active': row.type === 'file' && $store.piCoder.filePreview?.path === row.path }"
-                        :data-kind="row.kind || ''"
-                        :style="`--depth: ${row.depth}`"
-                        :aria-expanded="row.type === 'dir' ? String(Boolean(row.open)) : null"
-                        :title="row.skipped ? row.path + ' (not indexed: build output or dependencies)' : row.path"
-                        @click="row.type === 'dir' ? $store.piCoder.toggleDir(row.path) : $store.piCoder.viewFile($store.piCoder.filesWorkspace, row.path)">
-                    <span class="pi-tree-caret" aria-hidden="true"></span>
-                    <span class="pi-tree-icon"><template x-if="row.type === 'dir'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></template><template x-if="row.type !== 'dir'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg></template></span>
-                    <span class="pi-tree-name" x-text="row.name"></span>
-                    <span class="pi-tree-meta"
-                          x-text="row.type === 'dir' ? (row.skipped ? 'skipped' : row.count) : $store.piCoder.formatBytes(row.size)"></span>
-                </button>
+                <div class="pi-tree-row" :class="{ 'is-selected': $store.piCoder.isFileSelected(row.path) }"
+                     @contextmenu.prevent="fileMenu = $store.piCoder.fileMenuAt($root, $el, row)"
+                     @drop.prevent.stop="dropping = false; $store.piCoder.uploadFiles(row.type === 'dir' ? row.path : row.path.split('/').slice(0, -1).join('/'), [...$event.dataTransfer.files])">
+                    <input type="checkbox" class="pi-tree-check" x-show="$store.piCoder.fileSelect"
+                           :aria-label="'Select ' + row.path"
+                           :checked="$store.piCoder.isFileSelected(row.path)"
+                           @change="$store.piCoder.toggleFileSelected(row.path)">
+                    <button type="button" role="treeitem"
+                            class="pi-tree-item"
+                            :class="{ 'is-dir': row.type === 'dir', 'is-open': row.open, 'is-skipped': row.skipped,
+                                      'is-active': row.type === 'file' && $store.piCoder.filePreview?.path === row.path }"
+                            :data-kind="row.kind || ''"
+                            :style="`--depth: ${row.depth}`"
+                            :aria-expanded="row.type === 'dir' ? String(Boolean(row.open)) : null"
+                            :title="row.skipped ? row.path + ' (not indexed: build output or dependencies)' : row.path"
+                            @keydown.delete.prevent="$store.piCoder.deleteFiles([row.path])"
+                            @keydown.f2.prevent="$store.piCoder.renameFile(row.path)"
+                            @click="$event.ctrlKey || $event.metaKey ? $store.piCoder.toggleFileSelected(row.path)
+                                    : row.type === 'dir' ? $store.piCoder.toggleDir(row.path) : $store.piCoder.viewFile($store.piCoder.filesWorkspace, row.path)">
+                        <span class="pi-tree-caret" aria-hidden="true"></span>
+                        <span class="pi-tree-icon"><template x-if="row.type === 'dir'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></template><template x-if="row.type !== 'dir'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg></template></span>
+                        <span class="pi-tree-name" x-text="row.name"></span>
+                        <span class="pi-tree-meta"
+                              x-text="row.type === 'dir' ? (row.skipped ? 'skipped' : row.count) : $store.piCoder.formatBytes(row.size)"></span>
+                    </button>
+                    <button type="button" class="pi-tree-more" :aria-label="'Actions for ' + row.path" title="Actions"
+                            @click.stop="fileMenu = $store.piCoder.fileMenuAt($root, $el, row)">&hellip;</button>
+                </div>
             </template>
         </div>
         <div class="pi-empty pi-tree-empty" x-show="!$store.piCoder.filesError && !$store.piCoder.treeRows().length">
-            <p x-text="$store.piCoder.filesFilter ? 'No matching files.' : ($store.piCoder.filesLoading ? 'Loading files…' : 'This project is empty.')"></p>
+            <p x-text="$store.piCoder.filesFilter ? 'No matching files.' : ($store.piCoder.filesLoading ? 'Loading files…' : 'This project is empty. Drop files here or use +.')"></p>
+        </div>
+        <div class="pi-file-menu" role="menu" x-show="fileMenu" x-cloak
+             :style="fileMenu && `right:${fileMenu.right}px;` + (fileMenu.top != null ? `top:${fileMenu.top}px` : `bottom:${fileMenu.bottom}px`)"
+             @click.outside="fileMenu = null" @keydown.escape.stop="fileMenu = null" @click="fileMenu = null">
+            <template x-if="fileMenu">
+                <div>
+                    <template x-if="fileMenu.row.type === 'dir' && !fileMenu.row.skipped">
+                        <div>
+                            <button type="button" role="menuitem" @click="$store.piCoder.createFileEntry(fileMenu.row.path, false)">New file</button>
+                            <button type="button" role="menuitem" @click="$store.piCoder.createFileEntry(fileMenu.row.path, true)">New folder</button>
+                            <button type="button" role="menuitem" @click="$store.piCoder.pickUpload(fileMenu.row.path)">Upload files</button>
+                        </div>
+                    </template>
+                    <template x-if="fileMenu.row.path">
+                        <div>
+                            <button type="button" role="menuitem" x-show="fileMenu.row.type === 'file'"
+                                    @click="$store.piCoder.downloadFile($store.piCoder.filesWorkspace, fileMenu.row.path)">Download</button>
+                            <button type="button" role="menuitem" x-show="$store.piCoder.pageOpen"
+                                    @click="$store.piCoder.mentionInTask(fileMenu.row.path)">Mention in task</button>
+                            <button type="button" role="menuitem" @click="$store.piCoder.copyFilePath(fileMenu.row.path)">Copy path</button>
+                            <button type="button" role="menuitem" @click="$store.piCoder.renameFile(fileMenu.row.path)">Rename / move <kbd>F2</kbd></button>
+                            <button type="button" role="menuitem" @click="$store.piCoder.toggleFileSelected(fileMenu.row.path)">Select</button>
+                            <button type="button" role="menuitem" class="is-danger"
+                                    @click="$store.piCoder.deleteFiles([fileMenu.row.path])">Delete <kbd>Del</kbd></button>
+                        </div>
+                    </template>
+                </div>
+            </template>
         </div>
         <div class="pi-tree-foot pi-muted pi-small" x-show="$store.piCoder.filesList.length">
             <span x-text="$store.piCoder.treeSummary()"></span>
@@ -667,7 +728,7 @@
                         <label class="pi-pill" title="How hard Pi thinks before acting">
                             <span class="pi-pill-key">Thinking</span>
                             <select aria-label="Thinking level" x-model="$store.piCoder.composer.thinking" @change="$store.piCoder.saveRunPrefs()">
-                                <option value="auto">auto</option>
+                                <option value="auto" x-text="$store.piCoder.autoThinkingLabel()">auto</option>
                                 <option value="off">off</option>
                                 <option value="minimal">minimal</option>
                                 <option value="low">low</option>
