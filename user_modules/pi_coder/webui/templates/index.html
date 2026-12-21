@@ -81,7 +81,7 @@
              @dragleave.self="dropping = false"
              @drop.prevent="dropping = false; $store.piCoder.uploadFiles('', [...$event.dataTransfer.files])">
             <template x-for="row in $store.piCoder.treeRows()" :key="row.key">
-                <div class="pi-tree-row" :class="{ 'is-selected': $store.piCoder.isFileSelected(row.path) }"
+                <div class="pi-tree-line" :class="{ 'is-selected': $store.piCoder.isFileSelected(row.path) }"
                      @contextmenu.prevent="fileMenu = $store.piCoder.fileMenuAt($root, $el, row)"
                      @drop.prevent.stop="dropping = false; $store.piCoder.uploadFiles(row.type === 'dir' ? row.path : row.path.split('/').slice(0, -1).join('/'), [...$event.dataTransfer.files])">
                     <input type="checkbox" class="pi-tree-check" x-show="$store.piCoder.fileSelect"

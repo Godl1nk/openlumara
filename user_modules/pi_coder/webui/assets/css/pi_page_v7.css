@@ -794,10 +794,12 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
 /* -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 21:40 +08:00 harness:Claude
    explorer file actions: row menu, multi-select and drop-to-upload */
 .pi-explorer { position: relative; }
-.pi-tree-row { display: flex; align-items: center; border-radius: 6px; }
-.pi-tree-row > .pi-tree-item { flex: 1 1 auto; min-width: 0; }
-.pi-tree-row:hover > .pi-tree-item:not(.is-active) { background: var(--pi-hover, var(--bg-tertiary)); }
-.pi-tree-row.is-selected { background: color-mix(in srgb, var(--accent, #60a5fa) 14%, transparent); }
+.pi-explorer-bar { flex-wrap: wrap; }
+.pi-explorer-bar .pi-filter-input { flex: 1 1 120px; }
+.pi-tree-line { display: flex; align-items: center; border-radius: 6px; }
+.pi-tree-line > .pi-tree-item { flex: 1 1 auto; min-width: 0; }
+.pi-tree-line:hover > .pi-tree-item:not(.is-active) { background: var(--pi-hover, var(--bg-tertiary)); }
+.pi-tree-line.is-selected { background: color-mix(in srgb, var(--accent, #60a5fa) 14%, transparent); }
 .pi-tree-check { flex: 0 0 auto; margin: 0 2px 0 6px; accent-color: var(--accent, #60a5fa); }
 .pi-tree-more {
     flex: 0 0 26px;
@@ -809,7 +811,7 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
     cursor: pointer;
     opacity: 0;
 }
-.pi-tree-row:hover > .pi-tree-more, .pi-tree-row:focus-within > .pi-tree-more, .pi-tree-more:focus-visible { opacity: 1; }
+.pi-tree-line:hover > .pi-tree-more, .pi-tree-line:focus-within > .pi-tree-more, .pi-tree-more:focus-visible { opacity: 1; }
 .pi-tree-more:hover { background: var(--pi-hover, var(--bg-tertiary)); color: var(--text-primary); }
 @media (hover: none) { .pi-tree-more { opacity: .7; } }
 .pi-tree.is-drop { outline: 2px dashed var(--accent, #60a5fa); outline-offset: -4px; border-radius: 8px; }
