@@ -246,6 +246,15 @@ body:has(.sidebar-resizer:active) {
         /* the scrollable tab row rides next to the fixed footer */
         flex: 1;
         min-width: 0;
+        gap: 0;
+    }
+
+    /* -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-22 10:45 +08:00 harness:Claude */
+    /* tabs shrink so a phone shows them all; the row only scrolls once they hit min-width */
+    .sidebar-tab-list .sidebar-tab {
+        flex: 0 1 44px;
+        min-width: 28px;
+        width: auto;
     }
 
     .sidebar-tabbar-footer {
