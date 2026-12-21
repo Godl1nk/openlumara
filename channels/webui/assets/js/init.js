@@ -7,8 +7,13 @@ document.body.classList.toggle('no-frosted', localStorage.getItem('frostedGlassE
 
 document.addEventListener('contextmenu', (event) => event.preventDefault(), true);
 
+// -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 23:40 +08:00 harness:Claude
+// only landing back on the first entry re-pushes; re-pushing on every popstate also trapped back inside #hash pages
+history.replaceState({ backGuard: true }, '', location.href);
 history.pushState(null, '', location.href);
-window.addEventListener('popstate', () => history.pushState(null, '', location.href));
+window.addEventListener('popstate', (event) => {
+    if (event.state?.backGuard) history.pushState(null, '', location.href);
+});
 
 document.addEventListener('alpine:init', async () => {
     /*

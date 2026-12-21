@@ -558,7 +558,7 @@
                 <small>Create one, then tell Pi what to build.</small>
             </div>
         </nav>
-        <a class="pi-back-link" href="#" @click.prevent="$store.piCoder.closePage()">&larr; Back to chat</a>
+        <a class="pi-back-link" href="#">&larr; Back to chat</a>
     </aside>
 
     <!-- one project -->
@@ -579,7 +579,7 @@
                         @click="$store.piCoder.downloadWorkspaceZip($store.piCoder.project)">ZIP</button>
                 <button type="button" class="pi-btn pi-btn-danger" x-show="$store.piCoder.currentProject()?.scope === 'sandbox'"
                         @click="$store.piCoder.deleteWorkspace($store.piCoder.project)">Delete</button>
-                <a class="pi-btn pi-page-close" href="#" aria-label="Back to chat" @click.prevent="$store.piCoder.closePage()">&times;</a>
+                <a class="pi-btn pi-page-close" href="#" aria-label="Back to chat">&times;</a>
             </div>
         </header>
 
