@@ -39,7 +39,7 @@
     </template>
     <template x-if="!$store.piCoder.filePreview?.is_image">
         <div class="pi-code-scroll"
-             x-html="$store.piCoder.renderCode($store.piCoder.filePreview?.content || '', $store.piCoder.filePreview?.path || '')"></div>
+             x-pi-html="$store.piCoder.renderCode($store.piCoder.filePreview?.content || '', $store.piCoder.filePreview?.path || '')"></div>
     </template>
 </div>
 {% endmacro %}
@@ -194,19 +194,19 @@
                                  x-show="$store.piCoder.stepExpanded(step)">
                                 <template x-if="step.patch && step.patch.kind === 'diff'">
                                     <div class="pi-diff-lines"
-                                         x-html="$store.piCoder.renderDiff(step.patch.diff, step.summary)"></div>
+                                         x-pi-html="$store.piCoder.renderDiff(step.patch.diff, step.summary)"></div>
                                 </template>
                                 <template x-if="step.patch && step.patch.kind === 'edit'">
                                     <div class="pi-diff-lines"
-                                         x-html="$store.piCoder.renderEditPatch(step.patch, step.summary)"></div>
+                                         x-pi-html="$store.piCoder.renderEditPatch(step.patch, step.summary)"></div>
                                 </template>
                                 <template x-if="step.patch && step.patch.kind === 'write'">
                                     <div class="pi-code-scroll"
-                                         x-html="$store.piCoder.renderCode(step.patch.content, step.summary, 28)"></div>
+                                         x-pi-html="$store.piCoder.renderCode(step.patch.content, step.summary, 28)"></div>
                                 </template>
                                 <pre class="pi-step-out"
                                      x-show="step.output_preview && !(step.patch && step.patch.kind === 'diff')"
-                                     x-html="$store.piCoder.renderAnsi(step.output_preview)"></pre>
+                                     x-pi-html="$store.piCoder.renderAnsi(step.output_preview)"></pre>
                                 <div class="pi-term-images" x-show="(step.images || []).length > 0">
                                     <template x-for="img in step.images || []" :key="img.path || img.capture">
                                         <button type="button" class="pi-img-thumb" @click="$store.piCoder.openLightbox(img)">
@@ -224,13 +224,13 @@
 
             <div class="pi-section" x-show="$store.piCoder.selected.git_diff">
                 <div class="pi-section-title">Git Diff</div>
-                <div class="pi-git-block" x-html="$store.piCoder.renderGitDiff($store.piCoder.selected.git_diff)"></div>
+                <div class="pi-git-block" x-pi-html="$store.piCoder.renderGitDiff($store.piCoder.selected.git_diff)"></div>
             </div>
 
             <div class="pi-section" x-show="$store.piCoder.selected.assistant_text || $store.piCoder.selected.live_text">
                 <div class="pi-section-title">Pi Output</div>
                 <article class="pi-output-md"
-                         x-html="$store.piCoder.renderMarkdown($store.piCoder.selected.assistant_text || $store.piCoder.selected.live_text)"></article>
+                         x-pi-html="$store.piCoder.renderMarkdown($store.piCoder.selected.assistant_text || $store.piCoder.selected.live_text)"></article>
             </div>
         </div>
     </template>

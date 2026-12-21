@@ -73,8 +73,9 @@ class PiCoder(core.module.Module):
     async def on_ready(self):
         if getattr(self, "runner", None) is None:
             self.runner = runner.PiCoderRunner(core.get_data_path(""))
-        # strong refs: the event loop only keeps weak ones to tasks
-        self._direct_runs = set()
+        # strong refs: the event loop only keeps weak ones to tasks; kept across re-readies
+        if getattr(self, "_direct_runs", None) is None:
+            self._direct_runs = set()
 
     async def on_shutdown(self):
         active_runner = getattr(self, "runner", None)
@@ -557,7 +558,7 @@ class PiCoder(core.module.Module):
             if job.done():
                 break
             await asyncio.sleep(0.05)
-        if job.done() and job.result():
+        if job.done() and not job.cancelled() and job.result():
             return self.result(job.result(), success=False)
         return self.result({"run_id": run_id})
 

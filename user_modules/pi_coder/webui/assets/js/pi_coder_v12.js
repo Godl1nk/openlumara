@@ -343,6 +343,66 @@
         return new Date(stamp * 1000).toLocaleDateString();
     }
 
+    // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 10:30 +08:00 harness:Claude
+    // polls hand back fresh objects every time; these keep unchanged data from re-rendering
+    const RENDER_CACHE_LIMIT = 200;
+    const RENDER_CACHE_MAX_KEY = 200000;
+    const RUN_CACHE_LIMIT = 40;
+    const renderCache = new Map();
+
+    // highlighting dominates a poll's cost, and most blocks repeat between polls
+    function cachedRender(kind, render, ...args) {
+        const key = kind + "\u0000" + args.map(arg => String(arg ?? "")).join("\u0000");
+        if (key.length > RENDER_CACHE_MAX_KEY) return render(...args);
+        let html = renderCache.get(key);
+        if (html === undefined) {
+            html = render(...args);
+            if (renderCache.size >= RENDER_CACHE_LIMIT) renderCache.delete(renderCache.keys().next().value);
+        } else {
+            renderCache.delete(key);
+        }
+        renderCache.set(key, html);
+        return html;
+    }
+
+    const lastAssigned = new Map();
+    function assignIfChanged(store, key, value) {
+        const json = JSON.stringify(value ?? null);
+        const seen = lastAssigned.get(key);
+        if (seen && seen.json === json && Alpine.raw(store[key]) === seen.value) return;
+        lastAssigned.set(key, {json, value});
+        store[key] = value;
+    }
+
+    // an unchanged step keeps its object across polls, so x-for leaves its bindings idle
+    const stepMemory = new Map();
+    function shareSteps(detail) {
+        if (!detail?.run_id || !Array.isArray(detail.tool_events)) return detail;
+        const previous = stepMemory.get(detail.run_id) || new Map();
+        const next = new Map();
+        detail.tool_events = detail.tool_events.map(step => {
+            const json = JSON.stringify(step);
+            const seen = previous.get(step.id);
+            const kept = seen && seen.json === json ? seen.step : step;
+            next.set(step.id, {json, step: kept});
+            return kept;
+        });
+        stepMemory.delete(detail.run_id);
+        stepMemory.set(detail.run_id, next);
+        if (stepMemory.size > RUN_CACHE_LIMIT) stepMemory.delete(stepMemory.keys().next().value);
+        return detail;
+    }
+
+    // reading every dep keeps Alpine tracking them on a cache hit
+    const memoSlots = new Map();
+    function memo(slot, deps, compute) {
+        const hit = memoSlots.get(slot);
+        if (hit && hit.deps.every((dep, index) => dep === deps[index])) return hit.value;
+        const value = compute();
+        memoSlots.set(slot, {deps, value});
+        return value;
+    }
+
     function findPhotoTab(root = document) {
         const direct = root.querySelector(
             '.sidebar-tab[data-tab^="stable_diffusion/"], .sidebar-tab[data-tab*="gallery" i], .sidebar-tab[data-tab*="image" i]'
@@ -526,6 +586,7 @@
         if (!headEl || !wrapEl || !scrollEl || !jumpBtn) {
             container.dataset.piHeadSig = "";
             container.dataset.piBodySig = "";
+            renderedRuns.delete(container);
             container.innerHTML =
                 `<div class="pi-term-head"></div>` +
                 `<div class="pi-term-body-wrap">` +
@@ -558,8 +619,15 @@
         return { headEl, scrollEl, jumpBtn };
     }
 
+    // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 10:30 +08:00 harness:Claude
+    // terminal -> {run, images} it last showed; chat streaming syncs every frame, mostly with nothing new
+    const renderedRuns = new WeakMap();
+
     function renderInlineTerminal(container, run, store) {
         const { headEl, scrollEl, jumpBtn } = ensureTerminalChrome(container);
+        const last = renderedRuns.get(container);
+        if (run && last && last.run === run && last.images === store?.imageUrls) return;
+        renderedRuns.set(container, {run, images: store?.imageUrls});
 
         if (!run) {
             if (container.dataset.piHeadSig !== "connecting") {
@@ -635,12 +703,16 @@
         // Remove trailing cursor/error nodes temporarily so new entries append before them cleanly.
         let cursorEl = scrollEl.querySelector(":scope > .pi-term-cursor-line");
         let errEl = scrollEl.querySelector(":scope > .pi-term-error");
+        const slots = new Map();
+        for (const child of scrollEl.children) {
+            if (child.classList.contains("pi-term-slot")) slots.set(child.dataset.entryId, child);
+        }
 
         for (let idx = 0; idx < entries.length; idx++) {
             const item = entries[idx];
             const entryKey = String(item.id || `idx-${idx}`);
             const sig = entrySignature(item, store);
-            let slot = scrollEl.querySelector(`:scope > .pi-term-slot[data-entry-id="${CSS.escape(entryKey)}"]`);
+            let slot = slots.get(entryKey);
             if (!slot) {
                 const html = buildEntryHtml(item, wsRef, store);
                 if (!html) continue;
@@ -649,6 +721,7 @@
                 slot.dataset.entryId = entryKey;
                 slot.dataset.entrySig = sig;
                 slot.innerHTML = html;
+                slots.set(entryKey, slot);
                 if (errEl) scrollEl.insertBefore(slot, errEl);
                 else if (cursorEl) scrollEl.insertBefore(slot, cursorEl);
                 else scrollEl.appendChild(slot);
@@ -866,6 +939,18 @@
     }
 
     document.addEventListener("alpine:init", () => {
+        // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 10:30 +08:00 harness:Claude
+        // x-html rewrites its element on every re-evaluation; this one only when the markup changed
+        Alpine.directive("pi-html", (el, { expression }, { effect, evaluateLater }) => {
+            const evaluate = evaluateLater(expression);
+            effect(() => evaluate(value => {
+                const html = String(value ?? "");
+                if (el._piHtml === html) return;
+                el._piHtml = html;
+                el.innerHTML = html;
+            }));
+        });
+
         Alpine.store("piCoder", {
             open: false,
             tab: "live",
@@ -958,7 +1043,7 @@
                 };
 
                 document.addEventListener("visibilitychange", () => {
-                    if (!document.hidden && (this.open || this.active.length > 0)) {
+                    if (!document.hidden && (this.open || this.pageOpen || this.active.length > 0)) {
                         clearTimeout(this._watchTimer);
                         tick();
                     }
@@ -1003,31 +1088,31 @@
 
             // Exposed rich renderers for drawer templates
             renderMarkdown(source) {
-                return renderMarkdownHtml(source);
+                return cachedRender("md", renderMarkdownHtml, source);
             },
 
             renderCode(code, path, maxLines = 0) {
-                return renderCodeBlockHtml(code, path, maxLines);
+                return cachedRender("code", renderCodeBlockHtml, code, path, maxLines);
             },
 
             renderAnsi(text) {
-                return renderAnsiHtml(text);
+                return cachedRender("ansi", renderAnsiHtml, text);
             },
 
             renderDiff(diffText, path = "") {
-                return renderDiffHtml(diffText, path);
+                return cachedRender("diff", renderDiffHtml, diffText, path);
             },
 
             renderEditPatch(patch, path = "") {
                 if (!patch) return "";
                 let out = "";
-                if (patch.old) out += renderDiffHtml("- " + String(patch.old).replace(/\n/g, "\n- "), path);
-                if (patch.new) out += renderDiffHtml("+ " + String(patch.new).replace(/\n/g, "\n+ "), path);
+                if (patch.old) out += this.renderDiff("- " + String(patch.old).replace(/\n/g, "\n- "), path);
+                if (patch.new) out += this.renderDiff("+ " + String(patch.new).replace(/\n/g, "\n+ "), path);
                 return out;
             },
 
             renderGitDiff(diffText) {
-                return renderGitDiffHtml(diffText);
+                return cachedRender("git", renderGitDiffHtml, diffText);
             },
 
             activeWorkspaceLabel() {
@@ -1171,12 +1256,26 @@
                 await this.refresh(false);
             },
 
+            // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 10:30 +08:00 harness:Claude
+            // newest last; the oldest fall out so a long session doesn't hoard every transcript
+            _cacheRun(runId, detail) {
+                const next = {...this.runCache};
+                delete next[runId];
+                next[runId] = detail;
+                const ids = Object.keys(next);
+                for (const oldId of ids.slice(0, Math.max(0, ids.length - RUN_CACHE_LIMIT))) delete next[oldId];
+                this.runCache = next;
+            },
+
+            async _fetchRun(runId) {
+                return shareSteps(await simpleApiFetch(endpoint("run", {id: runId})));
+            },
+
             async fetchRunCached(runId) {
                 if (!runId || this._fetchingRuns[runId]) return;
                 this._fetchingRuns[runId] = true;
                 try {
-                    const detail = await simpleApiFetch(endpoint("run", {id: runId}));
-                    this.runCache = {...this.runCache, [runId]: detail};
+                    this._cacheRun(runId, await this._fetchRun(runId));
                     scheduleTerminalSync(this);
                 } catch (_) {
                     // Ignore missing historical runs.
@@ -1190,9 +1289,9 @@
                 this.selectedId = runId;
                 this.filePreview = null;
                 try {
-                    const detail = await simpleApiFetch(endpoint("run", {id: runId}));
+                    const detail = await this._fetchRun(runId);
                     this.selected = detail;
-                    this.runCache = {...this.runCache, [runId]: detail};
+                    this._cacheRun(runId, detail);
                 } catch (error) {
                     Alpine.store("ui").toast(errMsg(error));
                 }
@@ -1210,9 +1309,9 @@
                 try {
                     const data = await simpleApiFetch(endpoint("files", {workspace}));
                     this.filesWorkspace = data.workspace_path || workspace;
-                    this.filesList = data.files || [];
-                    this.filesDirs = data.dirs || [];
-                    this.filesSkipped = data.skipped_dirs || [];
+                    assignIfChanged(this, "filesList", data.files || []);
+                    assignIfChanged(this, "filesDirs", data.dirs || []);
+                    assignIfChanged(this, "filesSkipped", data.skipped_dirs || []);
                     this.filesTruncated = Boolean(data.truncated);
                 } catch (error) {
                     this.filesList = [];
@@ -1251,14 +1350,20 @@
             },
 
             treeRows() {
+                return memo("treeRows",
+                    [this.filesList, this.filesDirs, this.filesSkipped, this.filesFilter, this.treeOpen, this.filesWorkspace],
+                    () => this._buildTreeRows());
+            },
+
+            _buildTreeRows() {
                 const root = buildFileTree(this.filesList, this.filesDirs, this.filesSkipped);
                 const query = (this.filesFilter || "").trim().toLowerCase();
-                const memo = new Map();
+                const matchByDir = new Map();
                 const hasMatch = node => {
-                    if (!memo.has(node)) {
-                        memo.set(node, node.files.some(file => file.path.toLowerCase().includes(query)) || node.dirs.some(hasMatch));
+                    if (!matchByDir.has(node)) {
+                        matchByDir.set(node, node.files.some(file => file.path.toLowerCase().includes(query)) || node.dirs.some(hasMatch));
                     }
-                    return memo.get(node);
+                    return matchByDir.get(node);
                 };
                 const rows = [];
                 const walk = (node, depth) => {
@@ -1424,7 +1529,8 @@
             },
 
             currentProject() {
-                return this.workspaces.find(ws => samePath(ws.path, this.project)) || null;
+                return memo("currentProject", [this.workspaces, this.project],
+                    () => this.workspaces.find(ws => samePath(ws.path, this.project)) || null);
             },
 
             isCurrentProject(ws) {
@@ -1454,15 +1560,18 @@
             },
 
             projectRuns() {
-                return this.allRuns().filter(item => this._inProject(item));
+                return memo("projectRuns", [this.active, this.recent, this.workspaces, this.project],
+                    () => this.allRuns().filter(item => this._inProject(item)));
             },
 
             projectLiveRun() {
-                return this.active.find(item => this._inProject(item)) || null;
+                return memo("projectLiveRun", [this.active, this.workspaces, this.project],
+                    () => this.active.find(item => this._inProject(item)) || null);
             },
 
             projectSessions() {
-                return this.sessions.filter(sess => this._inProject(sess));
+                return memo("projectSessions", [this.sessions, this.workspaces, this.project],
+                    () => this.sessions.filter(sess => this._inProject(sess)));
             },
 
             runSubtitle(run) {
@@ -1903,21 +2012,21 @@
                     const snap = await simpleApiFetch(endpoint("status", wantDetail ? {} : {detail: "0"}));
                     this.piAvailable = snap.pi_available;
                     this.piError = snap.pi_error || "";
-                    this.binding = snap.binding || null;
-                    this.active = snap.active || [];
-                    this.recent = snap.recent || [];
-                    this.sessions = snap.sessions || [];
-                    this.workspaces = snap.workspaces || [];
+                    assignIfChanged(this, "binding", snap.binding || null);
+                    assignIfChanged(this, "active", snap.active || []);
+                    assignIfChanged(this, "recent", snap.recent || []);
+                    assignIfChanged(this, "sessions", snap.sessions || []);
+                    assignIfChanged(this, "workspaces", snap.workspaces || []);
                     syncSidebarButton(this);
 
                     const currentActiveId = this.activeRun?.run_id || "";
                     if (snap.active_detail && snap.active_detail.run_id) {
-                        this.activeDetail = snap.active_detail;
-                        this.runCache = {...this.runCache, [snap.active_detail.run_id]: snap.active_detail};
+                        this.activeDetail = shareSteps(snap.active_detail);
+                        this._cacheRun(snap.active_detail.run_id, snap.active_detail);
                     } else if (currentActiveId && (viewing || !sidebarCoversChat)) {
-                        const detail = await simpleApiFetch(endpoint("run", {id: currentActiveId}));
+                        const detail = await this._fetchRun(currentActiveId);
                         this.activeDetail = detail;
-                        this.runCache = {...this.runCache, [currentActiveId]: detail};
+                        this._cacheRun(currentActiveId, detail);
                     } else if (!currentActiveId) {
                         this.activeDetail = null;
                         if (prevActiveId) {
@@ -1940,9 +2049,9 @@
                         if (this.activeDetail && this.activeDetail.run_id === this.selectedId) {
                             this.selected = this.activeDetail;
                         } else if (forceDetail || this.selected?.status === "running" || this.selected?.run_id !== this.selectedId) {
-                            const detail = await simpleApiFetch(endpoint("run", {id: this.selectedId}));
+                            const detail = await this._fetchRun(this.selectedId);
                             this.selected = detail;
-                            this.runCache = {...this.runCache, [this.selectedId]: detail};
+                            this._cacheRun(this.selectedId, detail);
                         }
                     }
                     if (this.open && this.tab === "files" && !this.filesWorkspace && this.workspaces.length > 0) {

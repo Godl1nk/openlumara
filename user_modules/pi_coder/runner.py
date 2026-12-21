@@ -1051,7 +1051,8 @@ class PiCoderRunner:
             if item is not None:
                 item["sessions"] += 1
         for state in self._runs.values():
-            item = _touch(state.workspace_path, time.time(), state.task)
+            # started_at, not now: a ticking value would change the list on every poll
+            item = _touch(state.workspace_path, state.started_at, state.task)
             if item is not None and state.status == "running":
                 item["running"] += 1
                 item["runs"] += 1

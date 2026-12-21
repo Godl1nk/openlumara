@@ -1,7 +1,10 @@
 /* -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 09:10 +08:00 harness:Claude */
 /* Pi page (#pi) and the folder tree shared with the drawer.
-   Colours come from the active theme; motion is off under prefers-reduced-motion
-   and glass is off under body.no-frosted, same as the rest of the WebUI. */
+   Colours come from the active theme; motion is off under prefers-reduced-motion,
+   and surfaces turn opaque under body.no-frosted, same as the rest of the WebUI.
+   -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 10:30 +08:00 harness:Claude
+   Looping animations stick to transform/opacity so they stay on the compositor;
+   no backdrop-filter, the panels sit on a static background and blur bought nothing. */
 
 @property --pi-angle {
     syntax: "<angle>";
@@ -17,13 +20,11 @@
     --pi-surface: color-mix(in srgb, var(--bg-secondary) 74%, transparent);
     --pi-surface-strong: color-mix(in srgb, var(--bg-secondary) 90%, transparent);
     --pi-hover: color-mix(in srgb, var(--bg-tertiary) 80%, transparent);
-    --pi-frost: blur(14px) saturate(1.35);
     --pi-ease: cubic-bezier(.2, .8, .2, 1);
 }
 body.no-frosted :is(.pi-page, .pi-drawer) {
     --pi-surface: var(--bg-secondary);
     --pi-surface-strong: var(--bg-secondary);
-    --pi-frost: none;
 }
 
 @keyframes pi-page-in {
@@ -45,9 +46,9 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
     from { transform: translateX(-100%); }
     to { transform: translateX(100%); }
 }
-@keyframes pi-halo {
-    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pi-live) 55%, transparent); }
-    100% { box-shadow: 0 0 0 10px transparent; }
+@keyframes pi-ping {
+    from { transform: scale(1); opacity: .55; }
+    to { transform: scale(3.2); opacity: 0; }
 }
 @keyframes pi-breathe {
     0%, 100% { opacity: 1; }
@@ -124,8 +125,6 @@ body:has(#main-wrapper.pi-page-open) #sidebar-fab { visibility: hidden; }
     padding: 14px 10px 10px;
     border-right: 1px solid var(--border-color);
     background: var(--pi-surface);
-    backdrop-filter: var(--pi-frost);
-    -webkit-backdrop-filter: var(--pi-frost);
 }
 .pi-projects-head {
     display: flex;
@@ -264,8 +263,6 @@ body:has(#main-wrapper.pi-page-open) #sidebar-fab { visibility: hidden; }
     gap: 10px;
     padding: 12px 16px;
     background: var(--pi-surface);
-    backdrop-filter: var(--pi-frost);
-    -webkit-backdrop-filter: var(--pi-frost);
 }
 .pi-project-head::after {
     content: "";
@@ -396,12 +393,20 @@ body:has(#main-wrapper.pi-page-open) #sidebar-fab { visibility: hidden; }
     animation: pi-rise .3s var(--pi-ease) both;
 }
 .pi-live-orb {
+    position: relative;
     flex: 0 0 9px;
     width: 9px;
     height: 9px;
     border-radius: 50%;
     background: var(--pi-live);
-    animation: pi-halo 1.6s ease-out infinite;
+}
+.pi-live-orb::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: inherit;
+    animation: pi-ping 1.6s ease-out infinite;
 }
 .pi-live-text { display: flex; gap: 8px; min-width: 0; flex: 1 1 auto; white-space: nowrap; overflow: hidden; }
 .pi-live-text .pi-muted { overflow: hidden; text-overflow: ellipsis; }
@@ -470,7 +475,8 @@ body:has(#main-wrapper.pi-page-open) #sidebar-fab { visibility: hidden; }
 .pi-tag-direct { background: var(--bg-tertiary); color: var(--text-secondary); }
 .pi-tag-host { background: rgba(250, 204, 21, .14); color: #facc15; }
 
-/* spinning conic border on whatever is live, same idea as the WebUI's running tool calls */
+/* glowing border on whatever is live; only the small run row spins, since animating
+   --pi-angle repaints every frame and is cheap only on a small box */
 .pi-run-row[data-status="running"]::before,
 .pi-page .pi-detail[data-status="running"] > .pi-meta-block::before,
 .pi-composer.is-running .pi-composer-box::before {
@@ -480,10 +486,14 @@ body:has(#main-wrapper.pi-page-open) #sidebar-fab { visibility: hidden; }
     border-radius: inherit;
     padding: 1px;
     pointer-events: none;
-    background: conic-gradient(from var(--pi-angle), transparent 0 50%, var(--pi-live) 70%, var(--pi-accent) 85%, transparent);
+    background: linear-gradient(120deg, var(--pi-live), var(--pi-accent) 50%, var(--pi-live));
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask-composite: xor;
     mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    animation: pi-breathe 2.4s ease-in-out infinite;
+}
+.pi-run-row[data-status="running"]::before {
+    background: conic-gradient(from var(--pi-angle), transparent 0 50%, var(--pi-live) 70%, var(--pi-accent) 85%, transparent);
     animation: pi-spin 2.6s linear infinite;
 }
 .pi-page .pi-detail { animation: pi-rise .3s var(--pi-ease) both; }
@@ -526,8 +536,6 @@ body:has(#main-wrapper.pi-page-open) #sidebar-fab { visibility: hidden; }
     border: 1px solid var(--border-color);
     border-radius: var(--radius-lg, 14px);
     background: var(--pi-surface-strong);
-    backdrop-filter: var(--pi-frost);
-    -webkit-backdrop-filter: var(--pi-frost);
     box-shadow: 0 10px 34px rgba(0, 0, 0, .28);
     transition: border-color .2s ease, box-shadow .25s ease;
 }
@@ -849,8 +857,7 @@ body:has(#main-wrapper.pi-page-open) #sidebar-fab { visibility: hidden; }
         position: absolute;
         inset: 0;
         z-index: 15;
-        background: rgba(0, 0, 0, .45);
-        backdrop-filter: blur(2px);
+        background: rgba(0, 0, 0, .5);
         opacity: 0;
         pointer-events: none;
         transition: opacity .25s ease;
