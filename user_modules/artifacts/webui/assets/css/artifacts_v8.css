@@ -50,8 +50,9 @@
 }
 
 /* Chat inline Artifact card */
-.message-buttons:has(> .art-output-row) { flex-wrap: wrap; row-gap: 0; }
-.art-output-row { flex: 0 0 100%; min-width: 0; }
+/* -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 20:55 +08:00 harness:Claude
+   the row sits in the message's column flex (chat/message_timestamp.html slot); stretch keeps it message-wide */
+.art-output-row { align-self: stretch; min-width: 0; }
 .art-chat-card {
     display: flex;
     align-items: stretch;

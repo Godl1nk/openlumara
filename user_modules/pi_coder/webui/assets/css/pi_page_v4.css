@@ -74,7 +74,6 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
     background: none;
     box-shadow: none;
 }
-body:has(#main-wrapper.pi-page-open) #sidebar-fab { visibility: hidden; }
 .pi-sidebar-nav[aria-current="page"] {
     color: var(--pi-accent, var(--accent));
     box-shadow: inset 2px 0 0 var(--accent, #60a5fa);
