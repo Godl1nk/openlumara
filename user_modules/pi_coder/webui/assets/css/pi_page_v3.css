@@ -496,6 +496,10 @@ body:has(#main-wrapper.pi-page-open) #sidebar-fab { visibility: hidden; }
     background: conic-gradient(from var(--pi-angle), transparent 0 50%, var(--pi-live) 70%, var(--pi-accent) 85%, transparent);
     animation: pi-spin 2.6s linear infinite;
 }
+/* -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 19:40 +08:00 harness:Claude
+   a finished run leads with its result; while running, the live output stays below the activity */
+.pi-detail > .pi-meta-block { order: -2; }
+.pi-detail:not([data-status="running"]) > .pi-output-section { order: -1; }
 .pi-page .pi-detail { animation: pi-rise .3s var(--pi-ease) both; }
 .pi-page .pi-detail > * { animation: pi-rise .35s var(--pi-ease) both; }
 .pi-page .pi-detail > :nth-child(2) { animation-delay: 40ms; }
@@ -682,8 +686,14 @@ body:has(#main-wrapper.pi-page-open) #sidebar-fab { visibility: hidden; }
     padding: 12px;
 }
 .pi-explorer.has-preview .pi-explorer-tree { display: none; }
-.pi-explorer.has-preview .pi-explorer-preview { display: block; }
+.pi-explorer.has-preview .pi-explorer-preview { display: flex; flex-direction: column; }
 .pi-explorer-preview .pi-file-preview { animation: pi-rise .25s var(--pi-ease) both; border-radius: var(--radius-md, 10px); overflow: hidden; }
+/* -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 19:10 +08:00 harness:Claude
+   the explorer's preview fills the pane instead of the 280px box used inside run steps */
+.pi-explorer-preview .pi-file-preview { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.pi-explorer-preview .pi-file-preview-head { flex: 0 0 auto; }
+.pi-explorer-preview .pi-code-scroll { flex: 1 1 auto; min-height: 0; max-height: none; }
+.pi-explorer-preview .pi-img-preview-box { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .pi-explorer-bar {
     flex: 0 0 auto;
     display: flex;
@@ -801,7 +811,7 @@ body:has(#main-wrapper.pi-page-open) #sidebar-fab { visibility: hidden; }
 @container (min-width: 720px) {
     .pi-explorer-tree { flex: 0 0 clamp(250px, 34%, 380px); border-right: 1px solid var(--border-color); }
     .pi-explorer.has-preview .pi-explorer-tree { display: flex; }
-    .pi-explorer-preview { display: block; }
+    .pi-explorer-preview { display: flex; flex-direction: column; }
     .pi-preview-back { display: none; }
 }
 

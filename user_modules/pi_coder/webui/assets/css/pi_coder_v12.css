@@ -770,36 +770,51 @@
 }
 
 /* Rich code viewer with line numbers */
+/* -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 19:10 +08:00 harness:Claude
+   gutter + code as two <pre>s; contain keeps a big preview from being re-laid out with the page */
 .pi-code-scroll {
     max-height: 280px;
     overflow: auto;
     background: #0b0d12;
+    contain: content;
 }
 .pi-code-lines {
-    display: table;
-    width: 100%;
+    display: flex;
+    width: max-content;
+    min-width: 100%;
     padding: 6px 0;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: .74rem;
     line-height: 1.48;
     color: #e5e7eb;
 }
-.pi-code-row { display: table-row; }
-.pi-ln {
-    display: table-cell;
-    width: 1%;
+.pi-code-lines > pre {
+    margin: 0;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font: inherit;
+    line-height: inherit;
+    white-space: pre;
+    word-break: normal;
+    max-height: none;
+    overflow: visible;
+}
+.pi-code-lines > .pi-ln {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    flex: none;
     min-width: 28px;
     padding: 0 10px 0 8px;
     text-align: right;
     user-select: none;
     color: #6b7280;
+    background: #0b0d12;
     border-inline-end: 1px solid rgba(255, 255, 255, .06);
 }
-.pi-code-cell {
-    display: table-cell;
-    padding: 0 10px;
-    white-space: pre;
-}
+.pi-code-lines > .pi-code-cell { flex: 1 1 auto; }
 .pi-code-more {
     padding: 4px 10px;
     color: #9ca3af;

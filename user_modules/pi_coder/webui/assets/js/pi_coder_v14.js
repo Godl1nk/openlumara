@@ -45,51 +45,69 @@
         return esc(src);
     }
 
-    // Split hljs-highlighted HTML into lines while properly closing/reopening span tags across line breaks.
-    function splitHighlightedLines(html) {
+    // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 19:10 +08:00 harness:Claude
+    // A bundled/minified line of 60k chars full of highlight spans takes the browser ~0.7s to lay
+    // out (and again on every later relayout); the same text cut into short pieces takes ~15ms.
+    const CODE_PIECE_CHARS = 200;
+    const MINIFIED_LINE_CHARS = 1000;
+
+    // Splits highlighted HTML into visual lines of at most maxChars visible chars, closing and
+    // reopening spans across each break. `continued` marks the later pieces of a cut line.
+    function splitHighlightedLines(html, maxChars = Infinity) {
         const lines = [];
         const openTags = [];
         let current = "";
-        const tokenRe = /(<span\b[^>]*>|<\/span>|\n)/g;
-        let lastIdx = 0;
-        let match;
-        while ((match = tokenRe.exec(html)) !== null) {
-            current += html.slice(lastIdx, match.index);
-            const tok = match[0];
-            if (tok === "\n") {
-                current += "</span>".repeat(openTags.length);
-                lines.push(current);
-                current = openTags.join("");
-            } else if (tok === "</span>") {
-                if (openTags.length) openTags.pop();
-                current += tok;
+        let visible = 0;
+        let continued = false;
+        const push = nextContinued => {
+            lines.push({html: current + "</span>".repeat(openTags.length), continued});
+            current = openTags.join("");
+            visible = 0;
+            continued = nextContinued;
+        };
+        for (const [token] of html.matchAll(/<span\b[^>]*>|<\/span>|\n|&#?\w+;|[^<&\n]+|[\s\S]/g)) {
+            if (token === "\n") {
+                push(false);
+            } else if (token === "</span>") {
+                openTags.pop();
+                current += token;
+            } else if (token.startsWith("<span")) {
+                openTags.push(token);
+                current += token;
+            } else if (token.length > 1 && token.startsWith("&")) {
+                if (visible >= maxChars) push(true);
+                current += token;
+                visible++;
             } else {
-                openTags.push(tok);
-                current += tok;
+                let rest = token;
+                while (visible + rest.length > maxChars) {
+                    const room = maxChars - visible;
+                    current += rest.slice(0, room);
+                    rest = rest.slice(room);
+                    push(true);
+                }
+                current += rest;
+                visible += rest.length;
             }
-            lastIdx = match.index + tok.length;
         }
-        current += html.slice(lastIdx);
-        current += "</span>".repeat(openTags.length);
-        lines.push(current);
+        push(false);
         return lines;
     }
 
+    // gutter and code are two plain <pre>s: one row element per line made big files slow to lay out
     function renderCodeBlockHtml(code, path, maxLines = 0) {
-        const raw = String(code ?? "");
-        const rawLines = raw.split("\n");
+        const rawLines = String(code ?? "").split("\n");
         const truncatedCount = maxLines > 0 && rawLines.length > maxLines ? rawLines.length - maxLines : 0;
-        const slice = truncatedCount > 0 ? rawLines.slice(0, maxLines).join("\n") : raw;
-        const highlightedLines = splitHighlightedLines(highlightHtml(slice, path));
-        let out = '<div class="pi-code-lines">';
-        for (let idx = 0; idx < highlightedLines.length; idx++) {
-            out += `<div class="pi-code-row"><span class="pi-ln">${idx + 1}</span><span class="pi-code-cell">${highlightedLines[idx] || " "}</span></div>`;
-        }
-        if (truncatedCount > 0) {
-            out += `<div class="pi-code-more">… (+${truncatedCount} more lines)</div>`;
-        }
-        out += "</div>";
-        return out;
+        const shownLines = truncatedCount > 0 ? rawLines.slice(0, maxLines) : rawLines;
+        const source = shownLines.join("\n");
+        // colouring a bundle costs more than it helps reading it
+        const minified = shownLines.some(line => line.length > MINIFIED_LINE_CHARS);
+        const lines = splitHighlightedLines(minified ? esc(source) : highlightHtml(source, path), CODE_PIECE_CHARS);
+        let lineNumber = 0;
+        const gutter = lines.map(line => line.continued ? "↪" : ++lineNumber).join("\n");
+        const more = truncatedCount > 0 ? `<div class="pi-code-more">… (+${truncatedCount} more lines)</div>` : "";
+        return `<div class="pi-code-lines"><pre class="pi-ln" aria-hidden="true">${gutter}</pre>` +
+            `<pre class="pi-code-cell">${lines.map(line => line.html).join("\n")}</pre></div>${more}`;
     }
 
     // Safe ANSI SGR escape sequence renderer (escapes HTML first, then maps SGR color/style codes).
@@ -197,7 +215,7 @@
                 const num = numbered[2];
                 const code = numbered[3] ?? "";
                 const cls = sign === "+" ? "is-add" : (sign === "-" ? "is-del" : "");
-                const body = allowHighlight ? highlightHtml(code, lang) : esc(code);
+                const body = allowHighlight && code.length <= MINIFIED_LINE_CHARS ? highlightHtml(code, lang) : esc(code);
                 return (
                     `<div class="pi-diff-row ${cls}">` +
                     `<span class="pi-diff-sign">${esc(sign)}</span>` +
@@ -209,7 +227,8 @@
             const sign = line.startsWith("+") ? "+" : (line.startsWith("-") ? "-" : " ");
             const cls = sign === "+" ? "is-add" : (sign === "-" ? "is-del" : (line.startsWith("@@") ? "is-hunk" : ""));
             const content = sign !== " " ? line.slice(1) : line;
-            const body = allowHighlight && !line.startsWith("@@") && !line.startsWith("+++") && !line.startsWith("---")
+            const body = allowHighlight && content.length <= MINIFIED_LINE_CHARS
+                && !line.startsWith("@@") && !line.startsWith("+++") && !line.startsWith("---")
                 ? highlightHtml(content, lang)
                 : esc(content);
             return (
@@ -951,6 +970,39 @@
             }));
         });
 
+        // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 19:40 +08:00 harness:Claude
+        // follows new activity at the bottom while the expression is true, until the user scrolls up
+        Alpine.directive("pi-follow", (el, { expression }, { effect, evaluateLater, cleanup }) => {
+            const isLive = evaluateLater(expression);
+            let live = false;
+            let pinned = true;
+            let frame = 0;
+            const onScroll = () => { pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
+            // scroll once per frame, after the browser's own layout, instead of forcing one per poll
+            const observer = new MutationObserver(() => {
+                if (!live || !pinned || frame) return;
+                frame = requestAnimationFrame(() => {
+                    frame = 0;
+                    el.scrollTop = el.scrollHeight;
+                });
+            });
+            el.addEventListener("scroll", onScroll, { passive: true });
+            observer.observe(el, { childList: true, subtree: true, characterData: true });
+            effect(() => isLive(value => {
+                const wasLive = live;
+                live = Boolean(value);
+                if (live && !wasLive) {
+                    pinned = true;
+                    requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
+                }
+            }));
+            cleanup(() => {
+                cancelAnimationFrame(frame);
+                observer.disconnect();
+                el.removeEventListener("scroll", onScroll);
+            });
+        });
+
         Alpine.store("piCoder", {
             open: false,
             tab: "live",
@@ -1394,6 +1446,12 @@
                 return String(path || "").split("/").filter(Boolean);
             },
 
+            // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 19:10 +08:00 harness:Claude
+            previewShownIn(place) {
+                const tab = this.pageOpen ? this.projectTab : this.tab;
+                return place === "files" ? tab === "files" : tab === (this.pageOpen ? "activity" : "live");
+            },
+
             canPreviewHtml() {
                 const file = this.filePreview;
                 return Boolean(file && !file.is_image && /\.html?$/i.test(file.path || "") && Alpine.store("htmlPreview"));
@@ -1596,6 +1654,33 @@
                 this.composer.session = sessionId;
                 this.projectTab = "activity";
                 document.querySelector(".pi-composer-input")?.focus();
+            },
+
+            // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 19:40 +08:00 harness:Claude
+            // after an error, timeout or stop, the usual next step is "continue" in the same session
+            continueRun(run) {
+                if (!run) return;
+                const known = this.projectSessions().some(sess => sess.session_id === run.session_id);
+                if (!this.composer.task.trim()) this.composer.task = "Continue where you left off and finish the task.";
+                this.continueSession(known ? run.session_id : "latest");
+            },
+
+            reuseTask(run) {
+                if (!run?.task) return;
+                this.composer.task = run.task;
+                const known = this.projectSessions().some(sess => sess.session_id === run.session_id);
+                this.continueSession(known ? run.session_id : "latest");
+            },
+
+            _announceFinished(finishedRuns) {
+                for (const item of finishedRuns) {
+                    const outcome = this.recent.find(run => run.run_id === item.run_id)?.status || "done";
+                    // Stop already says so
+                    if (outcome === "cancelled") continue;
+                    const verb = outcome === "done" ? "finished" : "failed";
+                    const task = String(item.task || "").slice(0, 48);
+                    Alpine.store("ui").toast(`Pi ${verb} in ${item.workspace || "default"}: ${task}`, 5000);
+                }
             },
 
             // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 09:10 +08:00 harness:Claude
@@ -2034,10 +2119,11 @@
                         }
                     }
 
+                    const finishedRuns = prevActive.filter(item => !this.active.some(now => now.run_id === item.run_id));
+                    this._announceFinished(finishedRuns);
                     if (this.pageOpen) {
-                        const finished = prevActive.find(item => !this.active.some(now => now.run_id === item.run_id));
                         if (this.project && !this.currentProject()) this._pickProject("");
-                        this._syncPageSelection(finished);
+                        this._syncPageSelection(finishedRuns[0]);
                     } else if (this.active.length > 0 && (!this.selectedId || this.selected?.status !== "running")) {
                         this.selectedId = this.active[0].run_id;
                     } else if (!this.selectedId && this.recent.length > 0) {
