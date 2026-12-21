@@ -1117,6 +1117,9 @@
                     Alpine.effect(() => {
                         const ui = Alpine.store("ui");
                         const mobileOpen = Boolean(ui?.isMobile && ui?.showSidebar);
+                        // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-22 10:20 +08:00 harness:Claude
+                        // the drawer fills a phone screen, so it would hide the sidebar opening under it
+                        if (mobileOpen && !prevMobileOpen && this.open) this.close();
                         if (prevMobileOpen && !mobileOpen) {
                             queueMicrotask(() => {
                                 if (this.active.length > 0) this.refresh(false);
@@ -1127,7 +1130,14 @@
                     });
                 }
 
-                window.addEventListener("hashchange", () => this._syncPageRoute());
+                window.addEventListener("hashchange", () => {
+                    this._syncPageRoute();
+                    // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-22 10:20 +08:00 harness:Claude
+                    // Monitoring's own hashchange handler may run after ours, so check once both have
+                    requestAnimationFrame(() => {
+                        if (this.open && document.getElementById("main-wrapper")?.classList.contains("monitor-open")) this.close();
+                    });
+                });
                 // leaving the page through another sidebar tab or a chat, like Monitoring does
                 document.addEventListener("click", event => {
                     if (!this.pageOpen) return;
