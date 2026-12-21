@@ -28,6 +28,35 @@ function markdownRender(el, { expression }, { evaluateLater, effect, cleanup }) 
     const timeline = new TailFadeTimeline();
     let lastLen = 0;
 
+    // -- AI GENERATED CODE (Qwen4-35B-A3B) :: (2026-12-21) harness:openlumara
+    // every live paint replaces el.innerHTML, so each <pre> is a fresh node
+    // with scrollTop 0: snapshot the old blocks (offset + whether the user
+    // was still following the bottom), restore them after the swap, and
+    // re-attach autoScroll on the blocks that were following (alpine
+    // directives don't run inside rendered markdown, so attach by hand)
+    const snapshotPreScroll = () => {
+        const snaps = [];
+        el.querySelectorAll('pre').forEach((pre) => {
+            const follow = pre._autoScrollFollow ? pre._autoScrollFollow() : true;
+            if (pre._mdPreScrollCleanup) pre._mdPreScrollCleanup();
+            pre._mdPreScrollCleanup = null;
+            snaps.push({ top: pre.scrollTop, follow });
+        });
+        return snaps;
+    };
+
+    const restorePreScroll = (snaps, live) => {
+        el.querySelectorAll('pre').forEach((pre, i) => {
+            const snap = snaps[i];
+            if (!snap) {
+                if (live) pre._mdPreScrollCleanup = autoScroll(pre);
+                return;
+            }
+            pre.scrollTop = Math.min(snap.top, Math.max(0, pre.scrollHeight - pre.clientHeight));
+            if (live && snap.follow) pre._mdPreScrollCleanup = autoScroll(pre);
+        });
+    };
+
     const paint = (html, batches, message, live, raw) => {
         const len = message && message.content ? message.content.length : 0;
         if (paintedMessage === message && paintedLive === live && paintedRaw === raw && paintedLen === len) return;
@@ -41,6 +70,7 @@ function markdownRender(el, { expression }, { evaluateLater, effect, cleanup }) 
         releaseImages = [];
 
         Alpine.mutateDom(() => {
+            const snaps = snapshotPreScroll();
             el.innerHTML = html;
             if (!live && html.includes('data-image-tool-view=')) {
                 for (const img of el.querySelectorAll('img[data-image-tool-view]')) {
@@ -49,6 +79,7 @@ function markdownRender(el, { expression }, { evaluateLater, effect, cleanup }) 
                     }
                 }
             }
+            restorePreScroll(snaps, live);
             // NOTE: [] is truthy, must check length - otherwise a disabled
             // fade still pays for the full subtree walk every frame
             if (batches && batches.length) {
@@ -66,6 +97,10 @@ function markdownRender(el, { expression }, { evaluateLater, effect, cleanup }) 
         pendingHtml = null;
         pendingMessage = null;
         paintedMessage = null;
+        el.querySelectorAll('pre').forEach((pre) => {
+            if (pre._mdPreScrollCleanup) pre._mdPreScrollCleanup();
+            pre._mdPreScrollCleanup = null;
+        });
     });
 
     const getData = evaluateLater(expression);

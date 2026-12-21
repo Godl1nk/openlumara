@@ -75,7 +75,8 @@
         </div>
     </nav>
 
-<div id="chat-list" x-ref="chat-list" x-cloak x-show="$store.ui.sidebarTab === '' && ($store.ui.isMobile || !$store.ui.sidebarCollapsed)" x-data="{
+<div id="chat-list" x-ref="chat-list" x-cloak x-show="$store.ui.sidebarTab === '' && ($store.ui.isMobile || !$store.ui.sidebarCollapsed)"
+    @keydown.escape.window="$store.chat.clearChatSelection()" x-data="{
     tagPanel: false,
 
     servicesOpen: false,
@@ -501,7 +502,7 @@
                 return ($store.stream.streamingChatIds ?? []).filter(id => id !== $store.chat.selectedChat && !$store.stream.isEntryVisible(id));
             }
         }"
-        x-show="fallbackChats().length > 0"
+        x-show="$store.stream.peekEnabled && fallbackChats().length > 0"
         x-cloak
     >
         <template x-for="streamId in fallbackChats()" :key="'sj-' + streamId">

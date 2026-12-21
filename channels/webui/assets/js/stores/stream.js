@@ -3,6 +3,8 @@ let STREAM_STORE = {
     state: 'idle',
     generation: 0,
     streamingChatIds: [],
+    peekEnabled: localStorage.getItem('streamPeekEnabled') !== 'false',
+    activePeekEnabled: localStorage.getItem('streamPeekActiveEnabled') === 'true',
     chatTitles: {},
     chatStates: {},
     chatProgress: {},
@@ -168,13 +170,27 @@ function streamCardData(chatId) {
         peek() {
             return Alpine.store('chat').peekPreview(this.sid);
         },
+        detailsHidden() {
+            const mode = localStorage.getItem('stepDisplayMode') || 'default';
+            if (mode === 'steps') return true;
+            if (localStorage.getItem('collapseChainDefault') === 'true') return true;
+            return window.CHAIN_EXPANSION_ENABLED === false;
+        },
+        thinkingHidden() {
+            const mode = localStorage.getItem('stepDisplayMode') || 'default';
+            return mode === 'thinking' || this.detailsHidden();
+        },
         peekLine() {
+            if (this.detailsHidden()) {
+                return this.state() ? 'writing..' : '';
+            }
             const raw = this.peek();
             if (!raw) return '';
             const lines = raw.trimEnd().split('\n');
             return lines[lines.length - 1] || '';
         },
         reasoningPeekLine() {
+            if (this.thinkingHidden()) return '';
             const raw = Alpine.store('chat').reasoningPeekPreview(this.sid);
             if (!raw) return '';
             const lines = raw.trimEnd().split('\n');
@@ -184,6 +200,7 @@ function streamCardData(chatId) {
             return (Alpine.store('stream').chatToolNames ?? {})[this.sid] || '';
         },
         toolLabel() {
+            if (this.detailsHidden()) return 'Processing..';
             const name = this.toolName();
             return name ? `calling ${name}` : 'calling tool';
         },
@@ -198,9 +215,10 @@ function streamCardData(chatId) {
             return this.state() === 'thinking';
         },
         pct() {
-            if (this.state() !== 'processing') return null;
             const p = (Alpine.store('stream').chatProgress ?? {})[this.sid];
-            return p && p.percent > 0 ? Math.min(p.percent, 100) : null;
+            if (!p) return null;
+            const v = Number(p.percent);
+            return Number.isFinite(v) ? Math.min(Math.max(v, 0), 100) : 0;
         }
     };
 }
@@ -344,16 +362,68 @@ function tokRatePopover() {
     };
 }
 
+window.PEEK_SCROLL_DAMP ??= 0.35;
+
 window.initPeekScroller = function (el) {
     if (el._peekScroller) return;
-    const follow = () => {
-        if (el.clientWidth === 0) return;
-        el.scrollTo({ left: el.scrollWidth, behavior: 'smooth' });
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let pumpRaf = null;
+    let pumpLast = 0;
+
+    const dampFor = (dt) => {
+        const base = window.PEEK_SCROLL_DAMP;
+        if (base >= 1) return 1;
+        return 1 - Math.pow(1 - base, Math.min(dt, 100) / (1000 / 60));
     };
-    const observer = new MutationObserver(follow);
+
+    const stopPump = () => {
+        if (pumpRaf !== null) {
+            cancelAnimationFrame(pumpRaf);
+            pumpRaf = null;
+        }
+    };
+
+    const pumpHop = (dt) => {
+        if (el.clientWidth === 0) return false;
+        const max = el.scrollWidth - el.clientWidth;
+        const remaining = max - el.scrollLeft;
+        if (remaining <= 1) {
+            el.scrollLeft = max;
+            return false;
+        }
+        el.scrollLeft += remaining * dampFor(dt);
+        return true;
+    };
+
+    const pumpStep = (now) => {
+        const dt = now - pumpLast;
+        pumpLast = now;
+        if (!pumpHop(dt)) {
+            pumpRaf = null;
+            return;
+        }
+        pumpRaf = requestAnimationFrame(pumpStep);
+    };
+
+    const startPump = () => {
+        if (el.clientWidth === 0) return;
+        const max = el.scrollWidth - el.clientWidth;
+        if (reducedMotion.matches || max - el.scrollLeft <= 1) {
+            el.scrollLeft = max;
+            return;
+        }
+        if (pumpRaf === null) {
+            pumpLast = performance.now();
+            pumpRaf = requestAnimationFrame(pumpStep);
+        }
+    };
+
+    const observer = new MutationObserver(startPump);
     if (el.firstElementChild) {
         observer.observe(el.firstElementChild, { childList: true, characterData: true, subtree: true });
     }
     el._peekScroller = observer;
-    follow();
+
+    if (el.clientWidth > 0) el.scrollLeft = el.scrollWidth;
 };

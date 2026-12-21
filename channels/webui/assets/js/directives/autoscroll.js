@@ -136,6 +136,8 @@ function autoScroll(el) {
   el.addEventListener('touchstart', onTouchStart, { passive: true });
   el.addEventListener('touchmove', onTouchMove, { passive: true });
 
+  el._autoScrollFollow = () => isAtBottom;
+
   const startPump = () => {
     if (reducedMotion.matches) {
       el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
@@ -178,5 +180,6 @@ function autoScroll(el) {
     el.removeEventListener('touchstart', onTouchStart);
     el.removeEventListener('touchmove', onTouchMove);
     observer.disconnect();
+    if (el._autoScrollFollow) delete el._autoScrollFollow;
   };
 }
