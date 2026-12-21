@@ -8,6 +8,7 @@ let STREAM_STORE = {
     chatProgress: {},
     queuedMessages: [],
     maxConcurrency: 1,
+    chatToolNames: {},
     turn: [],
     processing: {},
 
@@ -173,6 +174,19 @@ function streamCardData(chatId) {
             const lines = raw.trimEnd().split('\n');
             return lines[lines.length - 1] || '';
         },
+        reasoningPeekLine() {
+            const raw = Alpine.store('chat').reasoningPeekPreview(this.sid);
+            if (!raw) return '';
+            const lines = raw.trimEnd().split('\n');
+            return lines[lines.length - 1] || '';
+        },
+        toolName() {
+            return (Alpine.store('stream').chatToolNames ?? {})[this.sid] || '';
+        },
+        toolLabel() {
+            const name = this.toolName();
+            return name ? `calling ${name}` : 'calling tool';
+        },
         state() {
             return (Alpine.store('stream').chatStates ?? {})[this.sid] || '';
         },
@@ -329,3 +343,17 @@ function tokRatePopover() {
         }
     };
 }
+
+window.initPeekScroller = function (el) {
+    if (el._peekScroller) return;
+    const follow = () => {
+        if (el.clientWidth === 0) return;
+        el.scrollTo({ left: el.scrollWidth, behavior: 'smooth' });
+    };
+    const observer = new MutationObserver(follow);
+    if (el.firstElementChild) {
+        observer.observe(el.firstElementChild, { childList: true, characterData: true, subtree: true });
+    }
+    el._peekScroller = observer;
+    follow();
+};

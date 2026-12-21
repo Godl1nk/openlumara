@@ -5,6 +5,11 @@ marked.setOptions({
 
 document.body.classList.toggle('no-frosted', localStorage.getItem('frostedGlassEnabled') === 'false');
 
+document.addEventListener('contextmenu', (event) => event.preventDefault(), true);
+
+history.pushState(null, '', location.href);
+window.addEventListener('popstate', () => history.pushState(null, '', location.href));
+
 document.addEventListener('alpine:init', async () => {
     /*
      * the chat header floats over the message scrollbox (window.css runs
@@ -67,6 +72,8 @@ document.addEventListener('alpine:init', async () => {
         const run = evaluateLater(expression);
         cleanup(promptMarker(el, (intersecting) => run(() => {}, { scope: { intersecting } })));
     });
+
+    Alpine.directive('long-press', (el, modifiers, { cleanup }) => cleanup(longPressBind(el)));
 
     Alpine.directive('cmd-icon', (el, { expression }, { evaluate }) => {
         el.replaceChildren();

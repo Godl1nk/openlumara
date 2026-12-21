@@ -60,9 +60,27 @@ body:not(.no-frosted) header {
     background: color-mix(in srgb, var(--bg-primary, #151515) 45%, transparent);
     backdrop-filter: blur(10px) saturate(1.25);
     -webkit-backdrop-filter: blur(10px) saturate(1.25);
-    box-shadow: var(--frost-drop-lg);
+    border-bottom-color: transparent;
+    box-shadow: var(--frost-drop);
 }
 
+body.no-frosted #messages.chat-bubbles.chat-bubbles .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user > .message.user {
+    background: var(--bg-primary, #151515);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+body:not(.no-frosted) #messages.chat-bubbles.chat-bubbles .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user > .message.user {
+    background: none;
+}
+
+body:not(.no-frosted) mobile-header {
+    background: color-mix(in srgb, var(--bg-primary, #151515) 60%, transparent);
+    backdrop-filter: blur(10px) saturate(1.25);
+    -webkit-backdrop-filter: blur(10px) saturate(1.25);
+    border-bottom-color: transparent;
+    box-shadow: var(--frost-drop);
+}
 
 body:not(.no-frosted) #sidebar .sidebar-panel :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select):not(.term-capture) {
     background-color: color-mix(in srgb, var(--bg-primary, #151515) 35%, transparent);
@@ -76,6 +94,12 @@ body:not(.no-frosted) #sidebar .sidebar-panel :is(input:not([type="checkbox"]):n
 }
 
 body:not(.no-frosted) #sidebar #chat-list .search .forge-field {
+    background-color: color-mix(in srgb, var(--bg-primary, #151515) 35%, transparent);
+    backdrop-filter: saturate(1.35);
+    -webkit-backdrop-filter: saturate(1.35);
+}
+
+body:not(.no-frosted) #sidebar #chat-list .new-pill {
     background-color: color-mix(in srgb, var(--bg-primary, #151515) 35%, transparent);
     backdrop-filter: saturate(1.35);
     -webkit-backdrop-filter: saturate(1.35);
@@ -114,9 +138,8 @@ body:not(.no-frosted) .cmd-palette-overlay {
 
 body:not(.no-frosted) .category-menu,
 body:not(.no-frosted) .filter-menu,
-body:not(.no-frosted) .chat-action-menu,
-body:not(.no-frosted) .tag-popup,
-body:not(.no-frosted) #sidebar .coder-menu {
+body:not(.no-frosted) .popup-menu,
+body:not(.no-frosted) .tag-popup {
     background: var(--frost-bg);
     backdrop-filter: var(--frost-filter);
     -webkit-backdrop-filter: var(--frost-filter);
@@ -149,17 +172,9 @@ body:where(:not(.no-frosted)) .forge-row .forge-kbd {
     box-shadow: var(--frost-drop-sm);
 }
 
-body:where(:not(.no-frosted)) :is(.category-menu, .filter-menu, .chat-action-menu, .tag-popup) {
+body:where(:not(.no-frosted)) :is(.category-menu, .filter-menu, .popup-menu, .tag-popup) {
     border-color: transparent;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25), var(--frost-drop);
-}
-
-
-body:where(:not(.no-frosted)) header .right .stream-state,
-body:where(:not(.no-frosted)) header .btn,
-body:where(:not(.no-frosted)) header .menu-btn {
-    border-color: transparent;
-    box-shadow: var(--frost-drop-sm);
 }
 
 
@@ -302,3 +317,14 @@ body:where(:not(.no-frosted)) #chat-window :is(.ask-prompt, .ask-confirm) {
     -webkit-backdrop-filter: blur(24px) saturate(1.4) brightness(0.45);
     box-shadow: var(--frost-drop);
 }
+
+@media (max-width: 768px), (orientation: portrait) and (max-width: 1024px) {
+    body:not(.no-frosted) .popup-menu {
+        box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.3), var(--frost-drop-lg);
+    }
+}
+
+body.no-frosted #sidebar-fab {
+    background: transparent;
+}
+

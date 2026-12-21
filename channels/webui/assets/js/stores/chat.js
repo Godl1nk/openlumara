@@ -92,9 +92,10 @@ CHAT_STORE = {
     chat: {},
     selectedChat: null,
     _switchingTo: null,
-    selectedCategory: 'general',
+    selectedCategory: localStorage.getItem('sidebarCategory') || 'general',
 
     _sendingFirstMessage: false,
+    chatView: localStorage.getItem('sidebarChatView') || '',
 
     activityChats: {},
 
@@ -108,7 +109,6 @@ CHAT_STORE = {
         if (chatId === this.selectedChat) return;
 
         this.clearChatPeek(chatId);
-        if (typeof AudioManager !== 'undefined') AudioManager.play('notification_ping');
 
         const el = document.getElementById(`chat-${chatId}`);
         if (!el) return;
@@ -125,9 +125,10 @@ CHAT_STORE = {
     },
 
     chatPeeks: {},
+    chatReasoningPeeks: {},
 
-    peekPreview(chatId) {
-        const raw = this.chatPeeks[chatId]?.text;
+    peekPreview(chatId, rawOverride) {
+        const raw = rawOverride ?? this.chatPeeks[chatId]?.text;
         if (!raw) return '';
 
         const lines = raw.trimEnd().split('\n').slice(-2);
@@ -163,9 +164,32 @@ CHAT_STORE = {
         ).join('\n');
     },
 
+    reasoningPeekPreview(chatId) {
+        return this.peekPreview(null, this.chatReasoningPeeks[chatId]?.text);
+    },
+
     setChatPeek(chatId, text) {
         if (!text) return;
         this.chatPeeks[chatId] = { text: text.slice(-600), at: Date.now() };
+    },
+
+    setChatReasoningPeek(chatId, text, stepNo) {
+        if (!text) return;
+        this.chatReasoningPeeks[chatId] = { text: text.slice(-600), at: Date.now(), step: stepNo };
+    },
+
+    appendChatReasoningPeek(chatId, chunk) {
+        if (!chunk) return;
+        const current = this.chatReasoningPeeks[chatId];
+        this.chatReasoningPeeks[chatId] = {
+            text: ((current ? current.text : '') + chunk).slice(-600),
+            at: Date.now(),
+            step: current ? current.step : undefined,
+        };
+    },
+
+    clearChatReasoningPeek(chatId) {
+        if (chatId && chatId in this.chatReasoningPeeks) delete this.chatReasoningPeeks[chatId];
     },
 
     appendChatPeek(chatId, chunk) {
@@ -176,6 +200,7 @@ CHAT_STORE = {
 
     clearChatPeek(chatId) {
         if (chatId && chatId in this.chatPeeks) delete this.chatPeeks[chatId];
+        this.clearChatReasoningPeek(chatId);
     },
 
     async jumpToStreamingChat() {
@@ -683,6 +708,14 @@ CHAT_STORE = {
 
         await categoriesReady;
 
+        const cats = this.categories ?? [];
+        if (this.selectedCategory && !cats.includes(this.selectedCategory)) {
+            this.selectedCategory = cats.includes('general')
+                ? 'general'
+                : (cats[0] ?? 'general');
+        }
+        localStorage.setItem('sidebarCategory', this.selectedCategory);
+
         localStorage.removeItem('lastSelectedChat');
 
         await this.reloadChats(true);
@@ -754,12 +787,13 @@ CHAT_STORE = {
             }
 
             this.chat = result;
-            this.selectedCategory = result.category;
+            if (!result.custom) this.selectedCategory = result.category;
             if (typeof result.revision === 'number') this.serverRevision = result.revision;
             this.applyTurnPage(result, false);
             this.currentTokenUsage = result.token_usage;
+            this.markSpecialSeen(chatId);
 
-            if (result.category !== previousCategory) {
+            if (!result.custom && result.category !== previousCategory) {
                 await this.reloadCategories();
                 await this.reloadChats(true);
             }
@@ -1021,23 +1055,29 @@ CHAT_STORE = {
     },
 
     customChats: [],
-    customSectionOpen: localStorage.getItem('sidebarCustomOpen') !== 'false',
+    specialSeen: JSON.parse(localStorage.getItem('sidebarSpecialSeen') || '{}'),
 
-    toggleCustomSection() {
-        this.customSectionOpen = !this.customSectionOpen;
-        localStorage.setItem('sidebarCustomOpen', String(this.customSectionOpen));
+    markSpecialSeen(chatId) {
+        if (!chatId || !(this.customChats ?? []).some(c => c.id === chatId)) { return; }
+        this.specialSeen[chatId] = new Date().toISOString().replace('Z', '');
+        localStorage.setItem('sidebarSpecialSeen', JSON.stringify(this.specialSeen));
     },
 
-    isSpecialUnread(chat) {
-        return Boolean(chat && this.activityChats[chat.id] && chat.id !== this.selectedChat);
+    isSpecialUpdated(chat) {
+        if (!chat || chat.id === this.selectedChat) { return false; }
+        if (this.activityChats[chat.id]) { return true; }
+        const seen = this.specialSeen[chat.id];
+        if (!seen) { return true; }
+        return Boolean(chat.updated) && chat.updated > seen;
     },
 
-    unreadSpecialChats() {
-        return (this.customChats ?? []).filter(c => this.isSpecialUnread(c));
+    updatedSpecialChats() {
+        return (this.customChats ?? []).filter(c => this.isSpecialUpdated(c));
     },
 
-    groupedSpecialChats() {
-        return (this.customChats ?? []).filter(c => !this.isSpecialUnread(c));
+    serviceUpdatedLabel(chat) {
+        if (!chat || !chat.updated) { return ''; }
+        return formatMessageTimestamp({ messages: [{ _metadata: { timestamp: Date.parse(chat.updated + 'Z') / 1000 } }] });
     },
 
     async loadCustomChats() {
@@ -1203,6 +1243,8 @@ CHAT_STORE = {
 
         if (chat_id === this.selectedChat && this.chat) { this.chat.title = newTitle; }
 
+        window.dispatchEvent(new CustomEvent("chat-renamed", { detail: { id: chat_id, title: newTitle } }));
+
         await this.reloadChats();
     },
 
@@ -1235,6 +1277,7 @@ CHAT_STORE = {
             this.selectedCategory = cats.includes('general')
                 ? 'general'
                 : (cats[0] ?? 'general');
+            localStorage.setItem('sidebarCategory', this.selectedCategory);
         }
 
         await this.reloadChats(true);
@@ -1260,6 +1303,7 @@ CHAT_STORE = {
 
         if (this.selectedCategory === name) {
             this.selectedCategory = 'general';
+            localStorage.setItem('sidebarCategory', 'general');
         }
 
         await this.reloadChats(true);
@@ -1286,12 +1330,12 @@ CHAT_STORE = {
 
         this.chat = result;
         this.selectedChat = result.id;
-        this.selectedCategory = result.category;
+        if (!result.custom) this.selectedCategory = result.category;
         if (typeof result.revision === 'number') this.serverRevision = result.revision;
 
         this.applyTurnPage(result, true);
 
-        if (result.category !== prevCategory) {
+        if (!result.custom && result.category !== prevCategory) {
             await this.reloadCategories();
             await this.reloadChats(true);
             await this.ensureChatVisible(result.id);
@@ -1334,11 +1378,23 @@ CHAT_STORE = {
         return this.selectedCategory;
     },
 
+    setChatView(view) {
+        this.chatView = view || '';
+        localStorage.setItem('sidebarChatView', this.chatView);
+    },
+
+    chatViewExists(view) {
+        const [module, name] = (view || '').split('/');
+        return Boolean(module && name
+            && (window.__chatViews?.[module] ?? []).includes(name));
+    },
+
     async selectCategory(category) {
         // no-op when the dropdown fires a change back to the current value
         if (category === this.selectedCategory) { return; }
 
         this.selectedCategory = category;
+        localStorage.setItem('sidebarCategory', category);
         await this.reloadChats(true);
     },
 

@@ -4,6 +4,7 @@ let responseSoundPlayed = false;
 
 let serverShutdownSeen = false;
 let wsClosedAt = null;
+let wsEverConnected = false;
 
 let wsHeartbeatTimer = null;
 let wsReconnectTimer = null;
@@ -48,10 +49,11 @@ async function connectWebSocket() {
         // the server came back after having gone away: reload the page
         const downFor = wsClosedAt ? Date.now() - wsClosedAt : 0;
         wsClosedAt = null;
-        if (serverShutdownSeen || Alpine.store('system').restarting || downFor > 2500) {
+        if (wsEverConnected && (serverShutdownSeen || Alpine.store('system').restarting || downFor > 2500)) {
             window.location.reload();
             return;
         }
+        wsEverConnected = true;
 
         // start the app-level heartbeat (server answers {type:"pong"}
         clearInterval(wsHeartbeatTimer);
@@ -291,8 +293,17 @@ function updateChatPeek(data) {
     const chat = Alpine.store('chat');
     if (data.chat_id === chat.selectedChat) return;
 
-    if (data.type === 'turn_step' && data.step && typeof data.step.content === 'string' && data.step.content) {
-        chat.setChatPeek(data.chat_id, data.step.content);
+    if (data.type === 'turn_step' && data.step) {
+        const existingReasoning = chat.chatReasoningPeeks[data.chat_id];
+        if (existingReasoning && existingReasoning.step !== data.step.step) {
+            chat.clearChatReasoningPeek(data.chat_id);
+        }
+        if (typeof data.step.content === 'string' && data.step.content) {
+            chat.setChatPeek(data.chat_id, data.step.content);
+        }
+        if (typeof data.step.reasoning_content === 'string' && data.step.reasoning_content) {
+            chat.setChatReasoningPeek(data.chat_id, data.step.reasoning_content, data.step.step);
+        }
     } else if (data.type === 'turn_final' && Array.isArray(data.messages)) {
         const withContent = data.messages.filter(m => m && typeof m.content === 'string' && m.content.trim());
         if (withContent.length > 0) chat.setChatPeek(data.chat_id, withContent[withContent.length - 1].content);
@@ -460,7 +471,16 @@ async function handleWebSocketMessage(data) {
         }
 
         case "turn_step_delta": {
-            if (!belongsToActiveChat(data)) break;
+            if (!belongsToActiveChat(data)) {
+                if (data.chat_id != null && data.parent_id == null && data.delta && Array.isArray(data.delta.append)) {
+                    for (const a of data.delta.append) {
+                        if (a.field === "reasoning_content" && a.text) {
+                            chat.appendChatReasoningPeek(data.chat_id, a.text);
+                        }
+                    }
+                }
+                break;
+            }
 
             // deltas are used for reasoning and content,
             // but the stream frequently re-syncs by receiving the full step content so far
@@ -531,7 +551,10 @@ async function handleWebSocketMessage(data) {
             if (!belongsToActiveChat(data)) {
                 await chat.reloadChats();
                 if (data.chat_id) chat.pulseChatActivity(data.chat_id);
-            } else if (stream.state === 'idle' && finalizingGeneration !== stream.generation) {
+                break;
+            }
+            chat.markSpecialSeen(data.chat_id);
+            if (stream.state === 'idle' && finalizingGeneration !== stream.generation) {
                 await chat.reloadChat();
                 await ui.forceScrollToBottom();
             }
@@ -564,8 +587,19 @@ async function handleWebSocketMessage(data) {
 
         case "token":
             if (!belongsToActiveChat(data)) {
-                if (data.chat_id != null && data.parent_id == null && data_content && data_content.type === "prompt_progress") {
-                    stream.chatProgress = { ...stream.chatProgress, [data.chat_id]: data_content.content };
+                if (data.chat_id != null && data.parent_id == null && data_content) {
+                    if (data_content.type === "prompt_progress") {
+                        stream.chatProgress = { ...stream.chatProgress, [data.chat_id]: data_content.content };
+                    } else if (data_content.type === "tool_call_delta" || data_content.type === "tool_calls") {
+                        const name = data_content.tool_calls?.[0]?.function?.name;
+                        if (name) stream.chatToolNames = { ...stream.chatToolNames, [data.chat_id]: name };
+                    } else if (data_content.type === "content" || data_content.type === "reasoning") {
+                        if (stream.chatToolNames[data.chat_id] != null) {
+                            const tn = { ...stream.chatToolNames };
+                            delete tn[data.chat_id];
+                            stream.chatToolNames = tn;
+                        }
+                    }
                 }
                 break;
             }
@@ -671,6 +705,8 @@ async function handleWebSocketMessage(data) {
         // a chat got deleted somewhere else: only the tab that was
         // showing it switches, and it picks its own replacement
         case "chat_deleted": {
+            window.dispatchEvent(new CustomEvent("chat-deleted", { detail: data }));
+
             if (data.streaming_chat_ids != null) {
                 stream.streamingChatIds = data.streaming_chat_ids;
             }
@@ -714,6 +750,11 @@ async function handleWebSocketMessage(data) {
                     const cp = { ...stream.chatProgress };
                     delete cp[data.chat_id];
                     stream.chatProgress = cp;
+                    if (stream.chatToolNames[data.chat_id] != null) {
+                        const tn = { ...stream.chatToolNames };
+                        delete tn[data.chat_id];
+                        stream.chatToolNames = tn;
+                    }
                 }
                 await chat.reloadChats();
                 break;

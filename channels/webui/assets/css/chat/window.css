@@ -32,11 +32,12 @@
         &.anchor-hidden {
             visibility: hidden;
         }
+        --msg-gap: 8px;
         --chat-content-top-inset: calc(var(--header-height, 0px) + var(--chat-content-top-gap, 4px));
         padding: var(--chat-content-top-inset) 20px 4px;
         scroll-padding-top: var(--chat-content-top-inset);
         flex-direction: column;
-        gap: 4px;
+        gap: var(--msg-gap);
         margin: 0 auto;
         margin-top: calc(-1 * var(--header-height, 0px));
         margin-bottom: 7px;
@@ -184,7 +185,8 @@
 #messages .pin-marker {
     flex: none;
     height: 1px;
-    margin: 0 0 -5px 0;
+    margin: 0 0 calc(-1 * var(--msg-gap) - 1px) 0;
+    pointer-events: none;
 }
 
 #messages .turn .message.user {
@@ -291,8 +293,8 @@
 }
 
 #messages .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user > .message.user {
-    height: calc(1lh + 28px);
     max-width: 30% !important;
+    font-size: 0.8rem;
     white-space: nowrap;
     text-overflow: ellipsis;
     box-shadow: 0 8px 18px rgba(0, 0, 0, 0.18);
@@ -308,5 +310,13 @@
     opacity: 0;
     overflow: hidden;
     pointer-events: none;
+}
+
+#messages .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user > .message.user .turn-timestamp {
+    display: none;
+}
+
+#messages.chat-bubbles .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user > .message.user {
+    background: color-mix(in srgb, var(--bg-message-user, var(--bg-primary, #151515)) 28%, transparent);
 }
 

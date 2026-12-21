@@ -787,6 +787,10 @@
 
         }
 
+        #send.no-gap {
+            margin-left: 0;
+        }
+
         #stop {
             margin-left: 0;
             background: var(--error-bg);

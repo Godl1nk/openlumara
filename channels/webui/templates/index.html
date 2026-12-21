@@ -116,7 +116,8 @@
         ">
             {{ extension_slot("above_page") }}
 
-            <section id="main-wrapper">
+            <section id="main-wrapper"
+                :class="{ 'sidebar-open': $store.ui.isMobile && $store.ui.showSidebar }">
                 {% if config.get("enable_sidebar") %}
                     <section id="sidebar"
                         :class="{ 'collapsed': $store.ui.sidebarCollapsed && !$store.ui.isMobile, 'resizing': $store.ui.sidebarResizing }"
@@ -153,19 +154,6 @@
 
                 {% include 'chat/html_preview.html' %}
             </section>
-
-            {# -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-27 08:37 +08:00 harness:Codex #}
-            {% if config.get("enable_sidebar") and config.get("enable_floating_sidebar_button", true) %}
-            <!-- thumb-reachable fallback for the edge-swipe: opens the sidebar
-                 on phones, floating at the top-left of the viewport -->
-            <button type="button" id="sidebar-fab" title="Open sidebar" aria-label="Open sidebar"
-                    x-show="$store.ui.isMobile && !$store.ui.showSidebar" x-cloak
-                    @click="$store.ui.showSidebarPanel()">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
-                </svg>
-            </button>
-            {% endif %}
 
             <section id="modals">
                 {% include 'modals/index.html' %}

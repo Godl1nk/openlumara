@@ -19,6 +19,14 @@
             {% if not extension_sidebars() %}
             $store.ui.setSidebarCollapsed(false);
             {% endif %}
+
+            // a restored chat view whose panel no longer exists (module
+            // uninstalled/renamed) would leave the panel blank: fall back
+            // to the chat list. modules register their views on window at
+            // script load, which happens before alpine walks the page.
+            if ($store.chat.chatView && !$store.chat.chatViewExists($store.chat.chatView)) {
+                $store.chat.setChatView('');
+            }
         },
         setTab(tab) {
             // clicking the tab you're already on collapses/expands the rail,
@@ -60,15 +68,19 @@
                 </button>
             {% endif %}
             <button type="button" class="sidebar-tab sidebar-close-btn" x-show="$store.ui.isMobile" x-cloak
-                aria-label="Close sidebar" title="Close sidebar"
+                aria-label="Back to chat" title="Back to chat"
                 @click="$store.ui.showSidebar = false">
-                {% include 'svg/cross.svg' %}
+                {% include 'svg/arrow_right.svg' %}
             </button>
         </div>
     </nav>
 
 <div id="chat-list" x-ref="chat-list" x-cloak x-show="$store.ui.sidebarTab === '' && ($store.ui.isMobile || !$store.ui.sidebarCollapsed)" x-data="{
     tagPanel: false,
+
+    servicesOpen: false,
+    servicesTop: 0,
+    servicesLeft: 0,
 
     forgeTags: [],
 
@@ -169,9 +181,95 @@
                 open = !open;
             "
         >
-            <span class="cat-name" x-text="$store.chat.selectedCategory"></span>
+            <span class="cat-name" x-show="!$store.chat.chatView"
+                x-text="$store.chat.selectedCategory"></span>
+            {% for view in chat_views() %}
+            <span class="cat-name" x-show="$store.chat.chatView === '{{ view.module }}/{{ view.name }}'"
+                x-text='{{ view.label | tojson }}'></span>
+            {% endfor %}
             <svg class="cat-chevron" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="11" height="11"><path fill="currentColor" d="M6 8L1 3h10z"/></svg>
         </button>
+
+        <button type="button" class="services-cap" x-cloak
+            x-show="($store.chat.customChats ?? []).length > 0"
+            :class="{ 'open': servicesOpen }"
+            aria-label="Service chats"
+            title="Service chats"
+            @click="
+                const r = $el.getBoundingClientRect();
+                servicesTop = r.bottom + 6;
+                servicesLeft = Math.max(8, Math.min(r.right - 264, window.innerWidth - 272));
+                servicesOpen = !servicesOpen;
+            ">
+            {% include 'svg/plug.svg' %}
+            <span class="cap-count" x-cloak
+                x-show="$store.chat.updatedSpecialChats().length > 0"
+                x-text="$store.chat.updatedSpecialChats().length"></span>
+        </button>
+
+        <template x-teleport="body">
+            <div class="services-menu" x-show="servicesOpen" x-transition.opacity.duration.120ms
+                :style="`top: ${servicesTop}px; left: ${servicesLeft}px`"
+                @click.stop @click.away="servicesOpen = false"
+                @keydown.escape.window="servicesOpen = false">
+                <template x-if="($store.chat.customChats ?? []).length === 0">
+                    <div class="fm-empty">no service chats</div>
+                </template>
+                <template x-for="chat in ($store.chat.customChats ?? [])" :key="'svc-' + chat.id">
+                    <div class="sm-row"
+                        x-data="{ menuOpen: false, menuTop: 0, menuLeft: 0, renaming: false, renameValue: '' }"
+                        :class="{ 'active': chat.id === $store.chat.selectedChat }"
+                        @click="if (!renaming) { $store.chat.loadChat(chat.id); servicesOpen = false; if ($store.ui.isMobile) { $store.ui.showSidebar = false; } }"
+                        @contextmenu.prevent="window.dispatchEvent(new CustomEvent('chat-menu-opening')); menuTop = $event.clientY; menuLeft = Math.min($event.clientX, window.innerWidth - 184); menuOpen = true"
+                        x-long-press
+                        @long-press="window.dispatchEvent(new CustomEvent('chat-menu-opening')); menuTop = Math.min($event.detail.y + 32, window.innerHeight - 190); menuLeft = Math.max(8, Math.min($event.detail.x, window.innerWidth - 220)); menuOpen = true"
+                        @chat-menu-opening.window="menuOpen = false">
+                        <div class="sm-head">
+                            <template x-if="$store.chat.isSpecialUpdated(chat)">
+                                <span class="sm-dot" title="New activity" aria-label="New activity"></span>
+                            </template>
+                            <template x-if="!renaming">
+                                <span class="sm-title" x-text="chat.title || chat.id"></span>
+                            </template>
+                            <template x-if="renaming">
+                                <input class="rename-input" x-ref="renameInput" type="text"
+                                    x-model="renameValue" @click.stop
+                                    @keydown.enter="if (renameValue.trim()) { $store.chat.renameChat(chat.id, renameValue.trim()); } renaming = false; renameValue = ''"
+                                    @keydown.escape="renaming = false; renameValue = ''"
+                                    @blur="setTimeout(() => { if (renaming) { renaming = false; renameValue = ''; } }, 150)">
+                            </template>
+                            <span class="sm-date" x-text="$store.chat.serviceUpdatedLabel(chat)"></span>
+                        </div>
+                        <div class="sm-snippet" x-show="chat.snippet" x-text="chat.snippet"></div>
+
+                        <template x-teleport="body">
+                            <div class="popup-menu" x-show="menuOpen"
+                                :style="`top: ${menuTop}px; left: ${menuLeft}px`"
+                                x-transition:enter="cam-slide"
+                                x-transition:enter-start="cam-slide-down"
+                                x-transition:enter-end="cam-slide-up"
+                                x-transition:leave="cam-slide"
+                                x-transition:leave-start="cam-slide-up"
+                                x-transition:leave-end="cam-slide-down"
+                                @click.stop @click.self="menuOpen = false" @click.away="menuOpen = false">
+                                <button @click="renaming = true; renameValue = chat.title; menuOpen = false; $nextTick(() => { $refs.renameInput.focus(); $refs.renameInput.select(); })">
+                                    {% include 'svg/edit.svg' %}
+                                    Rename
+                                </button>
+                                <button @click="$store.chat.moveChatTarget = chat; $store.ui.openModal('move_chat'); menuOpen = false">
+                                    {% include 'svg/folder.svg' %}
+                                    Move to category
+                                </button>
+                                <button class="danger" @click="$store.chat.deleteChat(chat.id); menuOpen = false">
+                                    {% include 'svg/trash.svg' %}
+                                    Delete
+                                </button>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+            </div>
+        </template>
 
         <template x-teleport="body">
             <div class="category-menu" x-show="open" x-transition.opacity.duration.120ms
@@ -184,13 +282,22 @@
                     <button
                         type="button"
                         class="category-option"
-                        @click="$store.chat.selectCategory(category); open = false"
+                        @click="$store.chat.selectCategory(category); $store.chat.setChatView(''); open = false"
                     >
                         <span class="cat-icon" x-show="category === 'general'">{% include 'svg/home.svg' %}</span>
                         <span class="cat-icon" x-show="category !== 'general'">{% include 'svg/folder.svg' %}</span>
                         <span x-text="category"></span>
                     </button>
                 </template>
+                <div class="category-menu-divider"></div>
+                {% for view in chat_views() %}
+                <button type="button" class="category-option"
+                    :class="{ 'active': $store.chat.chatView === '{{ view.module }}/{{ view.name }}' }"
+                    @click="$store.chat.setChatView($store.chat.chatView === '{{ view.module }}/{{ view.name }}' ? '' : '{{ view.module }}/{{ view.name }}'); open = false">
+                    <span class="cat-icon">{{ view.icon }}</span>
+                    <span>{{ view.label }}</span>
+                </button>
+                {% endfor %}
                 <div class="category-menu-divider"></div>
                 <button type="button" class="category-option manage"
                     @click="$store.ui.openModal('categories'); open = false">
@@ -201,7 +308,8 @@
         </template>
     </div>
 
-    <div class="time-tabs" role="tablist" aria-label="Chat timeline">
+    <div class="time-tabs" role="tablist" aria-label="Chat timeline"
+        x-show="$store.chat.chatView === ''">
         <button type="button" role="tab"
             :class="{ 'active': $store.chat.timeTab === 'today' }"
             :aria-selected="$store.chat.timeTab === 'today'"
@@ -216,7 +324,7 @@
             @click="$store.chat.setTimeTab('older')">Older</button>
     </div>
 
-    <div class="search-row">
+    <div class="search-row" x-show="$store.chat.chatView === ''">
     <div class="search" :class="{ 'creating': $store.chat.searchQuery.trim() || forgeTags.length > 0 }">
         <!-- borderless field: icon + pills + input on one quiet line -->
         <div class="forge-field">
@@ -236,7 +344,7 @@
 
             <input name="search" type="text"
                 x-model="$store.chat.searchQuery"
-                :placeholder="forgeTags.length > 0 ? '#tag' : $store.chat.timeTab === 'today' ? 'Search or create..' : 'Search'"
+                :placeholder="forgeTags.length > 0 ? '#tag' : 'Search'"
                 title="Search chats while typing · ⏎ creates a chat titled with this text · #tag + space adds birth tags · ⌘/Ctrl+⏎ opens the top match"
                 @input="forgeInput($event)"
                 @keydown.enter="forgeEnter($event)"
@@ -322,9 +430,8 @@
         </template>
     </div>
 
-    <button type="button" class="search-plus"
-        x-show="$store.chat.timeTab === 'today'"
-        x-cloak
+    <button type="button" class="new-pill" x-cloak
+        x-show="$store.chat.timeTab === 'today' && !$store.chat.searching"
         aria-label="New chat"
         title="New chat (or ⏎ in the empty search field)"
         @click="
@@ -332,108 +439,26 @@
             forgeTags = [];
             await $store.chat.newChat();
             if ($store.ui.isMobile) { $store.ui.showSidebar = false; }
-        "
-    >
+        ">
         {% include 'svg/add.svg' %}
+        <span>New</span>
     </button>
     </div><!-- /search-row -->
 
     {{ extension_slot("above_chat_list") }}
 
-    <div class="chats">
+    <div class="chats" x-show="$store.chat.chatView === ''">
         {{ extension_slot("top_of_chat_list") }}
 
         <div class="special-area" x-cloak
-            x-show="!$store.chat.searching && ($store.chat.customChats ?? []).length > 0">
-            <template x-for="chat in $store.chat.unreadSpecialChats()" :key="'unread-' + chat.id">
-                <div class="item special-card"
-                    :id="`chat-${chat.id}`"
-                    x-data="Object.assign({}, peekVisibilityData(chat.id))"
-                    x-init="initPeek($el)"
-                    :class="{
-                        'active': chat.id === $store.chat.selectedChat,
-                        'is-streaming': $store.stream.isStreamingChat(chat.id)
-                    }"
-                    @click="$store.chat.loadChat(chat.id); if ($store.ui.isMobile) { $store.ui.showSidebar = false; }">
-                    <span class="activity-dot" title="Activity in this chat" aria-label="New activity"></span>
-                    <div>
-                        <span class="title" x-text="chat.title || chat.id"></span>
-                        <div class="item-stream-peek" x-cloak
-                            x-show="$store.stream.isStreamingChat(chat.id) && chat.id !== $store.chat.selectedChat && $store.stream.isEntryVisible(chat.id)"
-                            x-collapse
-                            x-data="streamCardData(chat.id)">
-                            <span class="item-stream-text stream-accent" x-show="thinking()">thinking…</span>
-                            <span class="item-stream-text stream-accent" x-show="toolBusy()">calling tool…</span>
-                            <span class="item-stream-text" x-show="peekLine() && !thinking() && !toolBusy()" x-text="peekLine()"></span>
-                            <span class="item-stream-line" x-show="!peekLine() && !thinking() && !toolBusy()"></span>
-                        </div>
-                    </div>
-                </div>
+            x-show="!$store.chat.searching && $store.chat.updatedSpecialChats().length > 0">
+            <template x-for="chat in $store.chat.updatedSpecialChats()" :key="'pinned-' + chat.id">
+                {% include 'chat/list_item.html' %}
             </template>
-            <div class="day-group">
-                <button type="button" class="day-header"
-                    :class="{ 'expanded': $store.chat.customSectionOpen }"
-                    @click="$store.chat.toggleCustomSection()">
-                    <svg class="day-chevron" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="10" height="10"><path fill="currentColor" d="M4 1l5 5-5 5z"/></svg>
-                    <span class="day-label special-label">{% include 'svg/plug.svg' %} services</span>
-                    <span class="custom-count" x-cloak
-                        x-show="$store.chat.unreadSpecialChats().length > 0"
-                        x-text="$store.chat.unreadSpecialChats().length"></span>
-                </button>
-                <div class="day-chats services-body" x-cloak x-show="$store.chat.customSectionOpen" x-collapse>
-                    <template x-for="chat in $store.chat.groupedSpecialChats()" :key="'grouped-' + chat.id">
-                        <div class="item custom-entry"
-                            :id="`chat-${chat.id}`"
-                            x-data="Object.assign({ menuOpen: false, menuTop: 0, menuLeft: 0 }, peekVisibilityData(chat.id))"
-                            x-init="initPeek($el)"
-                            :class="{
-                                'active': chat.id === $store.chat.selectedChat,
-                                'is-streaming': $store.stream.isStreamingChat(chat.id)
-                            }"
-                            @click="
-                                $store.chat.loadChat(chat.id);
-                                if ($store.ui.isMobile) { $store.ui.showSidebar = false; }
-                            "
-                            @contextmenu.prevent="menuTop = $event.clientY; menuLeft = Math.min($event.clientX, window.innerWidth - 184); menuOpen = true">
-                            <span class="sidebar-streaming-icon" x-cloak
-                                x-show="$store.stream.isStreamingChat(chat.id)"
-                                title="Generating.." aria-label="Generating">{% include 'svg/streaming.svg' %}</span>
-                            <div>
-                                <span class="title" x-text="chat.title || chat.id"></span>
-                                <div class="item-stream-peek" x-cloak
-                                    x-show="$store.stream.isStreamingChat(chat.id) && chat.id !== $store.chat.selectedChat && $store.stream.isEntryVisible(chat.id)"
-                                    x-collapse
-                                    x-data="streamCardData(chat.id)">
-                                    <span class="item-stream-text stream-accent" x-show="thinking()">thinking…</span>
-                                    <span class="item-stream-text stream-accent" x-show="toolBusy()">calling tool…</span>
-                                    <span class="item-stream-text" x-show="peekLine() && !thinking() && !toolBusy()" x-text="peekLine()"></span>
-                                    <span class="item-stream-line" x-show="!peekLine() && !thinking() && !toolBusy()"></span>
-                                </div>
-                            </div>
-                            <div class="item-actions" @click.stop :class="{ 'menu-open': menuOpen }">
-                                <button class="action-btn" :class="{ active: menuOpen }" title="Actions"
-                                    @click.stop="const r = $el.getBoundingClientRect(); menuTop = r.bottom + 4; menuLeft = Math.max(8, r.right - 176); menuOpen = !menuOpen">
-                                    {% include 'svg/more_vertical.svg' %}
-                                </button>
-                                <template x-teleport="body">
-                                    <div class="chat-action-menu" x-show="menuOpen"
-                                        :style="`top: ${menuTop}px; left: ${menuLeft}px`"
-                                        @click.stop @click.away="menuOpen = false">
-                                        <button class="danger" @click="$store.chat.deleteChat(chat.id); menuOpen = false">
-                                            {% include 'svg/trash.svg' %}
-                                            Delete
-                                        </button>
-                                    </div>
-                                </template>
-                            </div>
-                        </div>
-                    </template>
-                </div>
-            </div>
         </div>
 
         <!-- per-tab empty state (search has its own, above) -->
-        <template x-if="!$store.chat.searching && $store.chat.visibleGroups().length === 0 && ($store.chat.customChats ?? []).length === 0">
+        <template x-if="!$store.chat.searching && $store.chat.visibleGroups().length === 0 && $store.chat.updatedSpecialChats().length === 0">
             <div class="item time-tab-empty" x-text="
                 $store.chat.timeTab === 'today' ? 'no chats today yet'
                 : $store.chat.timeTab === 'week' ? 'nothing this week'
@@ -454,158 +479,21 @@
         </template>
 
         <template x-for="group in $store.chat.visibleGroups()" :key="group.key">
-            <div class="day-group">
-                <button type="button" class="day-header"
-                    x-show="$store.chat.timeTab === 'older' || $store.chat.searching"
-                    :class="{ 'expanded': !$store.chat.isGroupCollapsed(group) }"
-                    :aria-expanded="!$store.chat.isGroupCollapsed(group)"
-                    @click="$store.chat.toggleDayGroup(group)">
-                    <svg class="day-chevron" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="10" height="10"><path fill="currentColor" d="M4 1l5 5-5 5z"/></svg>
-                    <span class="day-label" x-text="group.label"></span>
-                    <span class="day-count" x-show="!$store.chat.searching" x-text="group.count ?? ''"></span>
-                </button>
-
-                <template x-if="!$store.chat.isGroupCollapsed(group)">
-                    <div class="day-chats">
-                        <template x-for="chat in group.chats" :key="chat.id">
-                    <!-- give selected chats a nice border via the CSS class -->
-                    <div
-                        x-data="Object.assign({
-                            active: false,
-                            renaming: false,
-                            renameValue: '',
-                            menuOpen: false,
-                            menuTop: 0,
-                            menuLeft: 0
-                        }, peekVisibilityData(chat.id))"
-                        @contextmenu.prevent="menuTop = $event.clientY; menuLeft = Math.min($event.clientX, window.innerWidth - 184); menuOpen = true"
-                        :id="`chat-${chat.id}`"
-                        class="item"
-                        :class="{
-                            'active': chat.id === $store.chat.selectedChat, 
-                            'renaming': renaming,
-                            'is-streaming': $store.stream.isStreamingChat(chat.id)
-                        }"
-                        @click="
-                            if (!renaming) {
-                                active = !active;
-                                $store.chat.loadChat(chat.id);
-                                if ($store.ui.isMobile) { $store.ui.showSidebar = false; }
-                            }
-                        "
-                        x-init="initPeek($el)"
-                    >
-                        <div>
-                            <div class="title-row">
-                                <template x-if="$store.chat.activityChats[chat.id] && chat.id !== $store.chat.selectedChat && !renaming">
-                                    <span class="activity-dot" title="Activity in this chat" aria-label="New activity"></span>
-                                </template>
-
-                                <template x-if="$store.stream.isStreamingChat(chat.id) && !renaming">
-                                    <span class="sidebar-streaming-icon" title="Generating.." aria-label="Generating">{% include 'svg/streaming.svg' %}</span>
-                                </template>
-
-                                <template x-if="!renaming && chat.title_highlighted">
-                                    <span class="title" x-html="chat.title_highlighted"></span>
-                                </template>
-                                <template x-if="!renaming && !chat.title_highlighted">
-                                    <span class="title" x-text="chat.title || 'New chat'"></span>
-                                </template>
-
-                                <template x-if="renaming">
-                                    <div class="rename-container">
-                                        <input 
-                                            x-ref="renameInput"
-                                            type="text" 
-                                            x-model="renameValue" 
-                                            @keydown.enter="if (renameValue.trim()) { $store.chat.renameChat(chat.id, renameValue.trim()); } renaming = false; renameValue = ''"
-                                            @keydown.escape="renaming = false; renameValue = ''"
-                                            @blur="setTimeout(() => { if (renaming) { renaming = false; renameValue = ''; } }, 150)"
-                                            class="rename-input"
-                                        >
-                                        <button @click="if (renameValue.trim()) { $store.chat.renameChat(chat.id, renameValue.trim()); } renaming = false; renameValue = ''" class="rename-action-btn save" title="Save">
-                                            {% include 'svg/checkmark.svg' %}
-                                        </button>
-                                        <button @click="renaming = false; renameValue = ''" class="rename-action-btn cancel" title="Cancel">
-                                            {% include 'svg/cross.svg' %}
-                                        </button>
-                                    </div>
-                                </template>
-
-                                <template x-if="(chat.tags ?? []).length > 0">
-                                    <span class="tag-icon-wrap" x-data="{ open: false, top: 0, left: 0 }"
-                                        @mouseenter="const r = $el.getBoundingClientRect(); top = r.top - 8; left = Math.max(8, Math.min(r.left, window.innerWidth - 236)); open = true"
-                                        @mouseleave="open = false">
-                                        {% include 'svg/tag.svg' %}
-                                        <template x-teleport="body">
-                                            <div class="tag-popup" x-show="open"
-                                                :style="`top: ${top}px; left: ${left}px`"
-                                                @mouseenter="open = true" @mouseleave="open = false"
-                                                @click.stop>
-                                                <template x-for="tag in (chat.tags ?? [])" :key="'popup-' + tag">
-                                                    <span class="inline-tag" x-text="tag"></span>
-                                                </template>
-                                            </div>
-                                        </template>
-                                    </span>
-                                </template>
-
-                                <div class="item-actions" @click.stop
-                                    :class="{ 'menu-open': menuOpen }">
-                                    <button class="action-btn" :class="{ active: menuOpen }" title="Actions"
-                                        @click.stop="const r = $el.getBoundingClientRect(); menuTop = r.bottom + 4; menuLeft = Math.max(8, r.right - 176); menuOpen = !menuOpen">
-                                        {% include 'svg/more_vertical.svg' %}
-                                    </button>
-                                    <template x-teleport="body">
-                                        <div class="chat-action-menu" x-show="menuOpen"
-                                            :style="`top: ${menuTop}px; left: ${menuLeft}px`"
-                                            @click.stop @click.away="menuOpen = false">
-                                            <button @click="renaming = true; renameValue = chat.title; menuOpen = false; $nextTick(() => { $refs.renameInput.focus(); $refs.renameInput.select(); })">
-                                                {% include 'svg/edit.svg' %}
-                                                Rename
-                                            </button>
-                                            <button @click="$store.chat.moveChatTarget = chat; $store.ui.openModal('move_chat'); menuOpen = false">
-                                                {% include 'svg/folder.svg' %}
-                                                Move to category
-                                            </button>
-                                            <button class="danger" @click="$store.chat.deleteChat(chat.id); menuOpen = false">
-                                                {% include 'svg/trash.svg' %}
-                                                Delete
-                                            </button>
-                                        </div>
-                                    </template>
-                                </div>
-                            </div>
-
-                            <!-- content snippet (search results only, pre-highlighted by the backend) -->
-                            <template x-if="$store.chat.searching && $store.chat.searchInContent && (chat.snippets_highlighted ?? []).length > 0">
-                                <div class="snippet snippet-3" x-html="chat.snippets_highlighted[0]"></div>
-                            </template>
-
-                            <div class="item-stream-peek" x-cloak
-                                x-show="$store.stream.isStreamingChat(chat.id) && chat.id !== $store.chat.selectedChat && !renaming && $store.stream.isEntryVisible(chat.id)"
-                                x-collapse
-                                x-data="streamCardData(chat.id)">
-                                <span class="item-stream-text stream-accent" x-show="thinking()">thinking…</span>
-                                <span class="item-stream-text stream-accent" x-show="toolBusy()">calling tool…</span>
-                                <span class="item-stream-text" x-show="peekLine() && !thinking() && !toolBusy()" x-text="peekLine()"></span>
-                                <span class="item-stream-line" x-show="!peekLine() && !thinking() && !toolBusy()"></span>
-                            </div>
-                        </div>
-                    </div>
-                        </template>
-
-                        <template x-if="!$store.chat.searching && (!group.loaded || group.hasMore)">
-                            <div :data-day-loader="group.key"
-                                x-intersect.enter="$store.chat.ensureDayChatsFilled(group, $el)"
-                                class="item">loading more..</div>
-                        </template>
-                    </div>
-                </template>
-            </div>
+            {% set dg_header_show = "$store.chat.timeTab === 'older' || $store.chat.searching" %}
+            {% set dg_collapsed = "$store.chat.isGroupCollapsed(group)" %}
+            {% set dg_toggle = "$store.chat.toggleDayGroup(group)" %}
+            {% set dg_count_show = "!$store.chat.searching" %}
+            {% set dg_loader = true %}
+            {% include 'chat/day_group.html' %}
         </template>
 
     </div>
+
+    {% for view in chat_views() %}
+    <div class="chat-view" x-show="$store.chat.chatView === '{{ view.module }}/{{ view.name }}'" x-cloak>
+        {% include view.template %}
+    </div>
+    {% endfor %}
 
     {# -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 07:55 +08:00 harness:Claude #}
     <div class="stream-jump-stack" x-data="{

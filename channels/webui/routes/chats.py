@@ -80,6 +80,7 @@ def register(app, channel):
         chat = dict(chat_obj.get())
         chat.update(_page_info(page, start, total))
         size = await chat_obj.context.get_size()
+        chat["custom"] = listing.is_custom_chat(chat)
         chat["token_usage"] = size["total_tokens"]
         chat["revision"] = getattr(chat_obj.messages, "revision", None)
         chat["streaming_chat_ids"] = list(channel.websocket_manager.streaming_chat_ids)
@@ -99,6 +100,7 @@ def register(app, channel):
         chat.update(_page_info(page, start, total))
 
         size = await chat_obj.context.get_size()
+        chat["custom"] = listing.is_custom_chat(chat)
         chat["token_usage"] = size["total_tokens"]
         chat["revision"] = getattr(chat_obj.messages, "revision", None)
         chat["streaming_chat_ids"] = list(channel.websocket_manager.streaming_chat_ids)
@@ -230,9 +232,18 @@ def register(app, channel):
         ]
         custom_chats.sort(key=lambda c: c.get("updated", ""), reverse=True)
 
-        return utils.api_result(
-            [listing.project_chat(c) for c in custom_chats], success=True
-        )
+        projected = []
+        for c in custom_chats:
+            entry = listing.project_chat(c)
+            try:
+                chat_obj = await channel.chats.get(c.get("id"))
+                if chat_obj is not None:
+                    entry["snippet"] = listing.latest_snippet(chat_obj)
+            except Exception:
+                pass
+            projected.append(entry)
+
+        return utils.api_result(projected, success=True)
 
     @app.get("/api/chats/categories")
     async def get_chat_categories():
