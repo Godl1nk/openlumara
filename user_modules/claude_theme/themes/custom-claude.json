@@ -87,8 +87,8 @@
     "--border-sidebar": "rgba(31, 30, 29, 0.08)",
 
     "--text-primary": "#1f1e1d",
-    "--text-secondary": "#5e5d59",
-    "--text-muted": "#8c8a82",
+    "--text-secondary": "#55534f",
+    "--text-muted": "#727068",
     "--text-code": "#2d2c29",
 
     "--accent": "#c15f3c",
