@@ -869,11 +869,6 @@
                                 :aria-pressed="String($store.piCoder.composer.shell)"
                                 title="Let Pi run shell commands (installs, builds, tests, browser checks)"
                                 @click="$store.piCoder.composer.shell = !$store.piCoder.composer.shell; $store.piCoder.saveRunPrefs()">Shell</button>
-                        <button type="button" class="pi-pill" title="Add-ons Pi uses in this run"
-                                @click="$store.piCoder.openExtensions()">
-                            <span class="pi-pill-key">Extensions</span>
-                            <span x-text="$store.piCoder.composer.readOnly || !$store.piCoder.composer.shell ? 'skipped' : $store.piExtensions.countLabel()"></span>
-                        </button>
                         </div>
                         <div class="pi-composer-actions">
                         <span class="pi-composer-hint pi-muted pi-small"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></span>
