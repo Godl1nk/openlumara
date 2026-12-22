@@ -230,12 +230,13 @@ Every upstream file we touch. **New** means we added the file.
 | `routes/themes.py` | Theme list is never cached |
 | `routes/uploads.py` | **New.** File uploads, 50 MB, kept 30 minutes |
 | `routes/ws.py` | Queue messages, `upload_ids`, instant stop, regenerate checks |
-| `favicon.svg` | **New.** Aegis icon |
-| `icon-maskable-512.png` | **New.** Aegis icon |
-| `pwa/favicon.ico` | Aegis icon |
-| `pwa/icon-192.png` | Aegis icon |
-| `pwa/icon-512.png` | Aegis icon |
-| `pwa/manifest.json` | Aegis name, colours and icons |
+| `favicon.svg` | **New.** Aegis helmet for browser tabs and the login page. Simpler drawing, no background |
+| `icon-maskable-512.png` | **New.** Aegis helmet for phones, full square so iOS and Android can round it |
+| `pwa/favicon.ico` | Aegis helmet, from `favicon.svg` |
+| `pwa/icon.svg` | **New.** The full helmet drawing the PNG icons are made from. Not served |
+| `pwa/icon-192.png` | Aegis helmet for the PC app |
+| `pwa/icon-512.png` | Aegis helmet for the PC app |
+| `pwa/manifest.json` | Aegis name, colours and icons. Raise `?v=` here, in `index.html` and in `login.html` when an icon changes |
 
 ### WebUI scripts (`channels/webui/assets/js/`)
 
