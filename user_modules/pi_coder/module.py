@@ -131,7 +131,8 @@ class PiCoder(core.module.Module):
             "For ANY coding/app/website/game/SVG/Three.js/Canvas/HTML/script/debug/refactor request, call pi_coder_run in ONE call—do NOT plan, split into stages, or touch workspace via shell/read_file/analyst/documents. "
             "ALWAYS omit task (default forwards user's raw prompt verbatim to Pi; NEVER reword or append notes/commentary). Only set task if user explicitly asked you to plan or latest message lacks prior-turn context. "
             "Pi Coder's chat card (Inspect/Files) already exposes workspace files for download; reply directly with Pi's result without re-reading or repackaging files. Same-chat calls auto-continue; pick a fresh short workspace for new projects. "
-            "Pi extensions: only user can add them, in Pi Coder settings; `pi install` inside a run is deleted when run ends."
+            f"Pi extensions active: {self._extension_names()} (loaded in every run except read-only/no-shell; `pi list` never shows them). "
+            "Only user can add them, in Pi Coder settings; `pi install` inside a run is deleted when run ends."
         )
         active_runner = getattr(self, "runner", None)
         chat_id = self._chat_id(chat)
@@ -502,6 +503,13 @@ class PiCoder(core.module.Module):
         return self.result({"run_id": run_id, "status": "cancelled"})
 
     # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 18:40 +08:00 harness:Claude
+    def _extension_names(self) -> str:
+        try:
+            folders = runner.parse_extensions(self.config.get("extensions") or "")
+        except runner.PiCoderError:
+            return "none (invalid entry in settings)"
+        return ", ".join(os.path.basename(folder) for folder in folders.values()) or "none"
+
     def _extension_status(self, raw: str) -> str:
         try:
             folders = runner.parse_extensions(raw)

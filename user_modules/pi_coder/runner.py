@@ -1942,6 +1942,9 @@ class PiCoderRunner:
                 "so they render inline for the user, always run 'agent-browser close' when done, and stop any "
                 "background server by its saved PID (kill $PID) rather than 'pkill -f'."
             )
+        if extension_paths:
+            names = ", ".join(os.path.basename(path) for path in extension_paths)
+            extra_prompts.append(f"Pi extensions loaded in this run: {names}. The user manages them in settings; 'pi list' does not show them.")
         if extension_paths and run_agent_dir:
             # an extension that replaces the system prompt drops appended text but keeps AGENTS.md
             with open(os.path.join(run_agent_dir, "AGENTS.md"), "w", encoding="utf-8") as handle:
