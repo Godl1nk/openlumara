@@ -61,7 +61,7 @@
                     rerun = false;
                     tick();
                 } else if (!document.hidden && allowed()) {
-                    timer = setTimeout(tick, delay);
+                    timer = setTimeout(tick, delay());
                 }
             }
         }
@@ -74,7 +74,7 @@
         const ttft = element.querySelector('[data-chip="ttft"]');
         const gpu = element.querySelector('[data-chip="gpu"]');
         const alert = element.querySelector('[data-chip="alert"]');
-        const refresh = poll(15000, async () => {
+        const refresh = poll(() => 15000, async () => {
             try {
                 const data = await fetchSnapshot("summary=1");
                 ttft.textContent = duration(data.last.ttft_ms);
@@ -635,7 +635,7 @@
         const last = data.last || {};
         let state = "idle";
         if (data.connection === "Loading / swapping") state = "loading";
-        else if (data.active > 0) state = "active";
+        else if (data.active > 0 || data.engine?.live) state = "active";
         else if (data.connection === "Disconnected" || last.status === "error") state = "error";
 
         const labels = { idle: "Idle", loading: "Loading", active: "Generating", error: "Error" };
@@ -656,7 +656,7 @@
         } else {
             bar.value = state === "active" ? 100 : state === "loading" ? 50 : 0;
             bar.dataset.severity = state === "error" ? "hot" : state === "loading" ? "warm" : "";
-            put("context-text", data.active > 0 ? `${integer.format(data.active)} active request` : "Idle");
+            put("context-text", data.active > 0 ? `${integer.format(data.active)} active request` : data.engine?.live ? "Serving another client" : "Idle");
         }
     }
 
@@ -669,11 +669,17 @@
         put("backend", data.backend || "—");
         put("model", data.model || "N/A");
         put("context-cap", formatContext(data.max_context));
+        // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 09:10 +08:00 harness:Claude
+        const engine = data.engine;
+        const live = engine?.live;
+        const loadedModels = (engine?.models || []).map(entry => entry.model);
         const connectionLabel = data.active > 0 && data.connection === "Connected"
             ? `Generating · ${integer.format(data.active)} active`
+            : data.connection === "Standby" ? (engine ? "Ready · no model loaded" : "Ready")
+            : data.connection === "Connected" && loadedModels.length ? `Connected · ${loadedModels.join(", ")} loaded`
             : data.connection;
         put("connection", connectionLabel);
-        get("connection").dataset.status = data.connection === "Connected" ? "ok" : "warning";
+        get("connection").dataset.status = ["Connected", "Standby"].includes(data.connection) ? "ok" : "warning";
         put("uptime", "Monitor up " + formatUptime(data.uptime));
 
         renderModelState(data);
@@ -692,8 +698,21 @@
         inlineAlerts.dataset.severity = data.alerts.length ? "warm" : "";
 
         put("inference-meta", `${data.window_minutes || 15}m window · ${format(data.rpm)} rpm · ${format(data.error_rate, "%")} err`);
-        put("decode", format(last.decode_rate, " tok/s") + (last.decode_estimate ? " est." : ""));
-        put("prefill", format(last.prefill_rate, " tok/s"));
+        if (valid(live?.decode_rate)) {
+            put("decode", format(live.decode_rate, " tok/s"));
+            put("decode-sub", `live · ${live.phase} · ${format(live.output, " tok", integer)}`);
+        } else if (valid(last.decode_rate)) {
+            put("decode", format(last.decode_rate, " tok/s") + (last.decode_estimate ? " est." : ""));
+            put("decode-sub", "last request");
+        } else {
+            put("decode", format(engine?.last?.decode_rate, " tok/s"));
+            put("decode-sub", engine?.last ? "last request · another client" : "last request");
+        }
+        put("prefill", valid(live?.read) ? format(100 * live.read / live.prompt, "%", integer) : format(last.prefill_rate, " tok/s"));
+        put("prefill-sub", valid(live?.read)
+            ? `live · read ${integer.format(live.read)} of ${integer.format(live.prompt)} tok`
+            : "prompt · last request");
+        put("cache-sub", "reused / new tokens" + (valid(engine?.last?.expert_cache) ? ` · expert cache ${format(engine.last.expert_cache, "%")}` : ""));
         plotSvg("decode", data.requests.map(row => row.decode_rate).reverse());
         plotSvg("prefill", data.requests.map(row => row.prefill_rate).reverse());
 
@@ -732,6 +751,7 @@
         const mode = get("mode");
         const notice = get("notice");
         let paused = false;
+        let generating = false;
         let windowMinutes = "15";
 
         function setView(viewId) {
@@ -751,6 +771,7 @@
                 const data = await fetchSnapshot("minutes=" + windowMinutes);
                 if ((!force && paused) || pane.hidden) return;
                 render(data);
+                generating = data.active > 0 || Boolean(data.engine?.live);
                 notice.hidden = true;
             } catch (error) {
                 if ((!force && paused) || pane.hidden) return;
@@ -786,7 +807,7 @@
             setView(VIEWS[(index + 1) % VIEWS.length].id);
         }
 
-        const refresh = poll(5000, () => fetchAndRender(false), () => !paused && !pane.hidden);
+        const refresh = poll(() => (generating ? 1000 : 5000), () => fetchAndRender(false), () => !paused && !pane.hidden);
 
         pane.querySelectorAll(".monitor-tabs button").forEach(button =>
             button.addEventListener("click", () => setView(button.dataset.tab)),

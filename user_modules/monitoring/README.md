@@ -4,6 +4,12 @@ Enable **Monitoring** under **Settings → Your Modules** and restart OpenLumara
 
 Copy the entire `monitoring` directory into `user_modules/`. The module registers its own dashboard endpoint and observes the existing API client while enabled.
 
+## llama-swap
+
+When the active model's provider is [llama-swap](https://github.com/mostlygeek/llama-swap), the module also reads its `/running` list and `/logs/stream/upstream`, the same engine lines that `docker logs` shows. It uses that provider's URL and API key, so there is nothing to set up and no Docker access is needed. The page then shows which model is loaded, live prompt and decode progress, and activity from other clients of the same server.
+
+Engines that report timings only at the end of a reply (Strata) also get a live tok/s in the chat header, taken from their log about once a second. Timings the server streams itself always win. Only Strata log lines are recognised. The log does not name the client, so live figures assume the engine runs one request at a time. Turn off **Llama Swap Logs** in the module settings to stop reading them.
+
 ## Inference host hardware
 
 Copy [hardware.py](hardware.py) to the machine running the LLM. Ubuntu and other Linux hosts need only Python 3. CPU, RAM, and swap come from `/proc`. Other platforms can install `psutil` for those readings. GPU readings use installed NVIDIA driver tools or Linux AMD driver sensors.

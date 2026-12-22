@@ -19,8 +19,10 @@ import aiohttp
 import channels.webui.api as webui
 import core
 from . import hardware as _hardware
+from . import llama_swap as _llama_swap
 
 _hardware = importlib.reload(_hardware)
+_llama_swap = importlib.reload(_llama_swap)
 GPU_FIELDS = getattr(
     _hardware,
     "GPU_FIELDS",
@@ -66,6 +68,8 @@ class RequestSample:
         self.previous = None
         self.gaps = deque(maxlen=96)
         self.loading = False
+        self.server_timed = False
+        self.engine_read_at = None
 
     def read_metadata(self, usage=None, timings=None):
         usage = usage or {}
@@ -103,6 +107,22 @@ class RequestSample:
                 self.gaps.append((now - self.previous) * 1000)
             self.previous = now
 
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 09:10 +08:00 harness:Claude
+    def engine_timings(self, engine):
+        """Timings from a new engine log line, unless the server streams its own."""
+        if self.server_timed or self.previous is None or not engine or not engine.get("decode_rate"):
+            return None
+        first_output = self.started + self.row["ttft_ms"] / 1000
+        # An older line can belong to the request that ran before this one.
+        if engine["at"] < first_output or engine["at"] == self.engine_read_at:
+            return None
+        self.engine_read_at = engine["at"]
+        return {
+            "predicted_n": engine["output"],
+            "predicted_per_second": engine["decode_rate"],
+            "predicted_ms": engine["output"] / engine["decode_rate"] * 1000,
+        }
+
     def finish(self):
         self.finished = time.time()
         self.row["total_ms"] = (time.monotonic() - self.started) * 1000
@@ -127,6 +147,10 @@ class Monitoring(core.module.Module):
             "default": False,
             "description": "Allow HTTP to a private IPv4 address already routed through WireGuard. Enable only when that route uses WireGuard.",
         },
+        "llama_swap_logs": {
+            "default": True,
+            "description": "When the API server is llama-swap, read its loaded models and engine log for live speed. Uses the API key of that provider.",
+        },
         "gpu_warm": {"default": 75, "description": "GPU temperature warning in °C."},
         "gpu_hot": {"default": 85, "description": "GPU temperature alert in °C."},
     }
@@ -148,7 +172,21 @@ class Monitoring(core.module.Module):
                 self.saved_collector_token = ""
         if not hasattr(self, "hardware_history"):
             self.hardware_history = deque(maxlen=36)
+        if not hasattr(self, "llama_swap"):
+            self.llama_swap = _llama_swap.LlamaSwap()
         self._attach_observer()
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 09:10 +08:00 harness:Claude
+    def _watch_llama_swap(self, model):
+        """Follow the engine log of the server behind this model. Returns None when that is turned off."""
+        if not self.config.get("llama_swap_logs"):
+            self.llama_swap.close()
+            return None
+        api = self.manager.API
+        provider, _ = api.find_provider_for_model(model)
+        provider = provider or core.config.get("api", {})
+        self.llama_swap.watch(provider.get("url"), provider.get("key"), api._ssl_ctx)
+        return self.llama_swap
 
     def _attach_observer(self):
         if getattr(self, "observers", None):
@@ -167,9 +205,19 @@ class Monitoring(core.module.Module):
         async def observed_stream(*args, **kwargs):
             async with aclosing(stream(*args, **kwargs)) as events:
                 with self.measure(None, kwargs.get("model")) as record:
+                    llama_swap = self._watch_llama_swap(record.row["model"])
+                    server = llama_swap and llama_swap.root
                     async for token in events:
                         record.observe(token)
+                        if token.get("type") == "timings" and token.get("content"):
+                            record.server_timed = True
                         yield token
+                        if not server or server != llama_swap.root or token.get("type") not in ("content", "reasoning", "tool_call_delta"):
+                            continue
+                        if timings := record.engine_timings(llama_swap.current()):
+                            engine_token = {"type": "timings", "content": timings}
+                            record.observe(engine_token)
+                            yield engine_token
 
         async def observed_request(*args, **kwargs):
             response = await request(*args, **kwargs)
@@ -220,6 +268,8 @@ class Monitoring(core.module.Module):
         self.saved_collector_token = token
 
     async def on_shutdown(self):
+        if hasattr(self, "llama_swap"):
+            self.llama_swap.close()
         api = self.manager.API
         for name, (original, observer) in getattr(self, "observers", {}).items():
             if getattr(api, name) is observer:
@@ -339,6 +389,32 @@ class Monitoring(core.module.Module):
             self.sampled = time.monotonic()
             return result
 
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 09:10 +08:00 harness:Claude
+    async def _read_llama_swap(self, model):
+        llama_swap = self._watch_llama_swap(model)
+        if llama_swap is None:
+            return None
+        await llama_swap.read_models()
+        if llama_swap.status not in ("online", "unreachable"):
+            return None
+        return {
+            "status": llama_swap.status,
+            "models": llama_swap.models,
+            "live": llama_swap.current(),
+            "last": llama_swap.last,
+        }
+
+    def _connection(self, engine):
+        loading = any(record.loading for record in self.active)
+        if loading or engine and any(entry["state"] == "starting" for entry in engine["models"]):
+            return "Loading / swapping"
+        if engine:
+            if engine["status"] == "unreachable":
+                return "Disconnected"
+            return "Connected" if engine["models"] else "Standby"
+        # OpenLumara connects on the first request, so no connection yet is not a failure.
+        return "Connected" if self.manager.API.connected else "Standby"
+
     async def _snapshot(self, query=None):
         query = query or {}
         minutes = {"5": 5, "15": 15, "60": 60}.get(query.get("minutes"), 15)
@@ -355,13 +431,13 @@ class Monitoring(core.module.Module):
         alerts = []
         if thermal:
             alerts.append(f"GPU temperature {temp:g} °C")
-        for gpu in hardware["gpus"]:
+        for index, gpu in enumerate(hardware["gpus"]):
             used, total = gpu["used_mib"], gpu["total_mib"]
             if used is not None and total and used / total >= 0.95:
-                alerts.append(f"{gpu['name']} VRAM ≥ 95%")
+                alerts.append(f"GPU {index} VRAM ≥ 95%")
             vram_temp = gpu.get("vram_temperature")
             if vram_temp is not None and vram_temp >= 95:
-                alerts.append(f"{gpu['name']} VRAM {vram_temp:g} °C")
+                alerts.append(f"GPU {index} VRAM {vram_temp:g} °C")
         ram_temp = hardware.get("ram_temp_c")
         if ram_temp is not None and ram_temp >= 70:
             alerts.append(f"RAM temperature {ram_temp:g} °C")
@@ -378,6 +454,7 @@ class Monitoring(core.module.Module):
 
         api = self.manager.API
         model = api.get_model()
+        engine = await self._read_llama_swap(model)
         provider, _ = api.find_provider_for_model(model)
         backend = (provider or {}).get("name") or ("llama.cpp router" if api._router_origin else "OpenAI-compatible")
         window_start = time.time() - minutes * 60
@@ -400,8 +477,8 @@ class Monitoring(core.module.Module):
             "max_context": number(core.config.get("api", "max_context")),
             "window_minutes": minutes,
             "gpu_thresholds": {"warm": warm, "hot": hot},
-            "connection": "Loading / swapping" if any(record.loading for record in self.active)
-            else "Connected" if api.connected else "Disconnected",
+            "connection": self._connection(engine),
+            "engine": engine,
             "uptime": int(time.monotonic() - self.started),
             "active": len(self.active),
             "requests": list(reversed(rows[-150:])),
