@@ -5,7 +5,7 @@
     const attachmentMarker = /^OpenLumara document ([a-f0-9]{32}) \| ([^\n]+)\n/;
     const defaultFileLimit = 32 * 1024 * 1024;
     const windowSize = 24;
-    const textWindowSize = 120;
+    const textWindowSize = 5000;
     const maxConcurrentPageFetches = 3;
     const textExtensions = new Set(["txt", "md", "markdown", "csv", "tsv"]);
     const url = (route, params = {}) => prefix + route + "?" + new URLSearchParams(params);
@@ -23,6 +23,23 @@
         const units = size < 1024 * 1024 ? ["KB", 1024] : ["MB", 1024 * 1024];
         return (size / units[1]).toFixed(1) + " " + units[0];
     };
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 12:30 +08:00 harness:Claude
+    const dateLabel = seconds => {
+        const date = new Date(seconds * 1000), now = new Date();
+        if (date.toDateString() === now.toDateString()) {
+            return date.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+        }
+        return date.toLocaleDateString([], {
+            day: "numeric", month: "short", ...(date.getFullYear() !== now.getFullYear() && {year: "numeric"}),
+        });
+    };
+    const prefsKey = "documents-panel";
+    const readPrefs = () => {
+        try { return JSON.parse(localStorage.getItem(prefsKey)) || {}; } catch { return {}; }
+    };
+    const savePrefs = changes => {
+        try { localStorage.setItem(prefsKey, JSON.stringify({...readPrefs(), ...changes})); } catch { /* storage is off */ }
+    };
     const fileExtension = name => {
         const dot = String(name || "").lastIndexOf(".");
         return dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
@@ -38,6 +55,8 @@
         if (!response.ok) throw Error("This document is unavailable.");
         return response.blob();
     }
+
+    const requestedImages = new Set();
 
     async function downloadFile(id, name, publishedRevision = 0, original = false) {
         const blob = await fileResponse("download", {
@@ -83,6 +102,7 @@
     document.addEventListener("alpine:init", () => {
         Alpine.store("documents", {
             requested: null,
+            draft: null,
             async open(id = "", publishedRevision = 0) {
                 if (window.ADMIN_SETTINGS_DISABLED) return;
                 this.requested = id ? {id, publishedRevision} : null;
@@ -95,12 +115,18 @@
                     file.published_revision ? "Rev " + file.published_revision : null,
                 ].filter(Boolean).join(" · ");
             },
+            imageUrls: {},
+            // The API needs a header that <img src> cannot send, so images load through fetch.
             imageUrl(file) {
-                return url("download", {
-                    id: file.id,
-                    published_revision: file.published_revision || 0,
-                    inline: 1,
-                });
+                const {id, revision, published_revision: publishedRevision = 0} = file;
+                const key = `${id}:${revision}:${publishedRevision}`;
+                if (!requestedImages.has(key)) {
+                    requestedImages.add(key);
+                    fileResponse("download", {id, revision, published_revision: publishedRevision}).then(blob => {
+                        this.imageUrls = {...this.imageUrls, [key]: URL.createObjectURL(blob)};
+                    }).catch(() => requestedImages.delete(key));
+                }
+                return this.imageUrls[key] || null;
             },
             links(blocks) {
                 const linked = new Map();
@@ -201,6 +227,7 @@
             let pageObserver = null;
             let resizeObserver = null;
             let scrollRaf = 0;
+            let noticeTimer = 0;
             let activePageFetches = 0;
             let pageFetchController = new AbortController();
             let pageCacheKey = "";
@@ -214,7 +241,10 @@
                 selectMode: false,
                 selectedIds: [],
                 lastSelectedIndex: -1,
-                sortBy: "modified",
+                kind: "",
+                sort: readPrefs().sort || "newest",
+                listHidden: Boolean(readPrefs().listHidden),
+                menu: null,
                 renaming: false,
                 renameDraft: "",
                 position: 1,
@@ -226,6 +256,8 @@
                 searchTerm: "",
                 searching: false,
                 sourceEdit: null,
+                sourceOriginal: "",
+                editRevision: 0,
                 versionHistory: null,
                 creating: false,
                 draftName: "",
@@ -260,13 +292,52 @@
                     this.$watch("$store.documents.requested", requested => {
                         if (requested) this.openDocument(requested.id, 1, requested.publishedRevision);
                     });
-                    this.loadLibrary();
-                    const requested = Alpine.store("documents").requested;
-                    if (requested) this.openDocument(requested.id, 1, requested.publishedRevision);
+                    this.start();
                     this.$nextTick(() => this.$el.focus());
                 },
 
+                async start() {
+                    const {requested, draft} = Alpine.store("documents");
+                    const listed = this.loadLibrary();
+                    if (requested) {
+                        await this.openDocument(requested.id, 1, requested.publishedRevision);
+                    } else if (draft?.id) {
+                        await this.openDocument(draft.id);
+                    } else if (draft) {
+                        this.draftName = draft.name;
+                        this.draftText = draft.text;
+                        this.creating = true;
+                        Alpine.store("documents").draft = null;
+                    } else if (window.innerWidth > 720) {
+                        await listed;
+                        const last = readPrefs().last;
+                        const idle = !this.view && !this.creating && !this.loadingView && !this.selectMode;
+                        if (idle && this.documents.some(file => file.id === last)) await this.openDocument(last);
+                    }
+                    if (draft?.id && this.view?.id === draft.id && !this.archived) {
+                        this.sourceEdit = draft.text;
+                        this.sourceOriginal = draft.original;
+                        this.editRevision = draft.revision;
+                        Alpine.store("documents").draft = null;
+                        this.status("Your unsaved changes are back.");
+                    }
+                },
+
+                keepDraft() {
+                    let draft = null;
+                    if (this.editDirty) {
+                        draft = {id: this.view.id, revision: this.editRevision, text: this.sourceEdit, original: this.sourceOriginal};
+                    } else if (this.creating && this.draftText.trim()) {
+                        draft = {name: this.draftName, text: this.draftText};
+                    }
+                    if (!draft) return;
+                    Alpine.store("documents").draft = draft;
+                    Alpine.store("ui").toast("Unsaved text kept. Open Documents to continue.");
+                },
+
                 destroy() {
+                    this.keepDraft();
+                    clearTimeout(noticeTimer);
                     this.disposed = true;
                     this.listRequest++;
                     this.viewRequest++;
@@ -311,11 +382,16 @@
                     return this.view?.extension === "docx" || this.view?.extension === "pptx" ? windowSize : textWindowSize;
                 },
 
-                get sortedDocuments() {
-                    if (this.sortBy === "name") {
-                        return [...this.documents].sort((a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: "base"}));
-                    }
-                    return this.documents;
+                get showingArtifacts() {
+                    return this.kind === "artifacts";
+                },
+
+                get editDirty() {
+                    return this.sourceEdit !== null && this.sourceEdit !== this.sourceOriginal;
+                },
+
+                discardEdit() {
+                    return !this.editDirty || confirm("Discard your unsaved changes?");
                 },
 
                 get allVisibleSelected() {
@@ -326,8 +402,56 @@
                     return this.selectedIds.includes(id);
                 },
 
-                toggleSort() {
-                    this.sortBy = this.sortBy === "modified" ? "name" : "modified";
+                changeSort() {
+                    savePrefs({sort: this.sort});
+                    this.loadLibrary();
+                },
+
+                changeKind() {
+                    this.selectMode = false;
+                    this.selectedIds = [];
+                    this.documents = [];
+                    this.loadLibrary();
+                },
+
+                toggleList() {
+                    this.listHidden = !this.listHidden;
+                    savePrefs({listHidden: this.listHidden});
+                },
+
+                fileMeta(file) {
+                    return [
+                        sizeLabel(file.size), dateLabel(file.modified), file.revision > 1 ? "Rev " + file.revision : "",
+                    ].filter(Boolean).join(" · ");
+                },
+
+                openMenu(event, file) {
+                    const box = this.$root.getBoundingClientRect();
+                    const at = event.type === "contextmenu"
+                        ? {x: event.clientX, y: event.clientY}
+                        : {x: event.currentTarget.getBoundingClientRect().left, y: event.currentTarget.getBoundingClientRect().bottom};
+                    const left = Math.max(8, Math.min(at.x - box.left, box.width - 188));
+                    const top = Math.max(8, Math.min(at.y - box.top, box.height - 250));
+                    this.menu = {file, style: `left:${left}px;top:${top}px`};
+                },
+
+                onListKeydown(event) {
+                    const row = event.target.closest("[data-doc-index]");
+                    const file = row && this.documents[Number(row.dataset.docIndex)];
+                    if (!file) return;
+                    const step = {ArrowDown: 1, ArrowUp: -1}[event.key];
+                    if (step) {
+                        const next = this.$root.querySelector(`[data-doc-index="${Number(row.dataset.docIndex) + step}"] .docs-file`);
+                        next?.focus();
+                    } else if (event.key === "F2") {
+                        this.renameFile(file);
+                    } else if (event.key === "Delete") {
+                        if (this.selectedIds.length) this.removeSelected();
+                        else this.removeFile(file);
+                    } else {
+                        return;
+                    }
+                    event.preventDefault();
                 },
 
                 toggleSelectMode() {
@@ -342,18 +466,23 @@
                     if (this.allVisibleSelected) {
                         this.selectedIds = [];
                     } else {
-                        this.selectedIds = this.sortedDocuments.map(doc => doc.id);
+                        this.selectedIds = this.documents.map(doc => doc.id);
                     }
                 },
 
                 onFileClick(doc, index, event) {
+                    if (doc.artifact) {
+                        Alpine.store("ui").closeModal();
+                        Alpine.store("artifacts").open(doc.id);
+                        return;
+                    }
                     const modifier = Boolean(event?.ctrlKey || event?.metaKey || event?.shiftKey);
                     if (!this.selectMode && !modifier) {
-                        this.openDocument(doc.id, 1, 0);
+                        if (this.discardEdit()) this.openDocument(doc.id, 1, 0);
                         return;
                     }
                     if (!this.selectMode) this.selectMode = true;
-                    const list = this.sortedDocuments;
+                    const list = this.documents;
                     if (event?.shiftKey && this.lastSelectedIndex >= 0 && this.lastSelectedIndex < list.length) {
                         const start = Math.min(this.lastSelectedIndex, index);
                         const end = Math.max(this.lastSelectedIndex, index);
@@ -397,16 +526,6 @@
                     return this.view?.extension === "docx" && this.wordLayout && !(this.view.pdf_pages > 0);
                 },
 
-                get imagePreviewUrl() {
-                    if (!this.view || this.view.extension !== "png") return "";
-                    return url("download", {
-                        id: this.view.id,
-                        revision: this.view.revision,
-                        published_revision: this.view.published_revision || 0,
-                        inline: 1,
-                    });
-                },
-
                 get imageZoomStyle() {
                     const baseWidth = Math.min(860, Math.max(260, (this.previewWidth || 780) - 48));
                     const widthPx = Math.max(180, Math.round(baseWidth * (this.pdfZoom / 100)));
@@ -430,20 +549,30 @@
                 },
 
                 markdownText() {
-                    return DOMPurify.sanitize(marked.parse(this.plainText), {
+                    const article = document.createElement("div");
+                    article.append(DOMPurify.sanitize(marked.parse(this.plainText), {
                         ALLOWED_TAGS: ["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li",
                             "pre", "code", "strong", "em", "del", "blockquote", "table", "thead", "tbody",
-                            "tr", "th", "td", "hr", "br"],
-                        ALLOWED_ATTR: [],
-                    });
+                            "tr", "th", "td", "hr", "br", "a"],
+                        ALLOWED_ATTR: ["href"],
+                        ALLOWED_URI_REGEXP: /^(?:https?|mailto):/i,
+                        RETURN_DOM_FRAGMENT: true,
+                    }));
+                    for (const link of article.querySelectorAll("a[href]")) {
+                        link.target = "_blank";
+                        link.rel = "noopener noreferrer";
+                    }
+                    return article.innerHTML;
                 },
 
                 typeLabel,
                 sizeLabel,
 
                 status(text = "", failed = false) {
+                    clearTimeout(noticeTimer);
                     this.notice = text;
                     this.failed = failed;
+                    if (text && !failed && !text.endsWith("…")) noticeTimer = setTimeout(() => { this.notice = ""; }, 5000);
                 },
 
                 pageSheetStyle(pageNumber) {
@@ -689,6 +818,11 @@
                 handleKeydown(event) {
                     const tag = event.target?.tagName;
                     const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+                    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s" && (this.creating || this.sourceEdit !== null)) {
+                        event.preventDefault();
+                        event.target.closest("form")?.requestSubmit();
+                        return;
+                    }
                     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && this.view && this.sourceEdit === null) {
                         event.preventDefault();
                         this.$refs.findInput?.focus();
@@ -735,7 +869,9 @@
                     const request = ++this.listRequest;
                     this.loadingList = true;
                     try {
-                        const result = await simpleApiFetch(url("list", {query: this.filter, offset}));
+                        const result = this.showingArtifacts
+                            ? await this.fetchArtifacts(offset)
+                            : await simpleApiFetch(url("list", {query: this.filter, offset, kind: this.kind, sort: this.sort}));
                         if (request !== this.listRequest) return;
                         this.documents = offset ? [...this.documents, ...result.documents] : result.documents;
                         this.nextList = result.next;
@@ -747,6 +883,14 @@
                     } finally {
                         if (request === this.listRequest) this.loadingList = false;
                     }
+                },
+
+                async fetchArtifacts(offset) {
+                    const result = await simpleApiFetch("/api/ext/artifacts/list?" + new URLSearchParams({query: this.filter, offset}));
+                    return {
+                        next: result.next,
+                        documents: result.artifacts.map(item => ({...item, name: item.title, extension: item.kind, artifact: true})),
+                    };
                 },
 
                 async openDocument(id, start = 1, savedRevision = this.view?.id === id ? this.view.published_revision || 0 : 0) {
@@ -771,7 +915,7 @@
                             this.matches = this.versionHistory = this.pdfPageDetail = null;
                             this.sourceEdit = null;
                             this.extractOpen = false;
-                            this.rawView = false;
+                            this.rawView = /^\s*<(?:!doctype html|html)/i.test(result.units?.[0]?.text || "");
                             this.xlsxPages = false;
                             this.pdfZoom = 100;
                             this.currentPdfPage = 1;
@@ -781,6 +925,7 @@
                         this.position = start;
                         this.view = {...result, openRequest: request};
                         this.creating = false;
+                        if (!savedRevision) savePrefs({last: id});
                         if (result.extension === "pdf") {
                             this.currentPdfPage = start;
                             this.pdfPageDetail = {
@@ -838,7 +983,7 @@
                             }
                         }
                         if (saved) {
-                            this.filter = "";
+                            this.filter = this.kind = "";
                             await this.loadLibrary();
                             await this.openDocument(saved.id);
                         }
@@ -849,6 +994,7 @@
                 },
 
                 startCreate() {
+                    if (!this.discardEdit()) return;
                     this.showLibrary();
                     this.draftName = "";
                     this.draftText = "";
@@ -860,7 +1006,7 @@
                     this.working = true;
                     try {
                         const created = await simpleApiPost(prefix + "create", {name: this.draftName, text: this.draftText});
-                        this.filter = "";
+                        this.filter = this.kind = "";
                         await this.loadLibrary();
                         await this.openDocument(created.id);
                     } catch (error) {
@@ -870,10 +1016,10 @@
                     }
                 },
 
-                askAi() {
+                askAi(file = this.view) {
                     const chat = Alpine.store("chat");
-                    if (!chat || !this.view) return;
-                    const reference = `Document "${this.view.name}" (id: ${this.view.id}, rev: ${this.view.revision}): `;
+                    if (!chat || !file) return;
+                    const reference = `Document "${file.name}" (id: ${file.id}, rev: ${file.revision}): `;
                     chat.user_input = chat.user_input ? chat.user_input + "\n" + reference : reference;
                     Alpine.store("ui").closeModal();
                     setTimeout(() => {
@@ -915,7 +1061,8 @@
                     try {
                         const data = await simpleApiFetch(url("source", {id: this.view.id}));
                         if (this.view?.id === data.id) {
-                            this.sourceEdit = data.text;
+                            this.sourceEdit = this.sourceOriginal = data.text;
+                            this.editRevision = data.revision;
                             this.status();
                         }
                     } catch (error) {
@@ -927,11 +1074,11 @@
 
                 async saveSourceEdit() {
                     if (!this.view || this.sourceEdit === null || this.working) return;
-                    const {id, revision} = this.view;
+                    const {id} = this.view;
                     this.working = true;
                     try {
                         await simpleApiPost(prefix + "edit", {
-                            id, revision, action: "rewrite", location: 1, find: "", text: this.sourceEdit,
+                            id, revision: this.editRevision, action: "rewrite", location: 1, find: "", text: this.sourceEdit,
                         });
                         if (this.view?.id === id) {
                             this.sourceEdit = null;
@@ -963,7 +1110,11 @@
                         this.scrollToPage(item.pdf_page || item.location);
                         return;
                     }
-                    await this.openMatch(item.location);
+                    const plainTitle = title => title.replace(/[*_`~\[\]]|\(https?:[^)]*\)/g, "").trim();
+                    const heading = !this.rawView && [...this.$refs.preview.querySelectorAll("article :is(h1, h2, h3, h4, h5, h6)")]
+                        .find(node => plainTitle(node.textContent).startsWith(plainTitle(item.title)));
+                    if (heading && textExtensions.has(this.view.extension)) heading.scrollIntoView({block: "start", behavior: "smooth"});
+                    else await this.openMatch(item.location);
                 },
 
                 async openMatch(location) {
@@ -1022,6 +1173,47 @@
                         this.status(message(error), true);
                     } finally {
                         this.working = false;
+                    }
+                },
+
+                async renameFile(file) {
+                    const nextName = prompt("Rename", file.name)?.trim();
+                    if (!nextName || nextName === file.name || this.working) return;
+                    this.working = true;
+                    try {
+                        if (file.artifact) {
+                            await simpleApiPost("/api/ext/artifacts/rename", {id: file.id, revision: file.revision, title: nextName});
+                        } else {
+                            const renamed = await simpleApiPost(prefix + "rename", {id: file.id, revision: file.revision, name: nextName});
+                            if (this.view?.id === file.id) this.view.name = renamed.name;
+                        }
+                        await this.loadLibrary();
+                        this.status("Renamed.");
+                    } catch (error) {
+                        this.status(message(error), true);
+                    } finally {
+                        this.working = false;
+                    }
+                },
+
+                async downloadEntry(file) {
+                    if (file.artifact) {
+                        await Alpine.store("artifacts").downloadOutput(file);
+                        return;
+                    }
+                    try {
+                        await downloadFile(file.id, file.name);
+                    } catch (error) {
+                        this.status(message(error), true);
+                    }
+                },
+
+                async copyText() {
+                    try {
+                        await navigator.clipboard.writeText(this.plainText);
+                        this.status("Text copied.");
+                    } catch {
+                        this.status("The browser blocked copying.", true);
                     }
                 },
 
@@ -1132,12 +1324,14 @@
                     }
                 },
 
-                async remove() {
-                    const {id, name, revision} = this.view;
-                    if (!confirm("Remove " + name + ", its original, and its saved chat versions from Documents?")) return;
+                async removeFile(file) {
+                    const {id, name, revision, artifact} = file;
+                    const warning = artifact ? `Delete the artifact "${name}" and its saved versions?`
+                        : "Remove " + name + ", its original, and its saved chat versions from Documents?";
+                    if (this.working || !confirm(warning)) return;
                     this.working = true;
                     try {
-                        await simpleApiPost(prefix + "remove", {id, revision});
+                        await simpleApiPost((artifact ? "/api/ext/artifacts/" : prefix) + "remove", {id, revision});
                         if (this.view?.id === id) this.showLibrary();
                         await this.loadLibrary();
                     } catch (error) {

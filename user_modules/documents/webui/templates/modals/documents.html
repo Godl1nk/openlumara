@@ -5,7 +5,7 @@
              aria-labelledby="docs-title" tabindex="-1"
              data-max-mb="{{ module_config.get('max_file_size_mb', 32) }}"
              :class="{ 'docs-drop-active': dragging }"
-             @keydown.escape.stop="$store.ui.closeModal()"
+             @keydown.escape.stop="menu ? menu = null : $store.ui.closeModal()"
              @keydown="handleKeydown($event)"
              @dragenter.prevent="onDragEnter($event)"
              @dragover.prevent="onDragOver($event)"
@@ -16,11 +16,13 @@
         </div>
         <div class="docs-header">
             <h2 id="docs-title">Documents</h2>
+            <button type="button" class="docs-button docs-btn-sm docs-list-toggle" x-show="view || creating"
+                    :aria-expanded="String(!listHidden)" @click="toggleList()" x-text="listHidden ? 'Show files' : 'Hide files'"></button>
             <button type="button" class="docs-close" title="Close Documents" aria-label="Close Documents"
                     @click="$store.ui.closeModal()">{% include "svg/cross.svg" %}</button>
         </div>
         <p class="docs-status" x-show="notice" :data-error="failed" x-text="notice" role="status" x-cloak></p>
-        <div class="docs-workspace" :class="{ 'docs-reading': view || creating }">
+        <div class="docs-workspace" :class="{ 'docs-reading': view || creating, 'docs-list-hidden': listHidden && (view || creating) }">
             <aside class="docs-library" aria-label="Document library">
                 <div class="docs-library-tools">
                     <label class="docs-button docs-primary">
@@ -29,15 +31,28 @@
                                :disabled="working" @change="upload($event.target)" aria-label="Upload documents">
                     </label>
                     <button type="button" class="docs-button" :disabled="working" @click="startCreate()">New</button>
-                    <button type="button" class="docs-button" :aria-pressed="selectMode" :disabled="working || !documents.length"
+                    <button type="button" class="docs-button" :aria-pressed="selectMode" :disabled="working || showingArtifacts || !documents.length"
                             @click="toggleSelectMode()" x-text="selectMode ? 'Done' : 'Select'"></button>
                 </div>
+                <input class="docs-input" type="search" x-model="filter" placeholder="Search names"
+                       aria-label="Search names" @input.debounce.250ms="loadLibrary()">
                 <div class="docs-filter-row">
-                    <input class="docs-input" type="search" x-model="filter" placeholder="Search filenames"
-                           aria-label="Search filenames" @input.debounce.250ms="loadLibrary()">
-                    <button type="button" class="docs-button docs-sort-btn"
-                            :title="sortBy === 'name' ? 'Sorted A–Z (click for Newest)' : 'Sorted Newest (click for A–Z)'"
-                            @click="toggleSort()" x-text="sortBy === 'name' ? 'A–Z' : 'New'"></button>
+                    <select class="docs-input" x-model="kind" @change="changeKind()" aria-label="File type">
+                        <option value="">All files</option>
+                        <option value="pdf">PDF</option>
+                        <option value="word">Word</option>
+                        <option value="sheet">Spreadsheets</option>
+                        <option value="slides">Slides</option>
+                        <option value="text">Text &amp; reports</option>
+                        <option value="image">Images</option>
+                        <template x-if="$store.artifacts"><option value="artifacts">Artifacts</option></template>
+                    </select>
+                    <select class="docs-input" x-model="sort" @change="changeSort()" x-show="!showingArtifacts" aria-label="Sort by">
+                        <option value="newest">Newest</option>
+                        <option value="oldest">Oldest</option>
+                        <option value="name">Name A–Z</option>
+                        <option value="largest">Largest</option>
+                    </select>
                 </div>
                 <div class="docs-bulk-bar" x-show="selectMode || selectedIds.length > 0" x-cloak>
                     <div class="docs-bulk-top">
@@ -55,28 +70,34 @@
                                 @click="removeSelected()">Delete</button>
                     </div>
                 </div>
-                <div class="docs-files">
-                    <template x-for="(document, idx) in sortedDocuments" :key="document.id">
-                        <button type="button" class="docs-file" :data-doc-ext="document.extension"
-                                :class="{ 'is-select-mode': selectMode, 'is-checked': isSelected(document.id) }"
-                                :aria-current="!selectMode && view?.id === document.id ? 'true' : null"
-                                @click="onFileClick(document, idx, $event)">
-                            <span class="docs-check" x-show="selectMode" aria-hidden="true"
-                                  :data-checked="isSelected(document.id) ? 'true' : 'false'">
-                                <span x-show="isSelected(document.id)">✓</span>
-                            </span>
-                            <span class="docs-file-type" x-text="typeLabel(document.extension)"></span>
-                            <span class="docs-file-name" x-text="document.name"></span>
-                            <small x-text="sizeLabel(document.size) + (document.revision > 1 ? ' · Rev ' + document.revision : '')"></small>
-                        </button>
+                <div class="docs-files" @keydown="onListKeydown($event)" @scroll.passive="menu = null">
+                    <template x-for="(document, idx) in documents" :key="document.id">
+                        <div class="docs-file-row" :data-doc-index="idx" @contextmenu.prevent="openMenu($event, document)">
+                            <button type="button" class="docs-file" :data-doc-ext="document.extension" :title="document.name"
+                                    :class="{ 'is-select-mode': selectMode, 'is-checked': isSelected(document.id) }"
+                                    :aria-current="!selectMode && view?.id === document.id ? 'true' : null"
+                                    @click="onFileClick(document, idx, $event)">
+                                <span class="docs-check" x-show="selectMode" aria-hidden="true"
+                                      :data-checked="isSelected(document.id) ? 'true' : 'false'">
+                                    <span x-show="isSelected(document.id)">✓</span>
+                                </span>
+                                <span class="docs-file-type" x-text="typeLabel(document.extension)"></span>
+                                <span class="docs-file-name" x-text="document.name"></span>
+                                <small x-text="fileMeta(document)"></small>
+                            </button>
+                            <button type="button" class="docs-file-more" x-show="!selectMode" title="Actions"
+                                    :aria-label="'Actions for ' + document.name"
+                                    @click.stop="openMenu($event, document)">&hellip;</button>
+                        </div>
                     </template>
-                    <p class="docs-muted" x-show="!documents.length && !loadingList" x-text="filter ? 'No matching files.' : 'No documents yet. Drop a file or click Upload.'"></p>
+                    <p class="docs-muted" x-show="!documents.length && !loadingList"
+                       x-text="filter || kind ? 'Nothing here matches.' : 'No documents yet. Drop a file or click Upload.'"></p>
                     <button type="button" class="docs-button" x-show="nextList !== null" :disabled="loadingList"
-                            @click="loadLibrary(nextList)">More documents</button>
+                            @click="loadLibrary(nextList)">Show more</button>
                 </div>
             </aside>
             <div class="docs-reader" x-ref="reader">
-                <button type="button" class="docs-button docs-back" x-show="view || creating" @click="showLibrary()">← Library</button>
+                <button type="button" class="docs-button docs-back" x-show="view || creating" @click="discardEdit() && showLibrary()">← Files</button>
                 <template x-if="creating">
                     <form class="docs-form docs-create" @submit.prevent="createDocument()">
                         <h3>New document</h3>
@@ -98,7 +119,7 @@
                         <div class="docs-reader-bar">
                             <div class="docs-reader-title">
                                 <template x-if="!renaming">
-                                    <h3 x-text="view.name" @dblclick="!archived && startRename()" title="Double-click to rename"></h3>
+                                    <h3 x-text="view.name" @dblclick="!archived && startRename()" :title="view.name + ' (double-click to rename)'"></h3>
                                 </template>
                                 <template x-if="renaming">
                                     <form class="docs-rename-form" @submit.prevent="submitRename()">
@@ -117,22 +138,24 @@
                                 <button type="button" class="docs-button docs-primary" @click="askAi()">Ask AI</button>
                                 <button type="button" class="docs-button" x-show="!archived && isTextFormat"
                                         :aria-expanded="Boolean(sourceEdit !== null)"
-                                        @click="sourceEdit !== null ? sourceEdit = null : startSourceEdit()">Edit</button>
-                                <button type="button" class="docs-button" x-show="!archived && !renaming"
-                                        :disabled="working" @click="startRename()">Rename</button>
+                                        @click="sourceEdit === null ? startSourceEdit() : discardEdit() && (sourceEdit = null)">Edit</button>
                                 <button type="button" class="docs-button" x-show="archived"
                                         @click="openDocument(view.id, 1, 0)">Open latest</button>
                                 <button type="button" class="docs-button" @click="download()">Download</button>
-                                <button type="button" class="docs-button docs-danger" x-show="!archived"
-                                        :disabled="working" @click="remove()">Delete</button>
-                                <details class="docs-more">
-                                    <summary aria-label="More document actions">More</summary>
+                                <details class="docs-more" @click.outside="$el.open = false">
+                                    <summary class="docs-button" title="More actions" aria-label="More document actions">&hellip;</summary>
                                     <div class="docs-more-menu">
+                                        <button type="button" class="docs-button" x-show="!archived" :disabled="working"
+                                                @click="$el.closest('details').open = false; startRename()">Rename</button>
+                                        <button type="button" class="docs-button" x-show="isTextFormat && !view.next && position === 1"
+                                                @click="$el.closest('details').open = false; copyText()">Copy text</button>
                                         <button type="button" class="docs-button" @click="$el.closest('details').open = false; openDocument(view.id, position)">Reload</button>
                                         <button type="button" class="docs-button" x-show="!archived && view.revision > 1"
                                                 @click="$el.closest('details').open = false; toggleHistory()">Version history</button>
                                         <button type="button" class="docs-button" x-show="view.revision > 1"
                                                 @click="$el.closest('details').open = false; download(true)">Download original</button>
+                                        <button type="button" class="docs-button docs-danger" x-show="!archived" :disabled="working"
+                                                @click="$el.closest('details').open = false; removeFile(view)">Delete</button>
                                     </div>
                                 </details>
                             </div>
@@ -153,7 +176,7 @@
                                         :disabled="currentPdfPage >= totalPdfPages"
                                         @click="scrollToPage(currentPdfPage + 1)">›</button>
                             </div>
-                            <div class="docs-navigation" x-show="view.total > 1 && !showingWordPages && !showingPdfPages && view.extension !== 'xlsx' && sourceEdit === null">
+                            <div class="docs-navigation" x-show="(view.next || position > 1) && !showingWordPages && !showingPdfPages && view.extension !== 'xlsx' && sourceEdit === null">
                                 <button type="button" class="docs-button" aria-label="Previous section"
                                         :disabled="position === 1 || loadingView"
                                         @click="openDocument(view.id, Math.max(1, position - pageSize))">‹</button>
@@ -253,8 +276,8 @@
                                 <textarea class="docs-input docs-source-area" x-model="sourceEdit" rows="18" maxlength="120000"
                                           aria-label="Edit document source"></textarea>
                                 <div class="docs-actions">
-                                    <button type="submit" class="docs-button docs-primary" :disabled="working">Save changes</button>
-                                    <button type="button" class="docs-button" @click="sourceEdit = null">Cancel</button>
+                                    <button type="submit" class="docs-button docs-primary" :disabled="working || !editDirty" title="Ctrl+S">Save changes</button>
+                                    <button type="button" class="docs-button" @click="discardEdit() && (sourceEdit = null)">Cancel</button>
                                 </div>
                             </form>
                         </template>
@@ -292,7 +315,7 @@
                             </template>
                             <template x-if="view.extension === 'png'">
                                 <div class="docs-image-viewer">
-                                    <img class="docs-chart-img" :src="imagePreviewUrl" :style="imageZoomStyle" :alt="view.name">
+                                    <img class="docs-chart-img" :src="$store.documents.imageUrl(view)" :style="imageZoomStyle" :alt="view.name">
                                 </div>
                             </template>
                             <template x-if="view.extension === 'xlsx' && !xlsxPages">
@@ -386,6 +409,20 @@
                     </div>
                 </template>
             </div>
+        </div>
+        <div class="docs-file-menu" role="menu" x-show="menu" x-cloak :style="menu?.style"
+             @click="menu = null" @click.outside="menu = null">
+            <template x-if="menu">
+                <div>
+                    <button type="button" role="menuitem" @click="onFileClick(menu.file, 0, null)">Open</button>
+                    <button type="button" role="menuitem" x-show="!menu.file.artifact" @click="askAi(menu.file)">Ask AI</button>
+                    <button type="button" role="menuitem" @click="downloadEntry(menu.file)">Download</button>
+                    <button type="button" role="menuitem" @click="renameFile(menu.file)">Rename <kbd>F2</kbd></button>
+                    <button type="button" role="menuitem" x-show="!menu.file.artifact"
+                            @click="selectMode = true; selectedIds = [menu.file.id]">Select</button>
+                    <button type="button" role="menuitem" class="docs-danger" @click="removeFile(menu.file)">Delete <kbd>Del</kbd></button>
+                </div>
+            </template>
         </div>
     </section>
 </template>

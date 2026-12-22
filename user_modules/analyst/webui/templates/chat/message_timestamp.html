@@ -29,7 +29,9 @@
                         <small x-text="$store.analyst.fileSubtitle(file)"></small>
                     </span>
                 </div>
-                <button type="button" class="anl-chat-dl" x-show="file.can_save_doc"
+                <button type="button" class="anl-chat-dl" x-show="file.document_id && $store.documents"
+                        @click="$store.documents.open(file.document_id)">Open</button>
+                <button type="button" class="anl-chat-dl" x-show="file.can_save_doc && !file.document_id"
                         @click="$store.analyst.saveToDocs(file)"
                         x-text="$store.analyst.savedDocs[file.id] ? 'Saved' : 'Save to Docs'"></button>
                 <button type="button" class="anl-chat-dl" @click="$store.analyst.downloadFile(file)">Download</button>

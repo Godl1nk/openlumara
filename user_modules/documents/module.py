@@ -190,7 +190,8 @@ class Documents(core.module.Module):
     async def _route_list(self, body=None, query=None):
         query = query or {}
         self.library.max_bytes = self._max_bytes()
-        return await self.list(query.get("query", ""), query.get("offset", 0))
+        return await self._result(self.library.list, query.get("query", ""), query.get("offset", 0),
+                                  query.get("kind", ""), query.get("sort", "newest"))
 
     @webui.route("open", admin_only=True)
     async def _route_open(self, body=None, query=None):

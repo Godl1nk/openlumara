@@ -84,7 +84,7 @@ class Analyst(core.module.Module):
         return (
             "analyst: offline Python sandbox (pymupdf, openpyxl, python-docx, python-pptx, numpy, matplotlib, csv; no subprocess/network). "
             "Pass document_ids to mount Documents in INPUT_DIR. "
-            "For large PDF/table/data extraction or bulk spreadsheets, write output files (.xlsx/.csv/.pdf/.docx/.pptx) directly to OUTPUT_DIR (auto-shown with Download + Save to Docs) instead of printing large datasets to stdout."
+            "For large PDF/table/data extraction or bulk spreadsheets, write output files (.xlsx/.csv/.pdf/.docx/.pptx) directly to OUTPUT_DIR (auto-shown in chat and saved to Documents) instead of printing large datasets to stdout."
         )
 
     @core.module.tool

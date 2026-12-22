@@ -1,6 +1,7 @@
 // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 14:08 +08:00 harness:Antigravity
 (() => {
     const prefix = "/api/ext/research/";
+    const reportLink = /^#research\/([a-f0-9]{32})$/;
     const url = (route, params = {}) => prefix + route + "?" + new URLSearchParams(params);
     const message = error => typeof error === "string" ? error : error?.message || "Research request failed.";
 
@@ -135,10 +136,11 @@
                 }
             },
 
-            async saveToDocs(reportId) {
+            async openInDocs(reportId) {
                 try {
                     const saved = await simpleApiPost(prefix + "save_doc", {id: reportId});
-                    Alpine.store("ui").toast(`Saved "${saved.name}" to Documents.`);
+                    if (!Alpine.store("documents")) throw Error("Turn on the Documents module to open this report.");
+                    await Alpine.store("documents").open(saved.id);
                 } catch (error) {
                     Alpine.store("ui").toast(message(error));
                 }
@@ -160,4 +162,13 @@
             },
         });
     });
+
+    function openHash() {
+        const match = location.hash.match(reportLink);
+        if (!match || window.ADMIN_SETTINGS_DISABLED || !window.Alpine?.store("research")) return;
+        history.replaceState(null, "", location.pathname + location.search);
+        Alpine.store("research").openInDocs(match[1]);
+    }
+    document.addEventListener("alpine:initialized", openHash);
+    window.addEventListener("hashchange", openHash);
 })();

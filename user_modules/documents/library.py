@@ -18,6 +18,17 @@ from .formats import DocumentError
 
 FIELDS = "id, name, extension, revision, modified, length(content) AS size"
 MAX_REVISIONS_PER_DOC = 10
+MAX_TEXT_LINES = 5000
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 12:30 +08:00 harness:Claude
+KINDS = {
+    "pdf": ("pdf",),
+    "word": ("docx",),
+    "sheet": ("xlsx", "csv", "tsv"),
+    "slides": ("pptx",),
+    "text": ("txt", "md", "markdown"),
+    "image": ("png",),
+}
+SORTS = {"newest": "modified DESC", "oldest": "modified", "name": "name COLLATE NOCASE", "largest": "length(content) DESC"}
 
 
 def filename(raw):
@@ -108,13 +119,16 @@ class Library:
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
 
-    def list(self, query="", offset=0):
+    def list(self, query="", offset=0, kind="", sort="newest"):
         query = text_value(query, "search text", 180)
         offset = integer(offset, "offset")
+        extensions = KINDS.get(kind, ())
+        kind_filter = f"AND extension IN ({','.join('?' for _ in extensions)}) " if extensions else ""
         with closing(self.connect()) as connection:
             rows = connection.execute(
-                f"SELECT {FIELDS} FROM documents WHERE instr(lower(name), lower(?)) > 0 OR ? = '' "
-                "ORDER BY modified DESC, id LIMIT 31 OFFSET ?", (query, query, offset),
+                f"SELECT {FIELDS} FROM documents WHERE (instr(lower(name), lower(?)) > 0 OR ? = '') {kind_filter}"
+                f"ORDER BY {SORTS.get(sort, SORTS['newest'])}, id LIMIT 31 OFFSET ?",
+                (query, query, *extensions, offset),
             ).fetchall()
         return {
             "documents": [document_info(row) for row in rows[:30]],
@@ -291,7 +305,7 @@ class Library:
         if query:
             max_limit = 30
         elif rich and extension in formats.TEXT_FORMATS:
-            max_limit = 120
+            max_limit = MAX_TEXT_LINES
         elif rich or extension in {"docx", "pptx"}:
             max_limit = 24
         else:

@@ -517,6 +517,14 @@ class AnalystRunner:
             connection.execute(
                 "DELETE FROM runs WHERE id NOT IN (SELECT id FROM runs ORDER BY created DESC LIMIT 100)"
             )
+        if ok and publish:
+            for saved_file in saved_files:
+                if not saved_file["can_save_doc"]:
+                    continue
+                try:
+                    saved_file["document_id"] = self.save_to_documents(saved_file["id"])["id"]
+                except (AnalystError, sqlite3.Error):
+                    pass  # Documents is off or busy. The card still offers Save to Docs.
 
         return {
             "id": run_id,
@@ -528,7 +536,6 @@ class AnalystRunner:
             "attached_docs": staged_docs,
             "plots": saved_plots,
             "files": saved_files,
-            "link": f"#analyst/{run_id}",
             "published": bool(publish),
         }
 
@@ -550,7 +557,6 @@ class AnalystRunner:
                     "duration_ms": row["duration_ms"],
                     "created": row["created"],
                     "plot_count": row["plot_count"],
-                    "link": f"#analyst/{row['id']}",
                 }
                 for row in rows
             ]
@@ -603,7 +609,6 @@ class AnalystRunner:
                 }
                 for f in file_rows
             ],
-            "link": f"#analyst/{row['id']}",
         }
 
     def plot(self, plot_id):
@@ -643,20 +648,20 @@ class AnalystRunner:
             raise AnalystError("Documents library is not initialized.")
         payload = bytes(row["content"])
         digest = hashlib.sha256(payload).hexdigest()
-        doc_id = uuid4().hex
         with closing(sqlite3.connect(docs_db, timeout=5)) as doc_conn, doc_conn:
             doc_conn.row_factory = sqlite3.Row
             dup = doc_conn.execute(
-                "SELECT id, name FROM documents WHERE name = ? AND digest = ? LIMIT 1", (row["name"], digest)
+                "SELECT id, name FROM documents WHERE id = ? OR (name = ? AND digest = ?) ORDER BY id = ? DESC LIMIT 1",
+                (file_id, row["name"], digest, file_id),
             ).fetchone()
             if dup:
                 return {"id": dup["id"], "name": dup["name"], "link": f"#documents/{dup['id']}"}
             doc_conn.execute(
                 "INSERT INTO documents (id, name, extension, revision, modified, digest, content) "
                 "VALUES (?, ?, ?, 1, ?, ?, ?)",
-                (doc_id, row["name"], ext, time.time(), digest, payload),
+                (file_id, row["name"], ext, time.time(), digest, payload),
             )
-        return {"id": doc_id, "name": row["name"], "link": f"#documents/{doc_id}"}
+        return {"id": file_id, "name": row["name"], "link": f"#documents/{file_id}"}
 
     def remove(self, run_id):
         if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id):

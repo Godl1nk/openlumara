@@ -17,7 +17,7 @@
                             @click="$store.research.toggleRead($store.research.jobStates[job.job_id].report.id)"
                             x-text="$store.research.expanded[$store.research.jobStates[job.job_id].report.id] ? 'Hide' : 'Read'"></button>
                     <button type="button" class="res-chat-action"
-                            @click="$store.research.saveToDocs($store.research.jobStates[job.job_id].report.id)">Save to Docs</button>
+                            @click="$store.research.openInDocs($store.research.jobStates[job.job_id].report.id)">Open in Documents</button>
                     <button type="button" class="res-chat-action"
                             @click="$store.research.download($store.research.jobStates[job.job_id].report)">Download</button>
                 </div>
@@ -73,7 +73,7 @@
             </div>
             <button type="button" class="res-chat-action" @click="$store.research.toggleRead(rep.id)"
                     x-text="$store.research.expanded[rep.id] ? 'Hide' : 'Read'"></button>
-            <button type="button" class="res-chat-action" @click="$store.research.saveToDocs(rep.id)">Save to Docs</button>
+            <button type="button" class="res-chat-action" @click="$store.research.openInDocs(rep.id)">Open in Documents</button>
             <button type="button" class="res-chat-action" @click="$store.research.download(rep)">Download</button>
         </div>
         <div class="res-inline-body" x-show="$store.research.expanded[rep.id]" x-cloak>

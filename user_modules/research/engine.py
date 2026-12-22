@@ -482,6 +482,10 @@ class ResearchStore:
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (report_id, clean, summary_text, body, json.dumps(parsed_citations), json.dumps(stats_dict), now, now),
             )
+        try:
+            self.save_to_documents(report_id)
+        except (ResearchError, sqlite3.Error):
+            pass  # Documents is off or busy. Opening the report from its card saves it then.
         return {
             "id": report_id,
             "title": clean,
@@ -578,20 +582,20 @@ class ResearchStore:
         if not docs_db.is_file():
             raise ResearchError("Documents library is not initialized.")
         digest = hashlib.sha256(payload).hexdigest()
-        doc_id = uuid4().hex
         with closing(sqlite3.connect(docs_db, timeout=5)) as doc_conn, doc_conn:
             doc_conn.row_factory = sqlite3.Row
             dup = doc_conn.execute(
-                "SELECT id, name FROM documents WHERE name = ? AND digest = ? LIMIT 1", (filename, digest)
+                "SELECT id, name FROM documents WHERE id = ? OR (name = ? AND digest = ?) ORDER BY id = ? DESC LIMIT 1",
+                (report_id, filename, digest, report_id),
             ).fetchone()
             if dup:
                 return {"id": dup["id"], "name": dup["name"], "link": f"#documents/{dup['id']}"}
             doc_conn.execute(
                 "INSERT INTO documents (id, name, extension, revision, modified, digest, content) "
                 "VALUES (?, ?, 'md', 1, ?, ?, ?)",
-                (doc_id, filename, time.time(), digest, payload),
+                (report_id, filename, time.time(), digest, payload),
             )
-        return {"id": doc_id, "name": filename, "link": f"#documents/{doc_id}"}
+        return {"id": report_id, "name": filename, "link": f"#documents/{report_id}"}
 
     def save_job_state(self, job_id, topic, status, report_id="", error=""):
         with closing(self.connect()) as connection, connection:

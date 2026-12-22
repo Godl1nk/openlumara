@@ -27,7 +27,7 @@
                         if (toolDisplayName(tool) !== "analyst_run") continue;
                         const result = toolResponse(tool);
                         const item = result?.content;
-                        if (result?.status !== "success" || typeof item?.id !== "string" || typeof item?.link !== "string") continue;
+                        if (result?.status !== "success" || typeof item?.id !== "string") continue;
                         found.set(item.id, item);
                     }
                 }

@@ -274,8 +274,7 @@ class Research(core.module.Module):
             "topic": entry["topic"],
             "depth": entry["depth"],
             "status": "running",
-            "link": f"#research-job/{job_id}",
-            "note": "Deep research started in background; live progress card is displayed in chat.",
+            "note": "Deep research started in background; live progress card is displayed in chat. Finished report is saved to Documents.",
         })
 
     @core.module.tool
