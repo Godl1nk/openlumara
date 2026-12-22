@@ -369,6 +369,7 @@ Upstream never touches this folder, so it won't conflict. It can still break whe
 | `analyst` | Runs Python for the AI in a sandbox | `message_timestamp.html` slot |
 | `artifacts` | HTML, SVG, diagrams. Draws Mermaid in chat | `message_timestamp.html` and `below_page` slots, `htmlPreview` store |
 | `chat_extras` | Draft per chat, reopens the chat after a refresh, chat name and finished replies in the browser tab, AI chat names, phone chat menu, clearer open chat, 16px fields on phones | `chat.load()`, `loadChat()` (must set `selectedChat` before its first `await`), `user_input`, `headerTitle()`, `streamingChatIds`, `chat-deleted` event, `op_chat_rename()`, `_post_chat_completion()`, the automatic title rule in `core/messages.py`, `below_header` slot, `mobile-header`, `#chat-list .item.active` |
+| `claude_theme` | Claude Desktop theme (dark & light warm palettes, Newsreader/Plus Jakarta Sans/JetBrains Mono fonts, 12-ray starburst loading/thinking animations, pixel Clawd composer mascot, artifact & deliverable card polish) | Copies into `user_webui_themes/`, `theme-changed` and `theme-effect-changed` events, Google Fonts CSP |
 | `documents` | The library for files, reports and artifacts, with search | Sidebar, `message_timestamp.html` and user message slots, `_images` tool results |
 | `extra_themes` | Seven more themes | Copies into `user_webui_themes/`, needs `effects.css` themes to work |
 | `humanizer` | Rewrites AI-sounding text | `find_provider_for_model()`, sidebar tab bar |

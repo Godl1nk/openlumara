@@ -1,0 +1,780 @@
+/* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-22 21:02 +08:00 harness:Antigravity */
+/* Claude Desktop theme: warm charcoal/parchment surfaces, terracotta clay accent,
+ * Newsreader editorial serif display + clean humanist sans prose, 12-ray starburst
+ * loading/thinking animations, pixel Clawd composer mascot, and deliverable/artifact cards. */
+
+:root {
+    --claude-serif: 'Newsreader', 'Iowan Old Style', Georgia, 'Times New Roman', serif;
+    --claude-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --claude-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --claude-clay: #d97757;
+    --claude-clay-soft: rgba(217, 119, 87, 0.16);
+    --claude-surface-elevated: #30302e;
+    --claude-hairline: rgba(222, 220, 209, 0.12);
+    --claude-spark-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='m19.6 66.5 19.7-11 .3-1-.3-.5h-1l-3.3-.2-11.2-.3L14 53l-9.5-.5-2.4-.5L0 49l.2-1.5 2-1.3 2.9.2 6.3.5 9.5.6 6.9.4L38 49.1h1.6l.2-.7-.5-.4-.4-.4L29 41l-10.6-7-5.6-4.1-3-2-1.5-2-.6-4.2 2.7-3 3.7.3.9.2 3.7 2.9 8 6.1L37 36l1.5 1.2.6-.4.1-.3-.7-1.1L33 25l-6-10.4-2.7-4.3-.7-2.6c-.3-1-.4-2-.4-3l3-4.2L28 0l4.2.6L33.8 2l2.6 6 4.1 9.3L47 29.9l2 3.8 1 3.4.3 1h.7v-.5l.5-7.2 1-8.7 1-11.2.3-3.2 1.6-3.8 3-2L61 2.6l2 2.9-.3 1.8-1.1 7.7L59 27.1l-1.5 8.2h.9l1-1.1 4.1-5.4 6.9-8.6 3-3.5L77 13l2.3-1.8h4.3l3.1 4.7-1.4 4.9-4.4 5.6-3.7 4.7-5.3 7.1-3.2 5.7.3.4h.7l12-2.6 6.4-1.1 7.6-1.3 3.5 1.6.4 1.6-1.4 3.4-8.2 2-9.6 2-14.3 3.3-.2.1.2.3 6.4.6 2.8.2h6.8l12.6 1 3.3 2 1.9 2.7-.3 2-5.1 2.6-6.8-1.6-16-3.8-5.4-1.3h-.8v.4l4.6 4.5 8.3 7.5L89 80.1l.5 2.4-1.3 2-1.4-.2-9.2-7-3.6-3-8-6.8h-.5v.7l1.8 2.7 9.8 14.7.5 4.5-.7 1.4-2.6 1-2.7-.6-5.8-8-6-9-4.7-8.2-.5.4-2.9 30.2-1.3 1.5-3 1.2-2.5-2-1.4-3 1.4-6.2 1.6-8 1.3-6.4 1.2-7.9.7-2.6v-.2H49L43 72l-9 12.3-7.2 7.6-1.7.7-3-1.5.3-2.8L24 86l10-12.8 6-7.9 4-4.6-.1-.5h-.3L17.2 77.4l-4.7.6-2-2 .2-3 1-1 8-5.5Z'/%3E%3C/svg%3E");
+    --code-font: var(--claude-mono);
+}
+
+html[data-theme-mode="light"] {
+    --claude-clay: #c15f3c;
+    --claude-clay-soft: rgba(193, 95, 60, 0.13);
+    --claude-surface-elevated: #ffffff;
+    --claude-hairline: rgba(31, 30, 29, 0.11);
+}
+
+/* Base surfaces & crisp antialiasing */
+html, body {
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+}
+
+#chat-window {
+    background-color: var(--bg-primary);
+}
+
+/* ==========================================================================
+ *  Sidebar (warm Claude Desktop rail with pill active row)
+ *  ========================================================================== */
+#sidebar,
+html:not(.has-bg) .sidebar-tabbar,
+html:not(.has-bg) .sidebar-panel,
+html:not(.has-bg) #chat-list {
+    background: var(--bg-sidebar);
+}
+
+#sidebar {
+    border-right: 1px solid var(--border-sidebar);
+}
+
+#chat-list .chats .item {
+    border-radius: 9px;
+    border: 1px solid transparent;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+#chat-list .chats .item:hover {
+    background: color-mix(in srgb, var(--bg-tertiary) 68%, transparent);
+}
+
+#chat-list .chats .item.active,
+#chat-list .chats .item.active:hover {
+    background: var(--bg-tertiary);
+    border-color: transparent;
+    box-shadow: none;
+    color: var(--text-primary);
+    font-weight: 500;
+}
+
+.sidebar-tab.active {
+    color: var(--claude-clay);
+    box-shadow: inset 2px 0 0 var(--claude-clay);
+}
+
+.sidebar-tab:hover {
+    color: var(--text-primary);
+    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--claude-clay) 45%, transparent);
+}
+
+#chat-list .search .forge-field {
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+    background: color-mix(in srgb, var(--bg-tertiary) 55%, var(--bg-sidebar));
+}
+
+#chat-list .search .forge-field:focus-within {
+    border-color: color-mix(in srgb, var(--claude-clay) 55%, var(--border-color));
+    box-shadow: 0 0 0 2px var(--claude-clay-soft);
+}
+
+/* Sidebar streaming icon -> terracotta starburst spin */
+.sidebar-streaming-icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+}
+
+.sidebar-streaming-icon svg {
+    opacity: 0;
+}
+
+.sidebar-streaming-icon::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-color: var(--claude-clay);
+    -webkit-mask: var(--claude-spark-mask) center / contain no-repeat;
+    mask: var(--claude-spark-mask) center / contain no-repeat;
+    animation: claude-spark-spin 3.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+/* ==========================================================================
+ *  Chat Header (minimal hairline, calm typography)
+ *  ========================================================================== */
+#chat-window > header {
+    border-bottom: 1px solid var(--border-sidebar);
+    box-shadow: none;
+}
+
+#chat-window > header h1 {
+    font-weight: 500;
+    letter-spacing: -0.01em;
+}
+
+/* ==========================================================================
+ *  Welcome Screen (Claude serif greeting + animated terracotta starburst)
+ *  ========================================================================== */
+.welcome-panel {
+    gap: 12px;
+    animation: claude-fade-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.welcome-panel .welcome-icon {
+    width: 42px;
+    height: 42px;
+    position: relative;
+    color: var(--claude-clay);
+    background-color: var(--claude-clay);
+    -webkit-mask: var(--claude-spark-mask) center / contain no-repeat;
+    mask: var(--claude-spark-mask) center / contain no-repeat;
+    animation: claude-welcome-bloom 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.welcome-panel .welcome-icon * {
+    opacity: 0;
+}
+
+.welcome-panel .welcome-title {
+    font-family: var(--claude-serif);
+    font-size: clamp(1.85rem, 3.2vw, 2.35rem);
+    font-weight: 400;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    color: var(--text-primary);
+    margin: 2px 0 0;
+}
+
+.welcome-panel .welcome-hint {
+    color: var(--text-muted);
+    font-size: 0.92rem;
+    letter-spacing: -0.005em;
+}
+
+/* ==========================================================================
+ *  Messages (editorial Claude prose + warm rounded user bubble)
+ *  ========================================================================== */
+.message-wrapper .message.user {
+    background: var(--bg-message-user);
+    border: 1px solid var(--border-user);
+    border-radius: 14px;
+    padding: 10px 16px;
+    box-shadow: none;
+    line-height: 1.62;
+}
+
+.message-wrapper .message.assistant,
+#messages.chat-bubbles .message.assistant {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    padding: 6px 4px;
+}
+
+.message.assistant .content {
+    line-height: 1.72;
+    letter-spacing: -0.004em;
+}
+
+.message.assistant .content h1,
+.message.assistant .content h2 {
+    font-family: var(--claude-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+}
+
+.message.assistant .content h3,
+.message.assistant .content h4 {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+.message.assistant .content a {
+    color: var(--claude-clay);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--claude-clay) 45%, transparent);
+    text-underline-offset: 3px;
+    transition: text-decoration-color 120ms ease;
+}
+
+.message.assistant .content a:hover {
+    text-decoration-color: var(--claude-clay);
+}
+
+.message.assistant .content blockquote {
+    border-left: 2.5px solid var(--claude-clay);
+    background: color-mix(in srgb, var(--bg-tertiary) 55%, transparent);
+    border-radius: 0 10px 10px 0;
+    color: var(--text-secondary);
+}
+
+.message .content pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+}
+
+.message .content :not(pre) > code {
+    background: color-mix(in srgb, var(--bg-tertiary) 85%, transparent);
+    border: 1px solid var(--border-sidebar);
+    border-radius: 5px;
+    padding: 0.12em 0.42em;
+    font-size: 0.87em;
+}
+
+.message .content table {
+    border-collapse: collapse;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.message .content th {
+    background: color-mix(in srgb, var(--bg-tertiary) 65%, transparent);
+    font-weight: 600;
+}
+
+.message .content th,
+.message .content td {
+    border-bottom: 1px solid var(--border-color);
+}
+
+/* ==========================================================================
+ *  Claude Loading & Thinking Animations (12-ray Spark + Shimmer Working Line)
+ *  ========================================================================== */
+.typing-indicator {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    padding: 8px 4px !important;
+    gap: 10px !important;
+    min-height: 28px;
+}
+
+.typing-indicator span {
+    display: none !important;
+}
+
+.typing-indicator::before {
+    content: "";
+    display: inline-block;
+    flex-shrink: 0;
+    width: 19px;
+    height: 19px;
+    background-color: var(--claude-clay);
+    -webkit-mask: var(--claude-spark-mask) center / contain no-repeat;
+    mask: var(--claude-spark-mask) center / contain no-repeat;
+    animation: claude-spark-think 2.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.typing-indicator::after {
+    content: "Thinking…";
+    font-size: 0.88rem;
+    font-weight: 500;
+    letter-spacing: -0.005em;
+    background: linear-gradient(
+        90deg,
+        var(--text-muted) 0%,
+        var(--text-muted) 34%,
+        var(--text-primary) 50%,
+        var(--text-muted) 66%,
+        var(--text-muted) 100%
+    );
+    background-size: 240% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: claude-text-shimmer 2.2s linear infinite;
+}
+
+/* Prompt processing indicator -> refined warm Claude pill + starburst */
+.pp-prompt {
+    background: var(--bg-secondary) !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 14px !important;
+    padding: 10px 14px !important;
+    box-shadow: var(--shadow-soft) !important;
+}
+
+.pp-prompt::before {
+    display: none !important;
+}
+
+.pp-prompt .progress-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pp-prompt .progress-header::before {
+    content: "";
+    display: inline-block;
+    flex-shrink: 0;
+    width: 15px;
+    height: 15px;
+    background-color: var(--claude-clay);
+    -webkit-mask: var(--claude-spark-mask) center / contain no-repeat;
+    mask: var(--claude-spark-mask) center / contain no-repeat;
+    animation: claude-spark-think 2.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.pp-prompt .prompt-progress-bar,
+.pp-tool .prompt-progress-bar {
+    background-color: color-mix(in srgb, var(--bg-tertiary) 90%, transparent);
+    border-radius: 999px;
+}
+
+.pp-prompt .prompt-progress-bar-fill,
+.pp-tool .prompt-progress-bar-fill {
+    background: linear-gradient(90deg, var(--claude-clay), var(--accent-secondary));
+    border-radius: 999px;
+    position: relative;
+    overflow: hidden;
+}
+
+.pp-prompt .prompt-progress-bar-fill::after {
+    display: block !important;
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.42) 50%, transparent 80%);
+    transform: translateX(-100%);
+    animation: pp-shimmer 1.6s ease-in-out infinite;
+}
+
+/* Agent chain / Thinking / Process indicator -> Claude starburst & shimmer label */
+.agent-chain .agent-chain-header {
+    padding: 4px 8px 4px 2px;
+    border-radius: 8px;
+    color: var(--text-secondary);
+}
+
+.agent-chain .agent-chain-header:hover {
+    background: color-mix(in srgb, var(--bg-tertiary) 55%, transparent);
+    color: var(--text-primary);
+    filter: none;
+}
+
+.agent-chain.is-streaming .agent-chain-header .gear {
+    background-color: var(--claude-clay);
+    -webkit-mask: var(--claude-spark-mask) center / contain no-repeat;
+    mask: var(--claude-spark-mask) center / contain no-repeat;
+    animation: claude-spark-think 2.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite !important;
+}
+
+.agent-chain.is-streaming .agent-chain-header .gear * {
+    opacity: 0;
+}
+
+.agent-chain.is-streaming .agent-chain-header .label {
+    background: linear-gradient(
+        90deg,
+        var(--text-secondary) 0%,
+        var(--text-secondary) 32%,
+        var(--text-primary) 50%,
+        var(--text-secondary) 68%,
+        var(--text-secondary) 100%
+    );
+    background-size: 240% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: claude-text-shimmer 2.2s linear infinite;
+}
+
+.agent-chain .chain-rail::before {
+    background: var(--border-color);
+}
+
+.agent-chain.is-streaming .chain-station:last-child .combined-block:not(.collapsed) > .node-dot,
+.agent-chain .combined-block > .node-dot.dot-live {
+    border-color: var(--claude-clay);
+    color: var(--claude-clay);
+}
+
+/* Tool call cards -> Claude Desktop deliverable row polish */
+.tool-call-card > .body {
+    border-color: var(--border-color);
+}
+
+.tool-call-card.tool-pending > .header .name {
+    color: var(--text-primary);
+}
+
+.tool-call-card.tool-pending > .header .icon {
+    color: var(--claude-clay);
+    animation: claude-pulse-soft 1.4s ease-in-out infinite;
+}
+
+/* ==========================================================================
+ *  Composer & Pixel Clawd Mascot (matching Claude Desktop input card)
+ *  ========================================================================== */
+#chat-window #input .input-wrapper,
+#chat-window #input:not(.docked) .input-wrapper {
+    position: relative;
+    background: color-mix(in srgb, var(--bg-input) 94%, transparent);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    box-shadow: var(--shadow-medium);
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+#chat-window #input .input-wrapper:focus-within,
+#chat-window #input:not(.docked) .input-wrapper:focus-within {
+    border-color: color-mix(in srgb, var(--claude-clay) 38%, var(--border-color));
+    box-shadow: var(--shadow-medium), 0 0 0 1px color-mix(in srgb, var(--claude-clay) 20%, transparent);
+}
+
+#chat-window #input #send {
+    border-radius: 10px;
+    background: var(--button-bg);
+    color: var(--button-text);
+    transition: background-color 140ms ease, transform 120ms ease, opacity 140ms ease;
+}
+
+#chat-window #input #send:hover:not(:disabled) {
+    background: var(--button-hover);
+    color: var(--button-text);
+    transform: translateY(-0.5px);
+}
+
+#chat-window #input #send:disabled {
+    background: color-mix(in srgb, var(--claude-clay) 32%, transparent);
+    color: color-mix(in srgb, var(--button-text) 55%, transparent);
+}
+
+#chat-window #input #stop {
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--claude-clay) 38%, transparent);
+}
+
+#stop .streaming-indicator .indicator-dot {
+    background: var(--claude-clay);
+}
+
+/* Pixel Clawd mascot perched on top-right of the composer */
+.claude-clawd {
+    position: absolute;
+    right: 22px;
+    bottom: 100%;
+    width: 34px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    z-index: 4;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    transform-origin: bottom center;
+    animation: claude-clawd-enter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+    transition: transform 160ms ease, opacity 180ms ease;
+    pointer-events: auto;
+}
+
+.claude-clawd svg {
+    width: 32px;
+    height: 22px;
+    display: block;
+    image-rendering: pixelated;
+    shape-rendering: crispEdges;
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.28));
+}
+
+.claude-clawd:hover {
+    transform: translateY(-2px);
+}
+
+.claude-clawd .clawd-eyes {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: claude-clawd-blink 5.2s ease-in-out infinite;
+}
+
+.claude-clawd.is-tickled {
+    animation: claude-clawd-hop 0.48s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+html.claude-is-streaming .claude-clawd {
+    animation: claude-clawd-working 1.15s ease-in-out infinite;
+}
+
+html.claude-is-streaming .claude-clawd svg {
+    filter: drop-shadow(0 2px 7px color-mix(in srgb, var(--claude-clay) 45%, transparent));
+}
+
+@media (max-width: 768px) {
+    .claude-clawd {
+        right: 14px;
+        width: 28px;
+        height: 20px;
+    }
+    .claude-clawd svg {
+        width: 26px;
+        height: 18px;
+    }
+}
+
+/* ==========================================================================
+ *  All Artifacts, Deliverables, Documents, Analyst, Research & Pi Cards
+ *  (OpenClaudeDesktop deliverable card + split-pane artifact viewer styling)
+ *  ========================================================================== */
+.art-chat-card,
+.docs-chat-card,
+.anl-chat-card,
+.anl-chat-plot,
+.res-chat-card,
+.pi-chat-card {
+    background: var(--tool-bg);
+    border: 1px solid var(--tool-border);
+    border-radius: 12px;
+    box-shadow: var(--shadow-soft);
+    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.art-chat-card:hover,
+.docs-chat-card:hover,
+.anl-chat-card:hover,
+.res-chat-card:hover,
+.pi-chat-card:hover {
+    border-color: var(--tool-border-hover);
+    box-shadow: var(--shadow-medium);
+}
+
+.art-chat-card :is(.art-chat-open, .art-chat-action):hover,
+.res-chat-card .res-chat-action:hover,
+.pi-chat-card .pi-chat-action:hover {
+    background: color-mix(in srgb, var(--bg-tertiary) 72%, transparent);
+}
+
+.art-kind-badge,
+.anl-badge,
+.res-badge,
+.pi-badge {
+    border-radius: 7px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+}
+
+.art-kind-badge[data-art-kind="html"],
+[data-art-kind="html"] .art-kind-badge {
+    background: var(--claude-clay-soft);
+    color: var(--claude-clay);
+}
+
+/* Docked Artifact panel & HTML Preview panel -> Claude Desktop split view */
+.art-dock,
+#html-preview-panel {
+    background: var(--bg-secondary);
+    border-inline-start: 1px solid var(--border-color);
+    box-shadow: -8px 0 28px rgba(0, 0, 0, 0.24);
+}
+
+.art-dock-head,
+.hpp-titlebar {
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+    padding: 10px 14px;
+}
+
+.art-dock-title strong,
+.hpp-title {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+}
+
+.art-button {
+    border-radius: 8px;
+    background: var(--bg-tertiary);
+    border-color: var(--border-color);
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.art-button:hover:not(:disabled) {
+    border-color: var(--tool-border-hover);
+}
+
+.art-switch [aria-pressed="true"] {
+    box-shadow: inset 0 -2px var(--claude-clay);
+    color: var(--text-primary);
+}
+
+/* Pi Coder drawer & inline terminal harmonised with warm charcoal */
+.pi-drawer {
+    background: var(--bg-secondary);
+    border-inline-start: 1px solid var(--border-color);
+}
+
+.pi-drawer-head,
+.pi-tabs,
+.pi-toolbar,
+.pi-run-strip {
+    background: var(--bg-secondary);
+}
+
+.pi-tab.is-active {
+    border-bottom-color: var(--claude-clay);
+}
+
+.pi-inline-term {
+    background: var(--bg-code);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+}
+
+.pi-badge[data-status="running"],
+.res-badge[data-status="running"] {
+    background: var(--claude-clay-soft);
+    color: var(--claude-clay);
+}
+
+.pi-dot.is-running,
+.pi-term-dot.is-running,
+.pi-nav-dot {
+    background: var(--claude-clay);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--claude-clay) 75%, transparent);
+}
+
+/* ==========================================================================
+ *  Modals, Popovers, Model Picker & Scrollbars
+ *  ========================================================================== */
+.modal,
+.confirm-modal,
+.cmd-palette,
+.model-picker-panel,
+.category-menu,
+.filter-menu,
+.chat-action-menu {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    box-shadow: var(--shadow-strong);
+}
+
+.model-picker-trigger {
+    border-radius: 9px;
+}
+
+.model-picker-trigger:hover,
+.model-picker-option[aria-pressed="true"] {
+    border-color: color-mix(in srgb, var(--claude-clay) 45%, var(--border-color));
+}
+
+.model-picker-dot {
+    background: var(--claude-clay);
+}
+
+/* Subtle warm scrollbars */
+*::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+}
+
+*::-webkit-scrollbar-thumb {
+    background: var(--scrollbar);
+    border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-hover);
+}
+
+/* ==========================================================================
+ *  Keyframes & Reduced Motion
+ *  ========================================================================== */
+@keyframes claude-spark-think {
+    0% { transform: rotate(0deg) scale(0.92); opacity: 0.82; }
+    25% { transform: rotate(90deg) scale(1.06); opacity: 1; }
+    50% { transform: rotate(180deg) scale(0.94); opacity: 0.86; }
+    75% { transform: rotate(270deg) scale(1.06); opacity: 1; }
+    100% { transform: rotate(360deg) scale(0.92); opacity: 0.82; }
+}
+
+@keyframes claude-spark-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+@keyframes claude-text-shimmer {
+    0% { background-position: 120% 0; }
+    100% { background-position: -120% 0; }
+}
+
+@keyframes claude-welcome-bloom {
+    from { opacity: 0; transform: scale(0.76) rotate(-28deg); }
+    to { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+@keyframes claude-fade-up {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes claude-pulse-soft {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+}
+
+@keyframes claude-clawd-enter {
+    from { opacity: 0; transform: translateY(6px) scale(0.88); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes claude-clawd-blink {
+    0%, 44%, 48%, 100% { transform: scaleY(1); }
+    46% { transform: scaleY(0.15); }
+}
+
+@keyframes claude-clawd-hop {
+    0% { transform: translateY(0) scale(1, 1); }
+    30% { transform: translateY(-7px) scale(0.94, 1.08); }
+    65% { transform: translateY(0) scale(1.06, 0.92); }
+    100% { transform: translateY(0) scale(1, 1); }
+}
+
+@keyframes claude-clawd-working {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    35% { transform: translateY(-3px) rotate(-2deg); }
+    70% { transform: translateY(-1px) rotate(2deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .typing-indicator::before,
+    .typing-indicator::after,
+    .pp-prompt .progress-header::before,
+    .pp-prompt .prompt-progress-bar-fill::after,
+    .agent-chain.is-streaming .agent-chain-header .gear,
+    .agent-chain.is-streaming .agent-chain-header .label,
+    .sidebar-streaming-icon::after,
+    .tool-call-card.tool-pending > .header .icon,
+    .welcome-panel,
+    .welcome-panel .welcome-icon,
+    .claude-clawd,
+    .claude-clawd .clawd-eyes,
+    html.claude-is-streaming .claude-clawd {
+        animation: none !important;
+    }
+    .typing-indicator::after,
+    .agent-chain.is-streaming .agent-chain-header .label {
+        background: none;
+        color: var(--text-secondary);
+        -webkit-background-clip: border-box;
+        background-clip: border-box;
+    }
+}
