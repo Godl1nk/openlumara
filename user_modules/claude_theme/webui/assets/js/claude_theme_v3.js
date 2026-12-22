@@ -5,6 +5,7 @@
 (() => {
     const THEME_FAMILY = "custom-claude";
     const THEME_EFFECT = "claude";
+    const PICKED_FONT_KEY = "claudeThemeFontPicked";
     const FONT_LINK_ID = "claude-theme-google-fonts";
     const FONT_HREF =
         "https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700" +
@@ -54,10 +55,17 @@
     }
 
     // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude
-    // the theme's fonts are in custom-claude.css and step aside for this class
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 23:20 +08:00 harness:Claude
+    // The theme always starts with its own fonts (custom-claude.css). A font picked in
+    // Settings while it is on replaces them until another theme is chosen.
     function syncCustomFont() {
-        const font = localStorage.getItem("fontFamily");
-        document.documentElement.classList.toggle("claude-custom-font", Boolean(font) && font !== "default");
+        document.documentElement.classList.toggle("claude-custom-font", localStorage.getItem(PICKED_FONT_KEY) === "1");
+    }
+
+    function rememberPickedFont(font) {
+        if (active && font !== "default") localStorage.setItem(PICKED_FONT_KEY, "1");
+        else localStorage.removeItem(PICKED_FONT_KEY);
+        syncCustomFont();
     }
 
     // colours the phone's status bar like the page
@@ -191,6 +199,7 @@
         unmountClawd();
         restoreWelcomeGreeting();
         paintTopBar();
+        rememberPickedFont("default");
     }
 
     function handleThemeChange(detail) {
@@ -200,7 +209,7 @@
 
     syncCustomFont();
     document.addEventListener("change", event => {
-        if (event.target.matches?.('select[name="font-family"]')) syncCustomFont();
+        if (event.target.matches?.('select[name="font-family"]')) rememberPickedFont(event.target.value);
     });
 
     window.addEventListener("theme-changed", event => handleThemeChange(event.detail));
