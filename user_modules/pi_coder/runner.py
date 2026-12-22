@@ -45,6 +45,7 @@ _EXTENSION_GIT_RE = re.compile(
 )
 _EXTENSION_NPM_RE = re.compile(r"^npm:((?:@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*)(?:@[\w.^~-]+)?$", re.ASCII)
 _EXTENSION_INSTALL_TIMEOUT = 180
+_PROJECT_CONTEXT_EXTENSION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "project_context.ts")
 
 
 # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 18:40 +08:00 harness:Claude
@@ -1914,6 +1915,11 @@ class PiCoderRunner:
             "--tools", tools_list,
             "--thinking", thinking,
         ]
+        # first, so extensions that rebuild the prompt see the trimmed rule files
+        workspace_root = self.workspace_root(configured_root)
+        if _is_within(workspace_root, ws_path):
+            env["PI_CODER_WORKSPACE_ROOT"] = workspace_root
+            cmd_args.extend(["--extension", _PROJECT_CONTEXT_EXTENSION])
         for extension_path in extension_paths:
             cmd_args.extend(["--extension", extension_path])
         if provider_name and model_name:
