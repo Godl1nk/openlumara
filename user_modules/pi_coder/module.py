@@ -764,6 +764,21 @@ class PiCoder(core.module.Module):
             return str(error)
         except Exception as error:
             return f"Pi Coder failed: {core.detail_error(error)}"
+        finally:
+            self._alert_phone(run_id)
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 21:20 +08:00 harness:Claude
+    def _alert_phone(self, run_id):
+        phone_alerts, run = self.manager.modules.get("phone_alerts"), self.runner.get_run(run_id)
+        if phone_alerts is None or run is None or run["status"] not in ("done", "error"):
+            return
+        phone_alerts.send_alert(
+            "jobs",
+            f"Pi finished: {run['workspace']}" if run["status"] == "done" else f"Pi stopped with an error: {run['workspace']}",
+            run["error"] or run.get("assistant_text") or run["task"],
+            f"/#pi/{quote(run['workspace'], safe='')}",
+            run_id,
+        )
 
     @webui.route("create_workspace", method="POST", admin_only=True)
     async def _route_create_workspace(self, body=None, query=None):

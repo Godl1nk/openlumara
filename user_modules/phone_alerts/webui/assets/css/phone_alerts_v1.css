@@ -1,0 +1,54 @@
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 21:00 +08:00 harness:Claude */
+.phone-alerts {
+    p { margin: 0; line-height: 1.5; }
+
+    .phone-alerts-card {
+        display: grid;
+        gap: 12px;
+        padding: 16px;
+        margin-bottom: 24px;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-md);
+        background: var(--bg-secondary);
+    }
+
+    ol { margin: 8px 0 0; padding-left: 20px; line-height: 1.7; }
+
+    .phone-alerts-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    :is(.phone-alerts-actions, .phone-alerts-device) button {
+        min-height: 40px;
+        padding: 0 16px;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: var(--button-bg);
+        color: var(--button-text);
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+
+        &:hover { background: var(--button-hover); }
+        &:disabled { opacity: .5; cursor: default; }
+        &.primary { background: var(--text-primary); color: var(--bg-primary); font-weight: 600; }
+    }
+
+    .phone-alerts-note,
+    .phone-alerts-muted { font-size: 13px; color: var(--text-secondary); }
+
+    .phone-alerts-hint { margin: 4px 0 24px; }
+
+    .phone-alerts-device {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 0;
+
+        > span { display: grid; min-width: 0; }
+    }
+}
+
+/* the phone's tab strip is long, so the page meant for phones comes first */
+@media (max-width: 768px) {
+    .phone-alerts-nav { order: -1; }
+}

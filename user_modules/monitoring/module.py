@@ -44,6 +44,7 @@ TELEMETRY_ROWS = {
 }
 TEXT_ROW_FIELDS = {"mount", "model", "disk"}
 HARDWARE_CACHE_TTL_SECONDS = 3
+VRAM_HOT_C = 95
 
 current_sample = ContextVar("monitoring_current_sample", default=None)
 
@@ -175,6 +176,29 @@ class Monitoring(core.module.Module):
         if not hasattr(self, "llama_swap"):
             self.llama_swap = _llama_swap.LlamaSwap()
         self._attach_observer()
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 21:20 +08:00 harness:Claude
+    async def on_background(self):
+        """Phone alert when a GPU overheats, then quiet until it has cooled down."""
+        alerted = False
+        while True:
+            await asyncio.sleep(60)
+            phone_alerts = self.manager.modules.get("phone_alerts")
+            if phone_alerts is None or not phone_alerts.wants("heat"):
+                continue
+            hot = number(self.config.get("gpu_hot")) or 85
+            readings = [
+                (f"{gpu['name']}{part}", gpu.get(field), limit)
+                for gpu in (await self._read_hardware())["gpus"]
+                for part, field, limit in (("", "temperature", hot), (" memory", "vram_temperature", VRAM_HOT_C))
+                if gpu.get(field) is not None
+            ]
+            too_hot = [f"{name}: {temperature:g} °C" for name, temperature, limit in readings if temperature >= limit]
+            if too_hot and not alerted:
+                phone_alerts.send_alert("heat", "GPU is too hot", ", ".join(too_hot), "/#monitoring", "gpu-heat", always=True)
+                alerted = True
+            elif readings and all(temperature < limit - 5 for _, temperature, limit in readings):
+                alerted = False
 
     # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 09:10 +08:00 harness:Claude
     def _watch_llama_swap(self, model):
@@ -436,7 +460,7 @@ class Monitoring(core.module.Module):
             if used is not None and total and used / total >= 0.95:
                 alerts.append(f"GPU {index} VRAM ≥ 95%")
             vram_temp = gpu.get("vram_temperature")
-            if vram_temp is not None and vram_temp >= 95:
+            if vram_temp is not None and vram_temp >= VRAM_HOT_C:
                 alerts.append(f"GPU {index} VRAM {vram_temp:g} °C")
         ram_temp = hardware.get("ram_temp_c")
         if ram_temp is not None and ram_temp >= 70:

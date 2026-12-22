@@ -1,0 +1,62 @@
+{# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 21:00 +08:00 harness:Claude #}
+{% macro settings_page() %}
+<template x-if="activeCategory === 'phone_alerts' && !activeModule && !activeChannel">
+    <div class="section phone-alerts" x-data="{ alerts: $store.phoneAlerts }" x-init="alerts.note = ''; alerts.load().catch(error => { alerts.note = String(error); })">
+        <h3 class="section-title">Phone Alerts</h3>
+        <p class="section-desc">Get a notification when something is ready, even with the app closed and the phone locked.</p>
+
+        <div class="phone-alerts-card">
+            <p x-show="alerts.state === 'on'">Alerts are <strong>on</strong> for this device.</p>
+            <p x-show="alerts.state === 'off'">Alerts are <strong>off</strong> for this device.</p>
+            <p x-show="alerts.state === 'blocked'">Notifications are blocked for this site. Allow them in your browser or phone settings, then reload this page.</p>
+            <p x-show="alerts.state === 'unsupported'">This browser can't show alerts. On a phone, use Chrome, Edge or Firefox.</p>
+            <div x-show="alerts.state === 'install'">
+                <p>An iPhone only allows alerts for apps on the Home Screen:</p>
+                <ol>
+                    <li>Open this site in Safari and tap <strong>Share</strong>.</li>
+                    <li>Tap <strong>Add to Home Screen</strong>.</li>
+                    <li>Open Aegis from the Home Screen and come back to this page.</li>
+                </ol>
+            </div>
+
+            <div class="phone-alerts-actions">
+                <button type="button" class="primary" x-show="alerts.state === 'off'" :disabled="alerts.busy" @click="alerts.turnOn()">Turn on alerts</button>
+                <button type="button" x-show="alerts.state === 'on'" :disabled="alerts.busy" @click="alerts.run(() => alerts.sendTest())">Send a test</button>
+                <button type="button" x-show="alerts.state === 'on'" :disabled="alerts.busy" @click="alerts.remove(alerts.thisDevice)">Turn off</button>
+            </div>
+            <p class="phone-alerts-note" x-show="alerts.note" x-text="alerts.note" role="status"></p>
+        </div>
+
+        <h4>Alert me about</h4>
+        {% for name, label, description in [
+            ("replies", "Replies", "A reply is finished, or the AI is waiting for your answer."),
+            ("reminders", "Reminders and scheduled jobs", "Calendar reminders, scheduled jobs and other notices."),
+            ("jobs", "Pi and Research", "A Pi run or a research report is finished."),
+            ("heat", "GPU heat", "A GPU is too hot. Needs the Monitoring module."),
+            ("show_text", "Show the text", "Shows the start of the message on your lock screen. Off shows only the name of the chat."),
+        ] %}
+        <div class="item">
+            <div class="toggle-row">
+                <label id="phone-alerts-{{ name }}">{{ label }}</label>
+                <button class="toggle" type="button" role="switch" aria-labelledby="phone-alerts-{{ name }}" :aria-checked="Boolean(alerts.options.{{ name }})" :class="{ active: alerts.options.{{ name }} }" @click="alerts.toggle('{{ name }}')"></button>
+            </div>
+            <span class="description">{{ description }}</span>
+        </div>
+        {% endfor %}
+        <p class="section-desc phone-alerts-hint">Replies, Pi and Research stay quiet while you are using Aegis on any device.</p>
+
+        <div x-show="alerts.devices.length">
+            <h4>Devices</h4>
+            <template x-for="device in alerts.devices" :key="device.id">
+                <div class="phone-alerts-device">
+                    <span>
+                        <span x-text="device.name"></span>
+                        <span class="phone-alerts-muted" x-text="(device.id === alerts.thisDevice ? 'this device, ' : '') + 'added ' + new Date(device.added * 1000).toLocaleDateString()"></span>
+                    </span>
+                    <button type="button" :disabled="alerts.busy" @click="alerts.remove(device.id)" :aria-label="'Remove ' + device.name">Remove</button>
+                </div>
+            </template>
+        </div>
+    </div>
+</template>
+{% endmacro %}

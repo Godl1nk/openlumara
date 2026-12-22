@@ -267,6 +267,7 @@ class Research(core.module.Module):
                 entry["status"] = "error"
                 entry["error"] = str(error)[:400]
                 await self._run(self.store.save_job_state, job_id, entry["topic"], "error", "", str(error))
+            self._alert_phone(entry)
 
         entry["task"] = asyncio.create_task(_execute())
         return self.result({
@@ -276,6 +277,20 @@ class Research(core.module.Module):
             "status": "running",
             "note": "Deep research started in background; live progress card is displayed in chat. Finished report is saved to Documents.",
         })
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 21:20 +08:00 harness:Claude
+    def _alert_phone(self, entry):
+        phone_alerts = self.manager.modules.get("phone_alerts")
+        if phone_alerts is None or entry["status"] not in ("done", "error"):
+            return
+        done = entry["status"] == "done"
+        phone_alerts.send_alert(
+            "jobs",
+            "Research report ready" if done else "Research stopped with an error",
+            entry["report_meta"]["title"] if done else f"{entry['topic']}: {entry['error']}",
+            f"/#research/{entry['report_id']}" if done else "/",
+            entry["job_id"],
+        )
 
     @core.module.tool
     async def status(self, job_id: str):

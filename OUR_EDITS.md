@@ -7,7 +7,7 @@ Read it before merging upstream, so our edits survive and nothing gets added twi
 
 | | |
 |---|---|
-| Ours | `dev` after `75ab538b` |
+| Ours | `dev` after `c857b597` |
 | Upstream | `upstream/dev` at `e719ce36`, fully merged. This is the branch we merge. `upstream/main` is older and already inside it |
 | Upstream files we changed or added | 148 (+13,079 / −2,309 lines) |
 | `user_modules/` | All ours. None of it exists upstream |
@@ -67,6 +67,7 @@ Every removed (`-`) line should be explained by this file. Skipping this check o
 - [ ] Phone width: all sidebar tabs fit, back leaves Pi and Monitoring, the sidebar closes after picking a chat
 - [ ] Pi Coder, Documents and Monitoring open and close
 - [ ] Type a draft, switch chats and refresh: the draft and the open chat are still there, and a new chat gets a short name after its first reply
+- [ ] Settings → Phone Alerts opens, **Send a test** arrives, and a reply that finishes while the page is closed sends an alert
 
 ## 2. Do not add these back
 
@@ -163,6 +164,7 @@ These look like small differences, but taking upstream's line changes how the ap
 | Scheduled jobs | Can use scheduler tools | Scheduler tools blocked inside a job |
 | Module assets | Plain address | Adds `?v=<modified time>` |
 | Page refresh | Always the start page, `chat.load()` forgets the last chat | Reopens the chat, done by `chat_extras` |
+| Alerts while the page is closed | None, a popup only on an open page | Web Push to phones and PCs, sent by `phone_alerts` |
 | Chat names | First 100 characters of the first message | The same, then the AI writes a short one, done by `chat_extras` |
 
 ## 6. File by file
@@ -371,7 +373,8 @@ Upstream never touches this folder, so it won't conflict. It can still break whe
 | `extra_themes` | Seven more themes | Copies into `user_webui_themes/`, needs `effects.css` themes to work |
 | `humanizer` | Rewrites AI-sounding text | `find_provider_for_model()`, sidebar tab bar |
 | `llama_swap` | `/unload` for llama-swap | `get_providers()`, `find_provider_for_model()` |
-| `monitoring` | Speed and hardware page, reads llama-swap logs | `current_tool_channel`, `timings` tokens, `#tok-rate`, `#main-wrapper`, sidebar tab bar |
+| `monitoring` | Speed and hardware page, reads llama-swap logs, tells `phone_alerts` when a GPU is too hot | `current_tool_channel`, `timings` tokens, `#tok-rate`, `#main-wrapper`, sidebar tab bar |
+| `phone_alerts` | Alerts on phones and PCs for replies, reminders, scheduled jobs, Pi runs, reports and GPU heat. `pi_coder`, `research` and `monitoring` call its `send_alert()` if it is on. Its key and devices are in `data/phone_alerts.json` | `websocket_manager.broadcast()` with the events `stream_status`, `push`, `ask`, `confirm` and `wizard`, `stream_tasks` (has only messages the user sent), `active_connections`, global `handleWebSocketMessage()`, `chat.load()`, `loadChat()`, `notifications` store, public `/ext-assets/`, `settings_page` and settings sidebar `buttons` slots, `.toggle` |
 | `pi_coder` | Pi coding agent, with extensions | `MODEL_OPTION_DEFAULTS`, `get_model_option()`, `find_provider_for_model()`, `current_tool_chat`, `_images` tool results, `#main-wrapper`, sidebar tab bar |
 | `research` | Deep research reports | `find_provider_for_model()`, `message_timestamp.html` slot |
 
