@@ -660,10 +660,10 @@
                     }
                     this.previewWidth = preview.clientWidth || 780;
                     if (!resizeObserver && typeof ResizeObserver === "function") {
-                        resizeObserver = new ResizeObserver(entries => {
-                            const width = entries[0]?.contentRect?.width;
-                            if (width > 120 && Math.abs(Math.round(width) - this.previewWidth) > 2) {
-                                this.previewWidth = Math.round(width);
+                        resizeObserver = new ResizeObserver(() => {
+                            const width = preview.clientWidth;
+                            if (width > 120 && Math.abs(width - this.previewWidth) > 2) {
+                                this.previewWidth = width;
                             }
                         });
                         resizeObserver.observe(preview);
@@ -687,8 +687,8 @@
                     }
                     const clamped = Math.max(1, Math.min(this.totalPdfPages || 1, targetPage || 1));
                     this.currentPdfPage = clamped;
-                    // The page slots take the width set above on the next tick, which moves every page.
-                    this.$nextTick(() => {
+                    // The page slots only take the width set above after this runs, and that moves every page.
+                    requestAnimationFrame(() => {
                         if (cacheKey !== pageCacheKey) return;
                         if (clamped > 1) this.scrollToPage(clamped, "instant");
                         else preview.scrollTop = 0;
