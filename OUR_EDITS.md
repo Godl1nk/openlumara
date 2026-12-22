@@ -53,7 +53,7 @@ git merge --no-ff upstream/dev
 git diff upstream/dev dev -- . ":!user_modules"
 ```
 
-Every removed (`-`) line should be explained by this file. [Section 8](#8-known-gaps) shows what happens when this check is skipped.
+Every removed (`-`) line should be explained by this file. Skipping this check once cost us the Characters panel's scrolling: merge `1f5ba819` dropped 13 lines of `sidebar.css`, and nobody noticed for two weeks.
 
 **After: try it**
 
@@ -277,7 +277,7 @@ Every upstream file we touch. **New** means we added the file.
 |---|---|
 | `effects.css` | **New.** Animated themes |
 | `login.css` | Uses the saved theme. Logo |
-| `sidebar.css` | Phone tabs shrink from 44px to 28px so all fit. See [known gaps](#8-known-gaps) |
+| `sidebar.css` | Phone tabs shrink from 44px to 28px so all fit |
 | `base/responsive.css` | Header spacing and settings toolbar on phones |
 | `chat/autocomplete.css` | Whitespace. `--ac-shadow` moved to `input.css` |
 | `chat/context_pill.css` | Cache hit rate |
@@ -380,7 +380,7 @@ When you change a released JS or CSS file in a user module, rename it (`_v7` to 
 
 ## 8. Known gaps
 
-- **Characters panel styling is missing.** Our merge `1f5ba819` dropped 13 lines of upstream's `sidebar.css` (from `c4bba470`): the `.chat-view` and `.category-menu .category-option.active` rules. Without them, a long character list runs off the bottom of the sidebar and can't scroll, and the selected category isn't highlighted. This only shows with the Characters module on. To fix it, copy the two rules back from upstream.
+None right now. List anything here that upstream has and we lost or broke, with how to fix it.
 
 ## 9. Keeping this file current
 
