@@ -84,12 +84,12 @@ class Research(core.module.Module):
         )
 
     def _resolve_llm_target(self):
-        api = getattr(self.manager, "api", None)
+        api = self.manager.API
         target_model = core.config.get("model", "name")
         api_url = core.config.get("api", "url") or ""
         api_key = core.config.get("api", "key") or ""
-        ssl_ctx = getattr(api, "_ssl_ctx", None) if api else None
-        if api and target_model:
+        ssl_ctx = api._ssl_ctx
+        if target_model:
             provider, _ = api.find_provider_for_model(target_model)
             if provider:
                 api_url = provider.get("url") or api_url

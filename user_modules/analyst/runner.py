@@ -51,11 +51,12 @@ try:
 except ImportError:
     resource = None
 
+# openpyxl and python-pptx import urllib, http and socket. Opening a connection is refused below.
 BLOCKED_ROOTS = {
-    "socket", "ssl", "http", "urllib", "requests", "aiohttp", "httpx", "websockets",
+    "requests", "aiohttp", "httpx", "websockets",
     "ftplib", "smtplib", "poplib", "imaplib", "telnetlib", "xmlrpc", "paramiko",
     "subprocess", "multiprocessing", "ctypes", "cffi", "pty", "termios", "fcntl",
-    "webbrowser", "antigravity", "venv", "pip", "ensurepip", "distutils", "setuptools",
+    "_ctypes", "_posixsubprocess", "webbrowser", "antigravity", "venv", "pip", "ensurepip", "distutils", "setuptools",
 }
 
 class _SandboxImportBlocker:
@@ -83,42 +84,101 @@ def _apply_limits(timeout_sec, max_mem_mb):
     except (OSError, ValueError):
         pass
 
-def _harden_os(work_dir):
-    work_root = pathlib.Path(work_dir).resolve()
-    for attr in ("system", "popen", "fork", "forkpty", "kill", "killpg", "execv", "execl",
-                 "execve", "execle", "execvp", "execvpe", "spawnl", "spawnle", "spawnv", "spawnve"):
-        if hasattr(os, attr):
-            try:
-                delattr(os, attr)
-            except Exception:
-                pass
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 10:20 +08:00 harness:Claude
+BLOCKED_EVENTS = (
+    "socket.", "ctypes.", "subprocess.", "pty.", "webbrowser.", "os.system", "os.exec", "os.fork", "os.posix_spawn",
+    "os.spawn", "os.startfile", "os.kill", "signal.pthread_kill",
+)
+READ_EVENTS = {"os.listdir", "os.scandir"}
+WRITE_EVENTS = {
+    "os.remove", "os.rename", "os.mkdir", "os.rmdir", "os.chmod", "os.chown", "os.link", "os.symlink", "os.truncate",
+    "sqlite3.connect",
+}
+SYSTEM_READS = ("/usr/share", "/usr/lib", "/lib", "/lib64", "/etc/fonts", "/etc/localtime", "/etc/ld.so.cache", "/etc/mime.types", "/proc/cpuinfo")
 
-    real_open = builtins.open
-    def _safe_open(file, mode="r", *args, **kwargs):
-        if isinstance(file, (str, bytes, os.PathLike)):
-            target = pathlib.Path(os.fsdecode(file))
-            resolved = (work_root / target).resolve() if not target.is_absolute() else target.resolve()
-            writing = any(flag in str(mode) for flag in ("w", "a", "x", "+"))
-            if writing:
-                if work_root not in resolved.parents and resolved != work_root:
-                    raise PermissionError("Writing outside the sandbox working directory is blocked.")
-            else:
-                # Allow Python stdlib / venv package reads + sandbox working dir; block user/system secrets
-                allowed_roots = [work_root, pathlib.Path(sys.prefix).resolve(), pathlib.Path(sys.base_prefix).resolve()]
-                for sp in sys.path:
-                    if sp:
-                        try:
-                            allowed_roots.append(pathlib.Path(sp).resolve())
-                        except OSError:
-                            pass
-                if not any(root == resolved or root in resolved.parents for root in allowed_roots):
-                    # Allow font/mpl/tz data under /usr/share or /etc/fonts
-                    resolved_str = str(resolved)
-                    if not resolved_str.startswith(("/usr/share/", "/usr/lib/", "/etc/fonts/", "/proc/cpuinfo")):
-                        raise PermissionError(f"Reading '{resolved}' is blocked in the Analyst sandbox.")
-        return real_open(file, mode, *args, **kwargs)
+def _readable_roots(work_root):
+    candidates = [work_root, sys.prefix, sys.base_prefix, *(entry for entry in sys.path if entry), *SYSTEM_READS]
+    return {os.path.realpath(entry) for entry in candidates if os.path.exists(entry)}
 
-    builtins.open = _safe_open
+def _apply_landlock(work_root, readable):
+    """Let the Linux kernel enforce the file, program and TCP limits, so C libraries are covered too."""
+    if not sys.platform.startswith("linux"):
+        return
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    create_ruleset, add_rule, restrict_self = 444, 445, 446
+    version = libc.syscall(create_ruleset, None, 0, 1)
+    if version < 1:
+        return
+    execute, write_file, read_file, read_dir, truncate = 1, 2, 4, 8, 1 << 14
+    rights = (1 << 13) - 1
+    if version >= 2:
+        rights |= 1 << 13
+    if version >= 3:
+        rights |= truncate
+
+    class Ruleset(ctypes.Structure):
+        _fields_ = [("files", ctypes.c_uint64), ("tcp", ctypes.c_uint64), ("scopes", ctypes.c_uint64)]
+
+    class PathRule(ctypes.Structure):
+        _pack_ = 1
+        _fields_ = [("rights", ctypes.c_uint64), ("directory", ctypes.c_int32)]
+
+    ruleset = Ruleset(rights, 3 if version >= 4 else 0, 3 if version >= 6 else 0)
+    size = 24 if version >= 6 else 16 if version >= 4 else 8
+    ruleset_fd = libc.syscall(create_ruleset, ctypes.byref(ruleset), size, 0)
+    if ruleset_fd < 0:
+        raise OSError(ctypes.get_errno(), "Could not create the sandbox")
+    grants = {root: read_file | read_dir for root in readable}
+    grants[work_root] = rights & ~execute
+    grants[os.devnull] = read_file | write_file
+    for path, allowed in grants.items():
+        if not os.path.isdir(path):
+            allowed &= read_file | write_file | truncate
+        path_fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+        rule = PathRule(allowed, path_fd)
+        failed = libc.syscall(add_rule, ruleset_fd, 1, ctypes.byref(rule), 0)
+        os.close(path_fd)
+        if failed:
+            raise OSError(ctypes.get_errno(), f"Could not allow {path} in the sandbox")
+    no_new_privileges = 38
+    if libc.prctl(no_new_privileges, 1, 0, 0, 0) or libc.syscall(restrict_self, ruleset_fd, 0):
+        raise OSError(ctypes.get_errno(), "Could not start the sandbox")
+    os.close(ruleset_fd)
+
+def _harden(work_dir):
+    work_root = os.path.realpath(work_dir)
+    readable = _readable_roots(work_root)
+    _apply_landlock(work_root, readable)
+    realpath, fsdecode, separator, devnull = os.path.realpath, os.fsdecode, os.sep, os.devnull
+    write_flags = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+
+    def inside(path, roots):
+        return any(path == root or path.startswith(root.rstrip(separator) + separator) for root in roots)
+
+    def guard(event, args):
+        if event.startswith(BLOCKED_EVENTS):
+            raise PermissionError(f"'{event}' is disabled in the Analyst sandbox.")
+        if event == "open":
+            writing = bool((args[2] or 0) & write_flags)
+        elif event in WRITE_EVENTS:
+            writing = True
+        elif event in READ_EVENTS:
+            writing = False
+        else:
+            return
+        paths = args[:2] if event in ("os.rename", "os.link") else args[:1]
+        for raw in paths:
+            if not isinstance(raw, (str, bytes, os.PathLike)) or raw in (devnull, ":memory:"):
+                continue
+            path = realpath(fsdecode(raw))
+            if writing and not inside(path, (work_root,)):
+                raise PermissionError("Writing outside the sandbox working directory is blocked.")
+            if not writing and not inside(path, readable):
+                raise PermissionError(f"Reading '{path}' is blocked in the Analyst sandbox.")
+
+    # Unlike a patched open(), an audit hook also sees pathlib, io and os.open, and cannot be removed.
+    sys.addaudithook(guard)
 
 def main():
     work_dir = sys.argv[1]
@@ -143,6 +203,7 @@ def main():
         except Exception:
             plt = None
 
+    _harden(work_dir)
     for mod_name in list(sys.modules):
         if mod_name.split(".", 1)[0] in BLOCKED_ROOTS:
             sys.modules.pop(mod_name, None)
@@ -154,7 +215,6 @@ def main():
             raise ImportError(f"Module '{name.split('.', 1)[0]}' is disabled in the Analyst sandbox.")
         return real_import(name, globals, locals, fromlist, level)
     builtins.__import__ = _safe_import
-    _harden_os(work_dir)
 
     saved_plots = []
     def save_plot(fig=None, name=""):

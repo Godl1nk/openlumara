@@ -236,11 +236,12 @@
                 if (!this.item || !this.isDirty || this.saving) return;
                 this.saving = true;
                 try {
+                    // A chat card opens its own older revision. Saving it adds a new latest revision.
                     await simpleApiPost(prefix + "update", {
-                        id: this.item.id, revision: this.item.revision, content: this.editorText,
+                        id: this.item.id, revision: this.item.latest_revision ?? this.item.revision, content: this.editorText,
                     });
                     await this.load(this.item.id, 0);
-                    Alpine.store("ui").toast("Artifact saved.");
+                    Alpine.store("ui").toast(`Artifact saved as Rev ${this.item.revision}.`);
                 } catch (error) {
                     Alpine.store("ui").toast(message(error));
                 } finally {

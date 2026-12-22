@@ -276,8 +276,10 @@ class ArtifactStore:
                 next_text = current_text.replace(find, str(replace), 1)
             elif content:
                 next_text = content
+            elif title:
+                next_text = current_text
             else:
-                raise ArtifactError("Provide new content or a find/replace patch.")
+                raise ArtifactError("Provide new content, a find/replace patch or a title.")
             next_text = validate_content(next_text, self.max_bytes)
             next_title = clean_title(title) if title else row["title"]
             digest = hashlib.sha256(next_text.encode("utf-8")).hexdigest()

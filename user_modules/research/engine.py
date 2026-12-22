@@ -108,8 +108,18 @@ def search_web_urls(query, max_results=6, searxng_url="", proxy=None):
 
     if DDGS is None:
         raise ResearchError("ddgs is required for web search when searxng_url is not configured.")
-    with DDGS(proxy=proxy or None) as ddgs:
-        raw_items = list(ddgs.text(clean_query, max_results=limit))
+    # The free engines often return nothing on one try and answer the next.
+    raw_items = []
+    for attempts_left in (1, 0):
+        try:
+            with DDGS(proxy=proxy or None) as ddgs:
+                raw_items = list(ddgs.text(clean_query, max_results=limit))
+        except Exception:
+            if not attempts_left:
+                raise
+        if raw_items or not attempts_left:
+            break
+        time.sleep(1)
     for item in raw_items:
         href = str(item.get("href") or item.get("url") or "").strip()
         if href.startswith(("http://", "https://")):
@@ -126,14 +136,7 @@ class ResearchError(ValueError):
 
 
 def _is_blocked_ip(ip_obj):
-    return (
-        ip_obj.is_private
-        or ip_obj.is_loopback
-        or ip_obj.is_link_local
-        or ip_obj.is_multicast
-        or ip_obj.is_reserved
-        or ip_obj.is_unspecified
-    )
+    return not ip_obj.is_global or ip_obj.is_multicast or ip_obj.is_reserved
 
 
 def validate_public_url(raw_url):
@@ -452,6 +455,11 @@ class ResearchStore:
                     modified REAL NOT NULL
                 )
             """)
+            # A job lives only as long as the process that started it.
+            connection.execute(
+                "UPDATE jobs SET status = 'error', error = 'Interrupted by a restart. Start it again.' WHERE status = 'running'"
+            )
+            connection.commit()
 
     def connect(self):
         connection = sqlite3.connect(self.path, timeout=5)
