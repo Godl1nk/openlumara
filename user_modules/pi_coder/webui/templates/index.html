@@ -176,6 +176,8 @@
                     <span class="pi-tag" x-show="$store.piCoder.selected.continued_session">continued</span>
                     <span class="pi-tag pi-tag-direct" x-show="!$store.piCoder.selected.chat_id">direct</span>
                     <span class="pi-tag pi-tag-direct" x-show="$store.piCoder.selected.read_only">read-only</span>
+                    <span class="pi-tag" x-show="$store.piCoder.selected.extensions?.length" title="Pi extensions loaded in this run"
+                          x-text="'+ ' + ($store.piCoder.selected.extensions || []).join(', ')"></span>
                 </div>
                 <div class="pi-meta-row" x-show="$store.piCoder.selected.usage?.totalTokens">
                     <span class="pi-mono"

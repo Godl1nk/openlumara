@@ -65,6 +65,11 @@ class PiCoder(core.module.Module):
             "default": 2,
             "description": "Maximum simultaneous Pi Coder runs (1–6).",
         },
+        "extensions": {
+            "default": "",
+            "type": "long_text",
+            "description": "Pi extensions to load, one per line: git:github.com/owner/repo or npm:package. Add @version to pick a version. Each is installed on the next Pi run and stays at that version. Their code runs on this server with Pi's full access, so only add ones you trust. Skipped in read-only and no-shell runs.",
+        },
         "enable_webui_extension": {
             "default": True,
             "description": "Show the live Pi Coder drawer, live bar, and run cards in the WebUI.",
@@ -125,7 +130,8 @@ class PiCoder(core.module.Module):
             "pi_coder: autonomous coding agent/IDE (plans, edits, git, bash, tests, agent-browser visual verify). "
             "For ANY coding/app/website/game/SVG/Three.js/Canvas/HTML/script/debug/refactor request, call pi_coder_run in ONE call—do NOT plan, split into stages, or touch workspace via shell/read_file/analyst/documents. "
             "ALWAYS omit task (default forwards user's raw prompt verbatim to Pi; NEVER reword or append notes/commentary). Only set task if user explicitly asked you to plan or latest message lacks prior-turn context. "
-            "Pi Coder's chat card (Inspect/Files) already exposes workspace files for download; reply directly with Pi's result without re-reading or repackaging files. Same-chat calls auto-continue; pick a fresh short workspace for new projects."
+            "Pi Coder's chat card (Inspect/Files) already exposes workspace files for download; reply directly with Pi's result without re-reading or repackaging files. Same-chat calls auto-continue; pick a fresh short workspace for new projects. "
+            "Pi extensions: only user can add them, in Pi Coder settings; `pi install` inside a run is deleted when run ends."
         )
         active_runner = getattr(self, "runner", None)
         chat_id = self._chat_id(chat)
@@ -383,6 +389,7 @@ class PiCoder(core.module.Module):
                 else 1800
             ),
             "max_concurrent": max(1, min(6, int(self.config.get("max_concurrent_runs") or 2))),
+            "extensions_raw": self.config.get("extensions") or "",
         }
 
     @core.module.tool(bypass_timeout=True)
@@ -494,6 +501,17 @@ class PiCoder(core.module.Module):
             return self.result("No active Pi Coder run matched that run_id.", success=False)
         return self.result({"run_id": run_id, "status": "cancelled"})
 
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 18:40 +08:00 harness:Claude
+    def _extension_status(self, raw: str) -> str:
+        try:
+            folders = runner.parse_extensions(raw)
+        except runner.PiCoderError as error:
+            return str(error)
+        return ", ".join(
+            f"{source} ({'installed' if self.runner.extension_installed(source, folder) else 'installs on next run'})"
+            for source, folder in folders.items()
+        ) or "none"
+
     @core.module.command("pi", help="Show Pi Coder status, bound session, and workspaces", send_to_ai=False)
     async def _cmd_pi(self, args: str = ""):
         if getattr(self, "runner", None) is None:
@@ -515,6 +533,7 @@ class PiCoder(core.module.Module):
         lines = [
             f"Pi binary: {snap['pi_binary'] if snap['pi_available'] else 'NOT FOUND (' + snap['pi_error'] + ')'}",
             f"agent-browser: {snap['agent_browser_binary'] if snap.get('agent_browser_available') else 'not installed'}",
+            f"Extensions: {self._extension_status(opts['extensions_raw'])}",
             f"Chat Pi session: {bound_str} | Active runs: {len(snap['active'])} | Sessions: {len(snap['sessions'])}",
         ]
         for ws in snap["workspaces"][:10]:
