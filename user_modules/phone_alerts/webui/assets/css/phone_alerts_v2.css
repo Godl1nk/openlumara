@@ -2,6 +2,9 @@
 .phone-alerts {
     p { margin: 0; line-height: 1.5; }
 
+    /* core shifts each row 6px left, which leaves the switches short of the edge */
+    .item { margin-right: -6px; }
+
     .phone-alerts-card {
         display: grid;
         gap: 12px;

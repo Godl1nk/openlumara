@@ -60,7 +60,12 @@ class ClaudeTheme(core.module.Module):
     """Installs the Claude Desktop theme (palette, typography, animations, artifacts) into WebUI."""
 
     category = "utilities"
-    dependencies = []
+    settings = {
+        "mascot": {
+            "default": True,
+            "description": "Show Clawd, the little mascot on the message box. Refresh the page after changing this.",
+        },
+    }
 
     async def on_ready(self):
         source_dir = Path(__file__).resolve().parent / "themes"

@@ -153,3 +153,11 @@
     }
     .res-chat-card .res-chat-action + .res-chat-action { border-inline-start: 1px solid var(--border-color); }
 }
+
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:30 +08:00 harness:Claude */
+html[data-theme-mode="light"] .res-badge { color: #1d4ed8; }
+html[data-theme-mode="light"] .res-badge[data-status="running"] { color: #7e22ce; }
+html[data-theme-mode="light"] .res-badge[data-status="error"],
+html[data-theme-mode="light"] .res-badge[data-status="cancelled"],
+html[data-theme-mode="light"] :is(.message-buttons, .res-chat-card) .res-cancel-btn:hover { color: #b91c1c; }
+html[data-theme-mode="light"] .res-inline-body a { color: var(--accent, #1d4ed8); }

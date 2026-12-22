@@ -7,11 +7,9 @@
     const THEME_EFFECT = "claude";
     const FONT_LINK_ID = "claude-theme-google-fonts";
     const FONT_HREF =
-        "https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..500;1,6..72,400" +
+        "https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700" +
         "&family=Plus+Jakarta+Sans:wght@400;500;600;700" +
         "&family=JetBrains+Mono:wght@400;500&display=swap";
-    const CLAUDE_SANS = "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-    const CLAUDE_SERIF = "'Newsreader', 'Iowan Old Style', Georgia, 'Times New Roman', serif";
 
     // Pixel Clawd mascot SVG (terracotta silhouette perched on the composer card)
     const CLAWD_SVG =
@@ -31,8 +29,7 @@
 
     let active = false;
     let clawdEl = null;
-    let savedFontPrimary = null;
-    let savedFontDisplay = null;
+    let originalTopBar = null;
     let welcomeObserver = null;
     let originalWelcomeTitle = null;
 
@@ -56,33 +53,21 @@
         document.head.appendChild(link);
     }
 
-    function applyDefaultTypography() {
-        const root = document.documentElement;
-        const userFont = localStorage.getItem("fontFamily");
-        if (!userFont || userFont === "default") {
-            if (savedFontPrimary === null) {
-                savedFontPrimary = root.style.getPropertyValue("--font-primary");
-            }
-            if (savedFontDisplay === null) {
-                savedFontDisplay = root.style.getPropertyValue("--font-display");
-            }
-            root.style.setProperty("--font-primary", CLAUDE_SANS);
-            root.style.setProperty("--font-display", CLAUDE_SERIF);
-        }
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude
+    // the theme's fonts are in custom-claude.css and step aside for this class
+    function syncCustomFont() {
+        const font = localStorage.getItem("fontFamily");
+        document.documentElement.classList.toggle("claude-custom-font", Boolean(font) && font !== "default");
     }
 
-    function restoreDefaultTypography() {
-        const root = document.documentElement;
-        if (savedFontPrimary !== null) {
-            if (savedFontPrimary) root.style.setProperty("--font-primary", savedFontPrimary);
-            else root.style.removeProperty("--font-primary");
-            savedFontPrimary = null;
-        }
-        if (savedFontDisplay !== null) {
-            if (savedFontDisplay) root.style.setProperty("--font-display", savedFontDisplay);
-            else root.style.removeProperty("--font-display");
-            savedFontDisplay = null;
-        }
+    // colours the phone's status bar like the page
+    function paintTopBar() {
+        const topBar = document.querySelector('meta[name="theme-color"]');
+        if (!topBar) return;
+        originalTopBar ??= topBar.content;
+        topBar.content = active
+            ? getComputedStyle(document.documentElement).getPropertyValue("--bg-primary").trim()
+            : originalTopBar;
     }
 
     function timeGreeting() {
@@ -124,7 +109,8 @@
         btn.type = "button";
         btn.className = "claude-clawd";
         btn.title = "Clawd";
-        btn.setAttribute("aria-label", "Clawd mascot");
+        btn.tabIndex = -1;
+        btn.setAttribute("aria-hidden", "true");
         btn.innerHTML = CLAWD_SVG;
         btn.addEventListener("click", () => {
             btn.classList.remove("is-tickled");
@@ -152,8 +138,7 @@
         updateWelcomeGreeting();
         mountClawd();
         if (welcomeObserver) return;
-        const messagesEl = document.getElementById("messages");
-        const target = messagesEl || document.body;
+        const target = document.getElementById("messages");
         if (!target) return;
         welcomeObserver = new MutationObserver(() => {
             if (!active) return;
@@ -193,7 +178,7 @@
         active = true;
         document.documentElement.classList.add("claude-theme-active");
         ensureFontsLoaded();
-        applyDefaultTypography();
+        paintTopBar();
         startDomSync();
         syncStreamingState();
     }
@@ -205,13 +190,18 @@
         stopDomSync();
         unmountClawd();
         restoreWelcomeGreeting();
-        restoreDefaultTypography();
+        paintTopBar();
     }
 
     function handleThemeChange(detail) {
         if (isClaudeThemeActive(detail)) activate();
         else deactivate();
     }
+
+    syncCustomFont();
+    document.addEventListener("change", event => {
+        if (event.target.matches?.('select[name="font-family"]')) syncCustomFont();
+    });
 
     window.addEventListener("theme-changed", event => handleThemeChange(event.detail));
     window.addEventListener("theme-effect-changed", event => {

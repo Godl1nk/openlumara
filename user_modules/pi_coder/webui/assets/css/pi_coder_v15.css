@@ -1,4 +1,35 @@
 /* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-11 13:20 +08:00 harness:Antigravity */
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:30 +08:00 harness:Claude */
+/* status and code colours; light themes need darker text. The terminals stay dark in both. */
+:root {
+    --pi-live: #c084fc;
+    --pi-ok: #4ade80;
+    --pi-ok-soft: #86efac;
+    --pi-bad: #f87171;
+    --pi-bad-soft: #fca5a5;
+    --pi-warn: #facc15;
+    --pi-info: #60a5fa;
+    --pi-info-soft: #93c5fd;
+    --pi-code-bg: #0b0d12;
+    --pi-code-text: #e5e7eb;
+    --pi-code-dim: #9ca3af;
+    --pi-code-line: rgba(255, 255, 255, .08);
+}
+html[data-theme-mode="light"] {
+    --pi-live: #7e22ce;
+    --pi-ok: #166534;
+    --pi-ok-soft: #166534;
+    --pi-bad: #b91c1c;
+    --pi-bad-soft: #b91c1c;
+    --pi-warn: #854d0e;
+    --pi-info: #1d4ed8;
+    --pi-info-soft: #1d4ed8;
+    --pi-code-bg: var(--bg-code, #f6f8fa);
+    --pi-code-text: var(--text-primary);
+    --pi-code-dim: var(--text-secondary);
+    --pi-code-line: var(--border-color);
+}
+
 .pi-sidebar-nav {
     position: relative;
 }
@@ -10,8 +41,8 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: #c084fc;
-    box-shadow: 0 0 8px rgba(192, 132, 252, .85);
+    background: var(--pi-live);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--pi-live) 85%, transparent);
     animation: pi-pulse 1.4s ease-in-out infinite;
     pointer-events: none;
 }
@@ -27,9 +58,9 @@
     flex-shrink: 0;
 }
 .pi-dot.is-running {
-    background: #c084fc;
+    background: var(--pi-live);
     opacity: 1;
-    box-shadow: 0 0 8px rgba(192, 132, 252, .8);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--pi-live) 80%, transparent);
     animation: pi-pulse 1.4s ease-in-out infinite;
 }
 @keyframes pi-pulse {
@@ -47,18 +78,18 @@
     font-weight: 700;
     letter-spacing: .04em;
     background: rgba(59, 130, 246, .18);
-    color: #60a5fa;
+    color: var(--pi-info);
     white-space: nowrap;
     flex-shrink: 0;
 }
 .pi-badge[data-status="running"] {
-    background: rgba(168, 85, 247, .22);
-    color: #c084fc;
+    background: color-mix(in srgb, var(--pi-live) 20%, transparent);
+    color: var(--pi-live);
 }
 .pi-badge[data-status="error"],
 .pi-badge[data-status="cancelled"] {
     background: rgba(239, 68, 68, .18);
-    color: #f87171;
+    color: var(--pi-bad);
 }
 .pi-badge[data-status="idle"] {
     background: var(--bg-tertiary);
@@ -72,7 +103,7 @@
     font-size: .66rem;
     font-weight: 600;
     background: rgba(34, 197, 94, .16);
-    color: #4ade80;
+    color: var(--pi-ok);
     letter-spacing: .02em;
 }
 
@@ -268,14 +299,14 @@
 .pi-btn-danger {
     border-color: rgba(239, 68, 68, .45);
     background: rgba(239, 68, 68, .15);
-    color: #fca5a5;
+    color: var(--pi-bad-soft);
 }
 .pi-drawer-banner {
     flex: 0 0 auto;
     padding: 8px 14px;
     background: rgba(239, 68, 68, .14);
     border-bottom: 1px solid rgba(239, 68, 68, .35);
-    color: #fca5a5;
+    color: var(--pi-bad-soft);
     font-size: .78rem;
 }
 /* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:36 +08:00 harness:Antigravity */
@@ -369,7 +400,7 @@
     padding: 7px 9px;
     border-radius: 5px;
     background: rgba(239, 68, 68, .15);
-    color: #fca5a5;
+    color: var(--pi-bad-soft);
     font-size: .78rem;
     white-space: pre-wrap;
     word-break: break-word;
@@ -535,8 +566,8 @@
     word-break: break-word;
     color: var(--text-secondary);
 }
-.pi-diff-line.is-add { background: rgba(34, 197, 94, .14); color: #86efac; }
-.pi-diff-line.is-del { background: rgba(239, 68, 68, .14); color: #fca5a5; }
+.pi-diff-line.is-add { background: rgba(34, 197, 94, .14); color: var(--pi-ok-soft); }
+.pi-diff-line.is-del { background: rgba(239, 68, 68, .14); color: var(--pi-bad-soft); }
 .pi-diff-old,
 .pi-diff-new {
     margin: 0;
@@ -549,8 +580,8 @@
     white-space: pre-wrap;
     word-break: break-word;
 }
-.pi-diff-old { background: rgba(239, 68, 68, .12); color: #fca5a5; }
-.pi-diff-new { background: rgba(34, 197, 94, .12); color: #86efac; }
+.pi-diff-old { background: rgba(239, 68, 68, .12); color: var(--pi-bad-soft); }
+.pi-diff-new { background: rgba(34, 197, 94, .12); color: var(--pi-ok-soft); }
 
 /* Files tab */
 .pi-file-tree { display: flex; flex-direction: column; gap: 4px; }
@@ -793,7 +824,7 @@
 .pi-code-scroll {
     max-height: 280px;
     overflow: auto;
-    background: #0b0d12;
+    background: var(--pi-code-bg);
     contain: content;
 }
 .pi-code-lines {
@@ -804,7 +835,7 @@
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: .74rem;
     line-height: 1.48;
-    color: #e5e7eb;
+    color: var(--pi-code-text);
 }
 .pi-code-lines > pre {
     margin: 0;
@@ -828,14 +859,14 @@
     padding: 0 10px 0 8px;
     text-align: right;
     user-select: none;
-    color: #6b7280;
-    background: #0b0d12;
-    border-inline-end: 1px solid rgba(255, 255, 255, .06);
+    color: var(--pi-code-dim);
+    background: var(--pi-code-bg);
+    border-inline-end: 1px solid var(--pi-code-line);
 }
 .pi-code-lines > .pi-code-cell { flex: 1 1 auto; }
 .pi-code-more {
     padding: 4px 10px;
-    color: #9ca3af;
+    color: var(--pi-code-dim);
     font-style: italic;
     font-size: .71rem;
 }
@@ -849,9 +880,9 @@
     line-height: 1.48;
     color: var(--text-secondary);
 }
-.pi-diff-row.is-add { background: rgba(34, 197, 94, .14); color: #86efac; }
-.pi-diff-row.is-del { background: rgba(239, 68, 68, .15); color: #fca5a5; }
-.pi-diff-row.is-hunk { background: rgba(59, 130, 246, .12); color: #93c5fd; }
+.pi-diff-row.is-add { background: rgba(34, 197, 94, .14); color: var(--pi-ok-soft); }
+.pi-diff-row.is-del { background: rgba(239, 68, 68, .15); color: var(--pi-bad-soft); }
+.pi-diff-row.is-hunk { background: rgba(59, 130, 246, .12); color: var(--pi-info-soft); }
 .pi-diff-sign {
     width: 18px;
     text-align: center;
@@ -919,17 +950,25 @@
     margin: 6px 0;
     padding: 8px 10px;
     border-radius: 5px;
-    background: #0b0d12;
-    border: 1px solid rgba(255, 255, 255, .08);
+    background: var(--pi-code-bg);
+    color: var(--pi-code-text);
+    border: 1px solid var(--pi-code-line);
     overflow-x: auto;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: .74rem;
     line-height: 1.45;
 }
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:10 +08:00 harness:Claude */
+/* the highlighter paints its own box inside the block */
+:is(.pi-output-md, .pi-term-md) pre > code:is(.hljs, code) { padding: 0; background: none; }
+.pi-output-md a { color: var(--accent); text-underline-offset: 3px; }
+.pi-output-md table { display: block; overflow-x: auto; margin: 8px 0; border-collapse: collapse; }
+.pi-output-md :is(th, td) { padding: 6px 11px; border: 1px solid var(--border-color); text-align: left; }
+.pi-output-md blockquote { margin: 8px 0; padding-inline-start: 12px; border-inline-start: 2px solid var(--accent); color: var(--text-secondary); }
 .pi-output-md :not(pre) > code, .pi-term-md :not(pre) > code {
     padding: 1px 5px;
     border-radius: 4px;
-    background: rgba(255, 255, 255, .08);
+    background: color-mix(in srgb, currentColor 9%, transparent);
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: .76rem;
 }
@@ -947,9 +986,9 @@
     overflow: auto;
 }
 .pi-git-line { white-space: pre-wrap; word-break: break-word; color: var(--text-secondary); }
-.pi-git-line.is-add, .pi-git-plus { color: #4ade80; }
-.pi-git-line.is-del, .pi-git-minus { color: #f87171; }
-.pi-git-line.is-mod { color: #fbbf24; }
+.pi-git-line.is-add, .pi-git-plus { color: var(--pi-ok); }
+.pi-git-line.is-del, .pi-git-minus { color: var(--pi-bad); }
+.pi-git-line.is-mod { color: var(--pi-warn); }
 
 /* ANSI SGR terminal colors */
 .pi-ansi-bold { font-weight: 700; }

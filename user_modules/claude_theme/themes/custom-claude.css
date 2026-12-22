@@ -9,18 +9,28 @@
     --claude-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --claude-clay: #d97757;
     --claude-clay-soft: rgba(217, 119, 87, 0.16);
-    --claude-surface-elevated: #30302e;
-    --claude-hairline: rgba(222, 220, 209, 0.12);
+    /* keep both versions in step with templates/index.html, or browsers show the old icon */
     --claude-aegis-icon: url("/icon-192.png?v=2");
-    --claude-aegis-mini: url("/favicon.svg?v=3");
+    --claude-aegis-mini: url("/favicon.svg?v=4");
     --code-font: var(--claude-mono);
+    --claude-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --claude-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.25 6.25L8 10l3.75-3.75' stroke='%238a8880' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude */
+/* beats the fonts core writes inline on <html>; claude_theme_v2.js sets the class once
+   a font is picked in Settings */
+:root {
+    --font-display: var(--claude-serif) !important;
+}
+
+html:not(.claude-custom-font) {
+    --font-primary: var(--claude-sans) !important;
 }
 
 html[data-theme-mode="light"] {
-    --claude-clay: #c15f3c;
-    --claude-clay-soft: rgba(193, 95, 60, 0.13);
-    --claude-surface-elevated: #ffffff;
-    --claude-hairline: rgba(31, 30, 29, 0.11);
+    --claude-clay: #ae5232;
+    --claude-clay-soft: rgba(174, 82, 50, 0.12);
 }
 
 /* Base surfaces & crisp antialiasing */
@@ -34,6 +44,40 @@ html, body {
 
 #chat-window {
     background-color: var(--bg-primary);
+}
+
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:10 +08:00 harness:Claude */
+/* slim bars without the arrow buttons Windows adds to `scrollbar-width: thin` */
+@media (hover: hover) and (pointer: fine) {
+    @supports selector(::-webkit-scrollbar) {
+        * {
+            scrollbar-width: auto;
+            scrollbar-color: auto;
+        }
+
+        ::-webkit-scrollbar {
+            width: 10px;
+            height: 10px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            border: 3px solid transparent;
+            background-clip: padding-box;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            border-width: 2px;
+        }
+    }
+}
+
+:where(a, button, summary, select, [role="button"], [role="tab"], [tabindex]):focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--claude-clay) 75%, transparent);
+    outline-offset: 2px;
+}
+
+.modal:focus {
+    outline: none;
 }
 
 /* ==========================================================================
@@ -94,7 +138,7 @@ html:not(.has-bg) #chat-list {
         appearance: none;
         -webkit-appearance: none;
         padding: 0 24px 0 10px;
-        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.25 6.25L8 10l3.75-3.75' stroke='%239c9a92' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 7px center / 13px 13px no-repeat;
+        background: var(--claude-chevron) right 7px center / 13px 13px no-repeat;
         line-height: 44px;
     }
 }
@@ -110,28 +154,26 @@ html:not(.has-bg) #chat-list {
     box-shadow: 0 0 0 2px var(--claude-clay-soft);
 }
 
-/* Sidebar streaming icon -> breathing Aegis emblem */
-.sidebar-streaming-icon {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 15px;
-    height: 15px;
-    flex-shrink: 0;
+body #sidebar #chat-list .new-pill {
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
 }
 
-.sidebar-streaming-icon svg {
-    opacity: 0;
+/* Chat still replying -> Aegis emblem, animated with the other loaders below */
+.streaming-bubble {
+    padding: 0;
+    background: none;
+    border: 0;
 }
 
-.sidebar-streaming-icon::after {
+.streaming-bubble i {
+    display: none;
+}
+
+.streaming-bubble::after {
     content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: 4px;
-    background: var(--claude-aegis-mini) center / cover no-repeat;
-    animation: claude-aegis-think 2.1s ease-in-out infinite;
+    width: 17px;
+    height: 17px;
 }
 
 /* ==========================================================================
@@ -147,8 +189,59 @@ body:not(.no-frosted) #chat-window > header {
 }
 
 #chat-window > header h1 {
+    padding: 3px 4px;
+    border: 0;
+    background: none;
+    font-size: 1.02rem;
     font-weight: 500;
     letter-spacing: -0.01em;
+}
+
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:10 +08:00 harness:Claude */
+/* messages fade out under the header; core floats a small box that cuts them off */
+html:not(.has-bg) body:not(.no-frosted) #chat-window > header {
+    top: 0;
+    width: auto;
+    max-width: none;
+    margin: 0 10px 0 0;
+    padding: 9px 12px 14px;
+    justify-content: center;
+    border-radius: 0;
+    background: linear-gradient(var(--bg-primary) 60%, transparent);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+html:not(.has-bg) body:not(.no-frosted) #chat-window > header > :is(.left, .right) {
+    flex: 0 0 auto;
+}
+
+#chat-window > header :is(#tok-rate, .monitor-chip) {
+    box-sizing: border-box;
+    align-items: center;
+    height: 26px;
+    border-radius: 8px;
+    background: transparent;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.monitor-chip > :not(.monitor-dot) {
+    position: relative;
+    top: 1px;
+}
+
+.monitor-dot {
+    flex: 0 0 6px;
+    width: 6px;
+    height: 6px;
+}
+
+#chat-window > header :is(#tok-rate, .monitor-chip):hover,
+#chat-window > header #tok-rate.is-open {
+    border-color: var(--tool-border-hover);
+    background: color-mix(in srgb, var(--bg-tertiary) 60%, transparent);
+    box-shadow: none;
 }
 
 /* ==========================================================================
@@ -198,6 +291,23 @@ body:not(.no-frosted) #chat-window > header {
     padding: 10px 16px;
     box-shadow: none;
     line-height: 1.62;
+}
+
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude */
+/* core's frosted look repaints the bubble darker, and on phones hides it completely */
+body .message-wrapper .message.user:not(.pending) {
+    background: var(--bg-message-user);
+    border-color: var(--border-user);
+    box-shadow: none;
+}
+
+body .message-wrapper .message.user:not(.pending)::before {
+    content: none;
+}
+
+#messages#messages .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user > .message.user {
+    background: var(--bg-message-user);
+    box-shadow: var(--shadow-medium);
 }
 
 .message-wrapper .message.assistant,
@@ -259,20 +369,45 @@ body:not(.no-frosted) #chat-window > header {
     font-size: 0.87em;
 }
 
-.message .content table {
-    border-collapse: collapse;
+.message-wrapper .message .content table,
+.pi-output-md table {
+    width: fit-content;
+    max-width: 100%;
+    border: 1px solid var(--border-color);
+    border-collapse: separate;
+    border-spacing: 0;
     border-radius: 10px;
-    overflow: hidden;
+    overflow: auto;
 }
 
-.message .content th {
+.message-wrapper .message .content :is(th, td),
+.pi-output-md :is(th, td) {
+    border: 0;
+    border-top: 1px solid var(--border-color);
+}
+
+.message-wrapper .message .content thead th,
+.pi-output-md thead th {
+    border-top: 0;
     background: color-mix(in srgb, var(--bg-tertiary) 65%, transparent);
     font-weight: 600;
 }
 
-.message .content th,
-.message .content td {
-    border-bottom: 1px solid var(--border-color);
+.message-wrapper .message .content tr:nth-child(even) td {
+    background: none;
+}
+
+.message-wrapper .message .content tbody tr:hover td {
+    background: color-mix(in srgb, var(--bg-tertiary) 35%, transparent);
+}
+
+/* core's bubble bounces in */
+.message-wrapper .message.animate-in {
+    animation-timing-function: var(--claude-ease);
+}
+
+.message.assistant > .agent-chain + template ~ .segment {
+    margin-top: 10px;
 }
 
 /* ==========================================================================
@@ -292,15 +427,24 @@ body:not(.no-frosted) #chat-window > header {
     display: none !important;
 }
 
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:10 +08:00 harness:Claude */
+/* one loader everywhere: the helmet breathes while a glint runs over the metal */
+.typing-indicator::before,
+.pp-prompt .progress-header::before,
+.streaming-bubble::after,
+.agent-chain.is-streaming .agent-chain-header .gear {
+    flex-shrink: 0;
+    border-radius: 27%;
+    background:
+        linear-gradient(105deg, transparent 43%, rgba(255, 255, 255, 0.6) 50%, transparent 57%) 130% 0 / 300% 100% no-repeat,
+        var(--claude-aegis-mini) center / cover no-repeat;
+    animation: claude-aegis-think 2.4s ease-in-out infinite, claude-aegis-glint 2.4s ease-in-out infinite;
+}
+
 .typing-indicator::before {
     content: "";
-    display: inline-block;
-    flex-shrink: 0;
     width: 20px;
     height: 20px;
-    border-radius: 5px;
-    background: var(--claude-aegis-mini) center / cover no-repeat;
-    animation: claude-aegis-think 2.1s ease-in-out infinite;
 }
 
 .typing-indicator::after {
@@ -325,10 +469,11 @@ body:not(.no-frosted) #chat-window > header {
 
 /* Prompt processing indicator -> refined warm Claude pill + Aegis emblem */
 .pp-prompt {
+    min-width: 190px;
     background: var(--bg-secondary) !important;
     border: 1px solid var(--border-color) !important;
     border-radius: 14px !important;
-    padding: 10px 14px !important;
+    padding: 10px 14px 12px !important;
     box-shadow: var(--shadow-soft) !important;
 }
 
@@ -337,20 +482,29 @@ body:not(.no-frosted) #chat-window > header {
 }
 
 .pp-prompt .progress-header {
-    display: flex;
-    align-items: center;
+    width: 100%;
     gap: 8px;
 }
 
 .pp-prompt .progress-header::before {
     content: "";
-    display: inline-block;
-    flex-shrink: 0;
-    width: 17px;
-    height: 17px;
-    border-radius: 4px;
-    background: var(--claude-aegis-mini) center / cover no-repeat;
-    animation: claude-aegis-think 2.1s ease-in-out infinite;
+    width: 18px;
+    height: 18px;
+}
+
+.pp-prompt .prompt-processing-percent {
+    min-width: 0;
+    font-variant-numeric: normal;
+}
+
+.pp-prompt .prompt-processing-eta {
+    margin: 0 0 0 auto;
+    padding-left: 20px;
+    font-variant-numeric: normal;
+}
+
+.pp-prompt .prompt-progress-bar {
+    height: 4px;
 }
 
 .pp-prompt .prompt-progress-bar,
@@ -390,10 +544,16 @@ body:not(.no-frosted) #chat-window > header {
     filter: none;
 }
 
-.agent-chain.is-streaming .agent-chain-header .gear {
-    border-radius: 4px;
-    background: var(--claude-aegis-mini) center / cover no-repeat;
-    animation: claude-aegis-think 2.1s ease-in-out infinite !important;
+/* the helmet and the live dot already say it is thinking */
+.agent-chain .combined-block .dots {
+    display: none;
+}
+
+.tool-call-card :is(.arg-name, .content .kv-row .key) {
+    color: var(--text-muted);
+    font-family: var(--code-font);
+    font-size: 0.78rem;
+    font-weight: 400;
 }
 
 .agent-chain.is-streaming .agent-chain-header .gear * {
@@ -440,6 +600,38 @@ body:not(.no-frosted) #chat-window > header {
     animation: claude-pulse-soft 1.4s ease-in-out infinite;
 }
 
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:10 +08:00 harness:Claude */
+/* small waits: a comet ring instead of core's grey circle */
+:is(.spinner, .older-spinner, .upload-spinner, .search-spinner, .search-spinner-inline, .humanizer-spinner),
+:is(.settings-modal .loading, .restart-modal) > .spinner::before {
+    --ring: 2px;
+    border: 0 !important;
+    border-radius: 50%;
+    background:
+        radial-gradient(farthest-side, var(--claude-clay) 92%, transparent) top / var(--ring) var(--ring) no-repeat,
+        conic-gradient(transparent 12%, var(--claude-clay)) !important;
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--ring) - 0.5px), #000 calc(100% - var(--ring)));
+    mask: radial-gradient(farthest-side, transparent calc(100% - var(--ring) - 0.5px), #000 calc(100% - var(--ring)));
+}
+
+/* whole-panel waits: the same ring around the helmet */
+:is(.settings-modal .loading, .restart-modal) > .spinner {
+    position: relative;
+    width: 46px;
+    height: 46px;
+    background: var(--claude-aegis-mini) center / 22px no-repeat !important;
+    -webkit-mask: none;
+    mask: none;
+    animation: none;
+}
+
+:is(.settings-modal .loading, .restart-modal) > .spinner::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    animation: spin 1s linear infinite;
+}
+
 /* ==========================================================================
  *  Composer & Pixel Clawd Mascot (matching Claude Desktop input card)
  *  ========================================================================== */
@@ -459,8 +651,24 @@ body:not(.no-frosted) #chat-window > header {
     box-shadow: var(--shadow-medium), 0 0 0 1px color-mix(in srgb, var(--claude-clay) 20%, transparent);
 }
 
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude */
+#chat-window #input .input-wrapper.ac-open {
+    border-top-color: transparent;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+}
+
+/* inset, so the button follows the card's round corner instead of poking out of it */
+#chat-window #input .input-wrapper .input-actions > :is(#send, #stop) {
+    align-self: flex-end;
+    width: 38px;
+    height: 38px;
+    margin: 4px 5px 5px 4px;
+    padding: 0;
+    border-radius: 11px;
+}
+
 #chat-window #input #send {
-    border-radius: 10px;
     background: var(--button-bg);
     color: var(--button-text);
     transition: background-color 140ms ease, transform 120ms ease, opacity 140ms ease;
@@ -477,13 +685,85 @@ body:not(.no-frosted) #chat-window > header {
     color: color-mix(in srgb, var(--button-text) 55%, transparent);
 }
 
-#chat-window #input #stop {
-    border-radius: 10px;
-    border: 1px solid color-mix(in srgb, var(--claude-clay) 38%, transparent);
+#chat-window #input .input-wrapper .input-actions > :is(#send, #stop):active:not(:disabled) {
+    transform: scale(0.94);
 }
 
-#stop .streaming-indicator .indicator-dot {
-    background: var(--claude-clay);
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:10 +08:00 harness:Claude */
+#chat-window #input .input-wrapper .input-actions > #stop {
+    background: color-mix(in srgb, var(--claude-clay) 12%, transparent);
+    color: var(--claude-clay);
+    transition: background-color 140ms ease, transform 120ms ease;
+}
+
+#chat-window #input .input-wrapper .input-actions > #stop:hover {
+    background: color-mix(in srgb, var(--claude-clay) 22%, transparent);
+    transform: none;
+}
+
+/* the ring keeps turning until the reply ends */
+#chat-window #input #stop::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1.5px;
+    pointer-events: none;
+    background: conic-gradient(from var(--angle), color-mix(in srgb, var(--claude-clay) 22%, transparent) 55%, var(--claude-clay) 92%, color-mix(in srgb, var(--claude-clay) 22%, transparent));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    animation: rotate 1.8s linear infinite;
+}
+
+#chat-window #input :is(.model-switcher .model-tune-btn, .thinking-toggle button) {
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+#chat-window #input :is(.model-switcher .model-tune-btn, .thinking-toggle button):hover {
+    background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+    color: var(--text-primary);
+}
+
+#context-pill .pill-button {
+    height: 34px;
+    padding: 0 9px;
+    border-radius: 9px;
+}
+
+@media (min-width: 769px) {
+    #chat-window #input :is(.model-switcher .model-tune-btn, .thinking-toggle button) {
+        width: 34px;
+        height: 34px;
+        padding: 0;
+    }
+}
+
+/* on a narrow phone the hint fades out instead of wrapping under the edge */
+#chat-window #input textarea::placeholder {
+    white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+    #chat-window #input textarea:placeholder-shown {
+        -webkit-mask-image: linear-gradient(90deg, #000 60%, transparent);
+        mask-image: linear-gradient(90deg, #000 60%, transparent);
+    }
+}
+
+#chat-window #input .thinking-toggle button[aria-pressed="false"] {
+    color: var(--text-muted);
+}
+
+#context-pill .pill-button::before {
+    padding: 1.5px;
+}
+
+#context-pill .pill-button .pill-pct {
+    font-size: 0.86rem;
 }
 
 /* Pixel Clawd mascot perched on top-right of the composer */
@@ -538,6 +818,14 @@ html.claude-is-streaming .claude-clawd svg {
     filter: drop-shadow(0 2px 7px color-mix(in srgb, var(--claude-clay) 45%, transparent));
 }
 
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude */
+/* off in the module settings, or something is docked where Clawd sits */
+html.claude-no-mascot .claude-clawd,
+.ac-open > .claude-clawd,
+#input:has(.upload-queue, .message-queue, .ask-prompt, .ask-confirm) .claude-clawd {
+    display: none;
+}
+
 @media (max-width: 768px) {
     .claude-clawd {
         right: 14px;
@@ -555,7 +843,6 @@ html.claude-is-streaming .claude-clawd svg {
  *  (OpenClaudeDesktop deliverable card + split-pane artifact viewer styling)
  *  ========================================================================== */
 .art-chat-card,
-.docs-chat-card,
 .anl-chat-card,
 .anl-chat-plot,
 .res-chat-card,
@@ -568,7 +855,6 @@ html.claude-is-streaming .claude-clawd svg {
 }
 
 .art-chat-card:hover,
-.docs-chat-card:hover,
 .anl-chat-card:hover,
 .res-chat-card:hover,
 .pi-chat-card:hover {
@@ -652,8 +938,52 @@ html.claude-is-streaming .claude-clawd svg {
     border-bottom-color: var(--claude-clay);
 }
 
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude */
+html[data-theme-mode]:root {
+    --pi-live: var(--claude-clay);
+    --pi-code-bg: var(--bg-code);
+}
+
+/* × sits low in Plus Jakarta Sans */
+.pi-page .pi-page-close {
+    padding-bottom: 6px;
+}
+
+.pi-output-md :is(h1, h2, h3) {
+    margin: 4px 0 8px;
+    font-family: var(--claude-serif);
+    font-weight: 500;
+}
+
+.pi-btn-primary {
+    background: var(--button-bg);
+    color: var(--button-text);
+    font-weight: 600;
+}
+
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:10 +08:00 harness:Claude */
+.pi-detail .pi-btn-primary {
+    border-radius: var(--radius-sm);
+}
+
+html :is(.docs-modal select.docs-input, .modal select, .pi-pill select, .pi-ext select) {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-inline-end: 22px;
+    background-image: var(--claude-chevron);
+    background-position: right 5px center;
+    background-size: 13px;
+    background-repeat: no-repeat;
+}
+
+html :is(.docs-modal select.docs-input, .modal select) {
+    padding-inline-end: 30px;
+    background-position: right 11px center;
+}
+
+/* dark in light mode too: its text colours are made for a dark terminal */
 .pi-inline-term {
-    background: var(--bg-code);
+    background: #1c1b19;
     border: 1px solid var(--border-color);
     border-radius: 12px;
 }
@@ -672,19 +1002,135 @@ html.claude-is-streaming .claude-clawd svg {
 }
 
 /* ==========================================================================
- *  Modals, Popovers, Model Picker & Scrollbars
+ *  Modals, Popovers & Model Picker
  *  ========================================================================== */
 .modal,
 .confirm-modal,
 .cmd-palette,
 .model-picker-panel,
 .category-menu,
-.filter-menu,
-.chat-action-menu {
+.filter-menu {
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
     border-radius: 14px;
     box-shadow: var(--shadow-strong);
+}
+
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude */
+/* crisp hairlines: core drops the borders inside pop-ups and floats every card on a shadow */
+body :is(.modal, .confirm-modal, .cmd-palette, .global-search-modal-content, .category-menu, .filter-menu, .popup-menu, .tag-popup),
+body #scroll-to-bottom {
+    border-color: var(--border-color);
+}
+
+:is(.modal, .confirm-modal, .cmd-palette, .global-search-modal-content, .filter-menu, .forge-row) {
+    --frost-drop: 0 0 0 1px var(--border-color);
+    --frost-drop-sm: 0 0 0 1px var(--border-color);
+}
+
+.settings-modal :is(.footer-btn.save, .library-btn.primary, .nav .item) {
+    --frost-drop-sm: none;
+}
+
+body .modal .close:not(.docs-close) {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0 0 4px;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+body .modal .close:hover {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border-color: transparent;
+}
+
+/* core shifts every `.item` in Settings 6px left, menu entries included */
+.settings-modal .body .sidebar .nav .item {
+    margin-left: 0;
+}
+
+.tut-panel .tut-cmd code {
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+
+/* core means these to be small caps labels, but its own heading rule wins */
+.settings-modal .body .content-wrapper h4.module-group-label {
+    font-size: 12px;
+    letter-spacing: 0.07em;
+}
+
+.modal .toggle:is(.active, .toggle-on) {
+    background: var(--button-bg);
+}
+
+.modal .toggle:is(.active, .toggle-on)::before {
+    background: #fff;
+}
+
+.mode-button {
+    border-width: 1px;
+}
+
+.mode-button.active {
+    border-color: var(--button-bg);
+    background: var(--button-bg);
+    color: var(--button-text);
+}
+
+.cmd-item.active {
+    background: var(--bg-tertiary);
+    border-color: transparent;
+}
+
+:is(.category-menu, .filter-menu, .popup-menu, .tag-popup, .cmd-palette, .tok-rate-popup) {
+    animation: claude-pop 160ms var(--claude-ease);
+}
+
+/* core's frosted glass turns grey over parchment, so light mode gets solid paper and soft shadows */
+html[data-theme-mode="light"] body:not(.no-frosted) {
+    --frost-shadow: rgba(31, 30, 29, 0.12);
+}
+
+html[data-theme-mode="light"] body:not(.no-frosted) :is(.modal, .confirm-modal, .cmd-palette, .global-search-modal-content) {
+    background: var(--src-bg-primary);
+    --bg-primary: var(--src-bg-primary);
+    --bg-secondary: var(--src-bg-secondary);
+    --bg-tertiary: var(--src-bg-tertiary);
+    --bg-input: #ffffff;
+}
+
+html[data-theme-mode="light"] body:not(.no-frosted) :is(.category-menu, .filter-menu, .popup-menu, .tag-popup) {
+    background: var(--bg-input);
+    box-shadow: var(--shadow-strong);
+}
+
+html[data-theme-mode="light"] #chat-window :is(.ask-prompt, .ask-confirm) {
+    background: var(--bg-input);
+    border-color: var(--border-color);
+    box-shadow: var(--shadow-strong);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+.ask-confirm-queue {
+    color: var(--text-secondary);
+    opacity: 1;
+}
+
+/* the filled clay button is for the main action, so Cancel and hover stay neutral */
+.confirm-modal .cancel,
+.ask-confirm-btn.cancel,
+.settings-modal .body .sidebar .nav .item:hover:not(.active) {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+}
+
+:is(.confirm-modal .cancel, .ask-confirm-btn.cancel):hover {
+    background: color-mix(in srgb, var(--text-primary) 9%, var(--bg-tertiary));
 }
 
 .model-picker-trigger {
@@ -700,35 +1146,73 @@ html.claude-is-streaming .claude-clawd svg {
     background: var(--claude-clay);
 }
 
-/* Subtle warm scrollbars */
-*::-webkit-scrollbar {
-    width: 7px;
-    height: 7px;
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude */
+/* ==========================================================================
+ *  Login page (claude_theme_v2.js is loaded there for the fonts)
+ *  ========================================================================== */
+.login-wrapper {
+    font-family: var(--font-primary);
 }
 
-*::-webkit-scrollbar-thumb {
-    background: var(--scrollbar);
-    border-radius: 999px;
+.login-wrapper .login-card {
+    border-radius: 16px;
+    box-shadow: var(--shadow-strong);
 }
 
-*::-webkit-scrollbar-thumb:hover {
-    background: var(--scrollbar-hover);
+.login-wrapper .login-card h1 {
+    font-family: var(--claude-serif);
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+}
+
+.login-wrapper .login-card .form-group input {
+    border-color: var(--border-color);
+    border-radius: 9px;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.login-wrapper .login-card .form-group input:focus {
+    border-color: color-mix(in srgb, var(--claude-clay) 60%, var(--border-color));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--claude-clay) 16%, transparent);
+}
+
+.login-wrapper .login-card button[type="submit"] {
+    border-radius: 9px;
+    background: var(--button-bg);
+    color: var(--button-text);
+    font: 600 1rem var(--font-primary);
+    transition: background-color 140ms ease;
+}
+
+.login-wrapper .login-card button[type="submit"]:hover {
+    background: var(--button-hover);
+    opacity: 1;
+}
+
+@media (max-width: 440px) {
+    .login-wrapper {
+        box-sizing: border-box;
+        padding: 0 16px;
+    }
 }
 
 /* ==========================================================================
  *  Keyframes & Reduced Motion
  *  ========================================================================== */
 @keyframes claude-aegis-think {
-    0%, 100% {
-        transform: scale(0.95) rotate(-3deg);
-        filter: drop-shadow(0 0 0 transparent);
-        opacity: 0.88;
-    }
-    50% {
-        transform: scale(1.07) rotate(3deg);
-        filter: drop-shadow(0 0 6px color-mix(in srgb, var(--claude-clay) 65%, transparent));
-        opacity: 1;
-    }
+    0%, 100% { transform: scale(0.95) rotate(-3deg); opacity: 0.88; }
+    50% { transform: scale(1.06) rotate(3deg); opacity: 1; }
+}
+
+@keyframes claude-aegis-glint {
+    0%, 35% { background-position: 130% 0, center; }
+    80%, 100% { background-position: -30% 0, center; }
+}
+
+/* `scale`, not `transform`: some pop-ups are placed with a transform */
+@keyframes claude-pop {
+    from { opacity: 0; scale: 0.97; }
 }
 
 @keyframes claude-text-shimmer {
@@ -781,10 +1265,12 @@ html.claude-is-streaming .claude-clawd svg {
     .pp-prompt .prompt-progress-bar-fill::after,
     .agent-chain.is-streaming .agent-chain-header .gear,
     .agent-chain.is-streaming .agent-chain-header .label,
-    .sidebar-streaming-icon::after,
+    .streaming-bubble::after,
     .tool-call-card.tool-pending > .header .icon,
     .welcome-panel,
     .welcome-panel .welcome-icon,
+    #chat-window #input #stop::after,
+    :is(.category-menu, .filter-menu, .popup-menu, .tag-popup, .cmd-palette, .tok-rate-popup),
     .claude-clawd,
     .claude-clawd .clawd-eyes,
     html.claude-is-streaming .claude-clawd {

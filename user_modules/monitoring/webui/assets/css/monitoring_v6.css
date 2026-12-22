@@ -81,6 +81,7 @@ body:has(#main-wrapper.monitor-open) #theme-effect-canvas { visibility: hidden; 
     position: relative;
     z-index: 2;
 }
+html[data-theme-mode="light"] .monitor-page { --terminal: color-mix(in srgb, #0a6f4e 82%, var(--accent, #0a6f4e)); }
 .monitor-page *, .monitor-page *::before, .monitor-page *::after { box-sizing: border-box; }
 .monitor-page :focus-visible { outline: 2px solid var(--terminal); outline-offset: 2px; }
 

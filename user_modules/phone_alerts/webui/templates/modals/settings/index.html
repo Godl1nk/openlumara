@@ -19,7 +19,7 @@
                 </ol>
             </div>
 
-            <div class="phone-alerts-actions">
+            <div class="phone-alerts-actions" x-show="['on', 'off'].includes(alerts.state)">
                 <button type="button" class="primary" x-show="alerts.state === 'off'" :disabled="alerts.busy" @click="alerts.turnOn()">Turn on alerts</button>
                 <button type="button" x-show="alerts.state === 'on'" :disabled="alerts.busy" @click="alerts.run(() => alerts.sendTest())">Send a test</button>
                 <button type="button" x-show="alerts.state === 'on'" :disabled="alerts.busy" @click="alerts.remove(alerts.thisDevice)">Turn off</button>
