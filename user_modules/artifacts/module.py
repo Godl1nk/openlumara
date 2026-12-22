@@ -77,7 +77,9 @@ class Artifacts(core.module.Module):
 
     async def on_system_prompt(self):
         return (
-            "artifacts: lightweight preview cards ONLY for diagrams (svg, mermaid), markdown docs, or tiny (<60 lines) static sketches. "
+            "```mermaid fences draw inline in chat. "
+            "artifacts: lightweight preview cards ONLY for diagrams to keep or revise (svg, mermaid), markdown docs, or tiny (<60 lines) static sketches. "
+            "HTML previews have no internet. Only these load, via usual CDN tag or import: Chart.js, Three.js (+OrbitControls, bloom), D3, Tailwind, Mermaid. "
             "Do NOT write apps, games, Three.js/WebGL/Canvas scenes, or non-trivial HTML/code directly in artifacts_create — build & verify them with pi_coder_run first."
         )
 

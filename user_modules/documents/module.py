@@ -15,11 +15,12 @@ from fastapi import Response
 import channels.webui.api as webui
 import core
 
-from . import charts, formats, library, office
+from . import charts, formats, library, office, search
 
 formats = reload(formats)
 charts = reload(charts)
 office = reload(office)
+search = reload(search)
 library = reload(library)
 
 DEFAULT_MAX_MB = getattr(formats, "DEFAULT_MAX_MB", 32)
@@ -110,8 +111,10 @@ class Documents(core.module.Module):
 
     @core.module.tool
     async def list(self, query: str = "", offset: int = 0):
-        """List saved documents by filename. Use next as next offset."""
-        return await self._result(self.library.list, query, offset)
+        """List saved documents. query searches names and contents, best first; hits give location for documents_read. Use next as next offset."""
+        if query.strip():
+            return await self._result(self.library.search, query, offset, limit=8)
+        return await self._result(self.library.list, offset)
 
     @core.module.tool
     async def read(self, document_id: str, start: int = 1, limit: int = 12, query: str = "", offset: int = 0,
@@ -190,8 +193,10 @@ class Documents(core.module.Module):
     async def _route_list(self, body=None, query=None):
         query = query or {}
         self.library.max_bytes = self._max_bytes()
-        return await self._result(self.library.list, query.get("query", ""), query.get("offset", 0),
-                                  query.get("kind", ""), query.get("sort", "newest"))
+        term, offset, kind = query.get("query", ""), query.get("offset", 0), query.get("kind", "")
+        if term.strip():
+            return await self._result(self.library.search, term, offset, kind)
+        return await self._result(self.library.list, offset, kind, query.get("sort", "newest"))
 
     @webui.route("open", admin_only=True)
     async def _route_open(self, body=None, query=None):

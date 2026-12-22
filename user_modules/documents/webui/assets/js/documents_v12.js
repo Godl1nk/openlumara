@@ -56,6 +56,32 @@
         return response.blob();
     }
 
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 12:45 +08:00 harness:Claude
+    // Only letters and digits are compared, so Markdown marks and table borders do not matter.
+    function passageRange(root, passage) {
+        const characters = text => text.matchAll(/[\p{L}\p{N}]/gu);
+        const wanted = Array.from(characters(passage), match => match[0].toLowerCase()).join("");
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        const places = [];
+        let shown = "";
+        while (walker.nextNode()) {
+            for (const match of characters(walker.currentNode.data)) {
+                for (const unit of match[0].toLowerCase().split("")) {
+                    shown += unit;
+                    places.push([walker.currentNode, match.index, match[0].length]);
+                }
+            }
+        }
+        const start = wanted ? shown.indexOf(wanted) : -1;
+        if (start < 0) return null;
+        const [firstNode, firstOffset] = places[start];
+        const [lastNode, lastOffset, lastLength] = places[start + wanted.length - 1];
+        const range = document.createRange();
+        range.setStart(firstNode, firstOffset);
+        range.setEnd(lastNode, lastOffset + lastLength);
+        return range;
+    }
+
     const requestedImages = new Set();
 
     async function downloadFile(id, name, publishedRevision = 0, original = false) {
@@ -250,6 +276,7 @@
                 position: 1,
                 currentPdfPage: 1,
                 filter: "",
+                searched: "",
                 nextList: null,
                 needle: "",
                 matches: null,
@@ -875,6 +902,13 @@
                         if (request !== this.listRequest) return;
                         this.documents = offset ? [...this.documents, ...result.documents] : result.documents;
                         this.nextList = result.next;
+                        this.searched = this.filter.trim();
+                        if (result.unindexed) {
+                            this.status(`Reading new files, ${result.unindexed} left…`);
+                            this.loadLibrary();
+                        } else if (this.notice.startsWith("Reading new files")) {
+                            this.status();
+                        }
                         if (Number.isFinite(result.max_bytes) && result.max_bytes > 0) {
                             this.maxBytes = result.max_bytes;
                         }
@@ -882,6 +916,41 @@
                         if (request === this.listRequest) this.status(message(error), true);
                     } finally {
                         if (request === this.listRequest) this.loadingList = false;
+                    }
+                },
+
+                hitPieces(text) {
+                    const terms = this.searched.split(/\s+/).filter(Boolean).map(term => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+                    return terms.length ? text.split(new RegExp(`(${terms.join("|")})`, "gi")) : [text];
+                },
+
+                async openHit(file, hit) {
+                    if (!this.discardEdit()) return;
+                    this.sourceEdit = null;
+                    const paged = file.extension === "docx" || file.extension === "pptx";
+                    const fromTop = paged || (textExtensions.has(file.extension) && hit.location <= textWindowSize);
+                    await this.openDocument(file.id, fromTop ? 1 : hit.location, 0);
+                    if (this.view?.id !== file.id || this.failed) return;
+                    this.needle = this.searched;
+                    if (paged) await this.openMatch(hit.location);
+                    else if (file.extension === "xlsx") this.setXlsxPages(false);
+                    else if (this.view.rows && hit.location > this.view.rows.length) this.rawView = true;
+                    this.$nextTick(() => this.showPassage(hit.text));
+                },
+
+                showPassage(passage) {
+                    const preview = this.$refs.preview;
+                    if (this.showingPdfPages || !preview) return;
+                    const withoutLinks = passage.replace(/\]\([^)]*\)?/g, "]");
+                    const terms = this.searched.toLowerCase().split(/\s+/);
+                    const pieces = withoutLinks.split(/[^\p{L}\p{N}\s]+/u).filter(piece => terms.some(term => piece.toLowerCase().includes(term)));
+                    let range = null;
+                    for (const wanted of [passage, withoutLinks, ...pieces]) range ??= passageRange(preview, wanted);
+                    if (!range) return;
+                    if (window.Highlight) CSS.highlights.set("docs-hit", new Highlight(range));
+                    for (const scroller of [preview, this.$refs.reader]) {
+                        const offset = range.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+                        scroller.scrollTop += offset - scroller.clientHeight / 3;
                     }
                 },
 
@@ -902,6 +971,7 @@
                     if (!newSelection && this.view.total > 0) start = Math.min(start, this.view.total);
                     this.loadingView = true;
                     this.status();
+                    CSS.highlights?.delete("docs-hit");
                     try {
                         const result = await simpleApiFetch(url("open", {id, start, limit: textWindowSize, published_revision: savedRevision}));
                         if (request !== this.viewRequest) return;

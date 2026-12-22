@@ -13,7 +13,7 @@ from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
-from . import charts, formats, office
+from . import charts, formats, office, search
 from .formats import DocumentError
 
 FIELDS = "id, name, extension, revision, modified, length(content) AS size"
@@ -112,6 +112,7 @@ class Library:
                     pdf BLOB NOT NULL
                 )
             """)
+            connection.executescript(search.SCHEMA)
 
     def connect(self):
         connection = sqlite3.connect(self.path, timeout=5)
@@ -119,22 +120,49 @@ class Library:
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
 
-    def list(self, query="", offset=0, kind="", sort="newest"):
-        query = text_value(query, "search text", 180)
-        offset = integer(offset, "offset")
+    @staticmethod
+    def _kind_filter(kind):
         extensions = KINDS.get(kind, ())
-        kind_filter = f"AND extension IN ({','.join('?' for _ in extensions)}) " if extensions else ""
+        return f"WHERE extension IN ({','.join('?' for _ in extensions)}) " if extensions else "", extensions
+
+    def list(self, offset=0, kind="", sort="newest"):
+        offset = integer(offset, "offset")
+        kind_filter, extensions = self._kind_filter(kind)
         with closing(self.connect()) as connection:
             rows = connection.execute(
-                f"SELECT {FIELDS} FROM documents WHERE (instr(lower(name), lower(?)) > 0 OR ? = '') {kind_filter}"
+                f"SELECT {FIELDS} FROM documents {kind_filter}"
                 f"ORDER BY {SORTS.get(sort, SORTS['newest'])}, id LIMIT 31 OFFSET ?",
-                (query, query, *extensions, offset),
+                (*extensions, offset),
             ).fetchall()
         return {
             "documents": [document_info(row) for row in rows[:30]],
             "next": offset + 30 if len(rows) > 30 else None,
             "max_bytes": self.max_bytes,
         }
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 12:45 +08:00 harness:Claude
+    def search(self, query, offset=0, kind="", limit=30):
+        query = text_value(query, "search text", 350)
+        offset = integer(offset, "offset")
+        kind_filter, extensions = self._kind_filter(kind)
+        with closing(self.connect()) as connection:
+            unindexed = search.update_index(connection, self.max_bytes)
+            rows = {row["id"]: row for row in connection.execute(
+                f"SELECT {FIELDS} FROM documents {kind_filter}", extensions,
+            )}
+            ranked = search.find(connection, query, {document_id: row["name"] for document_id, row in rows.items()})
+        result = {
+            "documents": [
+                {**document_info(rows[document_id]), "hits": hits,
+                 "location_name": formats.LOCATIONS.get(rows[document_id]["extension"], "line")}
+                for document_id, hits in ranked[offset:offset + limit]
+            ],
+            "next": offset + limit if len(ranked) > offset + limit else None,
+            "max_bytes": self.max_bytes,
+        }
+        if unindexed:
+            result["unindexed"] = unindexed
+        return result
 
     def _validate_file(self, extension, content):
         if len(content) > self.max_bytes:

@@ -173,7 +173,7 @@
             },
 
             get htmlSrcdoc() {
-                return this.item?.kind === "html" ? buildHtmlSrcdoc(this.editorText) : "";
+                return this.item?.kind === "html" ? buildHtmlSrcdoc(window.localizeLibraries(this.editorText)) : "";
             },
 
             get svgSrcdoc() {

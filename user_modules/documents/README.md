@@ -8,6 +8,7 @@ The library accepts PDF, Word `.docx`, Excel `.xlsx`, PowerPoint `.pptx`, PNG, U
 - **PDF**: page previews with zoom (`50%`–`200%`), arrow-key page navigation, outline jump, exact single-line & all-occurrence replacement, page notes, 90° rotation, append new pages, delete page, and full Markdown rewrite.
 - **Word (`.docx`)**: scrollable **Pages** view (bundled `docx-preview` + `JSZip`), **Text** view for click-to-edit paragraphs, automatic paragraph matching across body/tables/headers/footers, `replace`, `replace_all`, `insert_after`, `delete`, `append`, and full Markdown `rewrite`.
 - **Excel & PowerPoint**: create and edit workbooks (formulas, formats, charts, sheets) and slide decks (themes, layouts, notes). Page previews need LibreOffice on the server.
+- **Search**: the search box looks at names and inside every file. Tap a result to open the file at that place. Scanned PDFs and pictures have no text to search, so only their names match.
 - **From other modules**: finished Research reports and files Analyst makes in chat save themselves here. Artifacts have their own entry in the file type list.
 - **Charts**: `documents_chart` saves a PNG graph that also embeds in other documents.
 - **Markdown / Text / CSV / TSV**: **Preview**/**Raw** toggle for Markdown, **Table**/**Raw** toggle for CSV/TSV, full **Edit source** editor, plus Find & Replace / Insert / Delete / Append.

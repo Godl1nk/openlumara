@@ -97,6 +97,26 @@
     white-space: nowrap;
 }
 
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 12:45 +08:00 harness:Claude */
+/* Mermaid diagrams drawn in chat */
+.art-drawing-frame { position: fixed; left: -10000px; top: 0; width: 1200px; height: 800px; border: 0; visibility: hidden; }
+pre.art-diagram-block:not(.art-diagram-code) { max-height: none !important; padding-top: 44px; text-align: center; }
+pre.art-diagram-block:not(.art-diagram-code) > code { display: none; }
+.message.assistant .content img.art-diagram { max-width: 100%; max-height: 75vh; margin: 0 auto; border: 0; }
+.message.assistant .content pre.art-diagram-code > img.art-diagram { display: none; }
+.art-diagram-block > .code-actions { top: 0; align-items: flex-start; translate: 0 -34px; }
+.art-diagram-toggle {
+    padding: 4px 10px;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: .7rem;
+    cursor: pointer;
+}
+.art-diagram-toggle:hover { background: var(--bg-secondary); color: var(--text-primary); }
+@media (hover: none) { .art-diagram-block .code-actions { opacity: .85; } }
+
 /* Docked side-panel (side-by-side with live chat) */
 :root { --art-dock-w: min(540px, 42vw); }
 @media (max-width: 1120px) { :root { --art-dock-w: min(400px, 39vw); } }

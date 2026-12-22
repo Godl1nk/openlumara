@@ -34,8 +34,9 @@
                     <button type="button" class="docs-button" :aria-pressed="selectMode" :disabled="working || showingArtifacts || !documents.length"
                             @click="toggleSelectMode()" x-text="selectMode ? 'Done' : 'Select'"></button>
                 </div>
-                <input class="docs-input" type="search" x-model="filter" placeholder="Search names"
-                       aria-label="Search names" @input.debounce.250ms="loadLibrary()">
+                <input class="docs-input" type="search" x-model="filter" maxlength="350"
+                       :placeholder="showingArtifacts ? 'Search names' : 'Search names and contents'"
+                       aria-label="Search files" @input.debounce.250ms="loadLibrary()">
                 <div class="docs-filter-row">
                     <select class="docs-input" x-model="kind" @change="changeKind()" aria-label="File type">
                         <option value="">All files</option>
@@ -47,7 +48,7 @@
                         <option value="image">Images</option>
                         <template x-if="$store.artifacts"><option value="artifacts">Artifacts</option></template>
                     </select>
-                    <select class="docs-input" x-model="sort" @change="changeSort()" x-show="!showingArtifacts" aria-label="Sort by">
+                    <select class="docs-input" x-model="sort" @change="changeSort()" x-show="!showingArtifacts && !filter.trim()" aria-label="Sort by">
                         <option value="newest">Newest</option>
                         <option value="oldest">Oldest</option>
                         <option value="name">Name A–Z</option>
@@ -88,8 +89,15 @@
                             <button type="button" class="docs-file-more" x-show="!selectMode" title="Actions"
                                     :aria-label="'Actions for ' + document.name"
                                     @click.stop="openMenu($event, document)">&hellip;</button>
+                            <template x-for="(hit, hitIndex) in selectMode ? [] : document.hits || []" :key="hitIndex">
+                                <button type="button" class="docs-hit" @click="openHit(document, hit)">
+                                    <small x-text="document.location_name + ' ' + hit.location"></small>
+                                    <template x-for="(piece, pieceIndex) in hitPieces(hit.text)" :key="pieceIndex"><span :class="{ 'docs-hit-term': pieceIndex % 2 }" x-text="piece"></span></template>
+                                </button>
+                            </template>
                         </div>
                     </template>
+                    <p class="docs-muted" x-show="loadingList && filter.trim() && !documents.length" role="status">Searching…</p>
                     <p class="docs-muted" x-show="!documents.length && !loadingList"
                        x-text="filter || kind ? 'Nothing here matches.' : 'No documents yet. Drop a file or click Upload.'"></p>
                     <button type="button" class="docs-button" x-show="nextList !== null" :disabled="loadingList"
