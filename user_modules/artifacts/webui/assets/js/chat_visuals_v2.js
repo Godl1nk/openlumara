@@ -74,7 +74,9 @@ async function draw({id, source, dark}) {
     }
 }
 addEventListener("message", event => { queue = queue.then(() => draw(event.data)); });
-parent.postMessage({ready: true}, "*");
+// An isolated frame starts at 0x0, where text measures as nothing and Mermaid fails.
+const announce = () => innerWidth ? parent.postMessage({ready: true}, "*") : setTimeout(announce, 20);
+announce();
 </script>`;
     const drawLimitMs = 20000;
     const settleMs = 350;
@@ -168,6 +170,7 @@ parent.postMessage({ready: true}, "*");
     // A block still being written changes between two looks, so only unchanged ones are drawn.
     function drawSettled() {
         settleTimer = 0;
+        if (document.hidden) return;
         const dark = isDark();
         const seen = new Set();
         for (const code of document.getElementsByClassName("language-mermaid")) {
@@ -202,6 +205,7 @@ parent.postMessage({ready: true}, "*");
             const show = preview.show;
             preview.show = function (code) { show.call(this, window.localizeLibraries(code)); };
         }
+        document.addEventListener("visibilitychange", decorate);
         new MutationObserver(decorate).observe(document.body, {childList: true, subtree: true});
         decorate();
     });
