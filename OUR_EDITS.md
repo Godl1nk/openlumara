@@ -7,7 +7,7 @@ Read it before merging upstream, so our edits survive and nothing gets added twi
 
 | | |
 |---|---|
-| Ours | `dev` at `8b19f007` |
+| Ours | `dev` after `75ab538b` |
 | Upstream | `upstream/dev` at `e719ce36`, fully merged. This is the branch we merge. `upstream/main` is older and already inside it |
 | Upstream files we changed or added | 148 (+13,079 / −2,309 lines) |
 | `user_modules/` | All ours. None of it exists upstream |
@@ -66,6 +66,7 @@ Every removed (`-`) line should be explained by this file. Skipping this check o
 - [ ] Gallery opens, and an image generates
 - [ ] Phone width: all sidebar tabs fit, back leaves Pi and Monitoring, the sidebar closes after picking a chat
 - [ ] Pi Coder, Documents and Monitoring open and close
+- [ ] Type a draft, switch chats and refresh: the draft and the open chat are still there, and a new chat gets a short name after its first reply
 
 ## 2. Do not add these back
 
@@ -161,6 +162,8 @@ These look like small differences, but taking upstream's line changes how the ap
 | Deleting a chat | Always | Refused while it is replying |
 | Scheduled jobs | Can use scheduler tools | Scheduler tools blocked inside a job |
 | Module assets | Plain address | Adds `?v=<modified time>` |
+| Page refresh | Always the start page, `chat.load()` forgets the last chat | Reopens the chat, done by `chat_extras` |
+| Chat names | First 100 characters of the first message | The same, then the AI writes a short one, done by `chat_extras` |
 
 ## 6. File by file
 
@@ -363,6 +366,7 @@ Upstream never touches this folder, so it won't conflict. It can still break whe
 |---|---|---|
 | `analyst` | Runs Python for the AI in a sandbox | `message_timestamp.html` slot |
 | `artifacts` | HTML, SVG, diagrams. Draws Mermaid in chat | `message_timestamp.html` and `below_page` slots, `htmlPreview` store |
+| `chat_extras` | Draft per chat, reopens the chat after a refresh, chat name and finished replies in the browser tab, AI chat names, phone chat menu, clearer open chat, 16px fields on phones | `chat.load()`, `loadChat()` (must set `selectedChat` before its first `await`), `user_input`, `headerTitle()`, `streamingChatIds`, `chat-deleted` event, `op_chat_rename()`, `_post_chat_completion()`, the automatic title rule in `core/messages.py`, `below_header` slot, `mobile-header`, `#chat-list .item.active` |
 | `documents` | The library for files, reports and artifacts, with search | Sidebar, `message_timestamp.html` and user message slots, `_images` tool results |
 | `extra_themes` | Seven more themes | Copies into `user_webui_themes/`, needs `effects.css` themes to work |
 | `humanizer` | Rewrites AI-sounding text | `find_provider_for_model()`, sidebar tab bar |
