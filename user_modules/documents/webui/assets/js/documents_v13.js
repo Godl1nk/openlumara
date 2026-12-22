@@ -687,11 +687,12 @@
                     }
                     const clamped = Math.max(1, Math.min(this.totalPdfPages || 1, targetPage || 1));
                     this.currentPdfPage = clamped;
-                    if (clamped > 1) {
-                        this.scrollToPage(clamped, "instant");
-                    } else {
-                        preview.scrollTop = 0;
-                    }
+                    // The page slots take the width set above on the next tick, which moves every page.
+                    this.$nextTick(() => {
+                        if (cacheKey !== pageCacheKey) return;
+                        if (clamped > 1) this.scrollToPage(clamped, "instant");
+                        else preview.scrollTop = 0;
+                    });
                     this.queuePageLoad(clamped);
                     if (clamped < this.totalPdfPages) this.queuePageLoad(clamped + 1);
                 },
