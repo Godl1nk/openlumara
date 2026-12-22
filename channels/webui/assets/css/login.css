@@ -39,6 +39,8 @@
       height: 56px;
       margin: 0 auto 0.75rem auto;
       border-radius: 12px;
+      /* the icon's dark square would fade into a black theme */
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-primary, #eee) 35%, transparent);
     }
 
     .form-group {
