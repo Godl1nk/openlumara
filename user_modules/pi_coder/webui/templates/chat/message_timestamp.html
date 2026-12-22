@@ -3,7 +3,10 @@
 {% if ctx.config.get("enable_admin_settings", true) %}
 <template x-for="run in $store.piCoder.outputs(turn)" :key="run.run_id">
     <div class="pi-output-row">
-        <div class="pi-chat-card">
+        <button type="button" class="pi-run-note" x-show="!run.files_changed?.length" title="See what Pi did"
+                @click="$store.piCoder.openRun(run.run_id)"
+                x-text="'Pi Coder · ' + $store.piCoder.cardSubtitle(run)"></button>
+        <div class="pi-chat-card" x-show="run.files_changed?.length">
             <div class="pi-chat-head">
                 <span class="pi-badge" data-status="done">PI CODER</span>
                 <span class="pi-chat-meta">
