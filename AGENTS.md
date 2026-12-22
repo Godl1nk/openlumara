@@ -2,6 +2,8 @@
 
 This fork is for the owner's personal use. AI agents may read, edit, test, and review any part of the repository, including `core/`, when needed for the owner's request. Local work can proceed without the upstream contribution checkpoints or a mandatory human review. Follow the coding guidelines below and keep changes focused.
 
+Before merging upstream or editing `core/`, `modules/` or `channels/`, read `OUR_EDITS.md`. It lists how this fork differs from upstream. Update it in the same commit when that changes.
+
 Submit work upstream only if the fork owner explicitly requests it. The upstream contribution guide applies to those submissions.
 
 # Project briefing
