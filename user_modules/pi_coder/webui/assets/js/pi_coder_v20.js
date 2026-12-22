@@ -283,6 +283,8 @@
     // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:40 +08:00 harness:Claude
     // the Pi page lives at #pi or #pi/<project>, mounted inside #main-wrapper like Monitoring
     const PAGE_ROUTE = "#pi";
+    // project names never start with ~
+    const EXTENSIONS_ROUTE = PAGE_ROUTE + "/~extensions";
     const isPageRoute = () => location.hash === PAGE_ROUTE || location.hash.startsWith(PAGE_ROUTE + "/");
     const routeProject = () => location.hash.startsWith(PAGE_ROUTE + "/")
         ? decodeURIComponent(location.hash.slice(PAGE_ROUTE.length + 1))
@@ -1049,6 +1051,7 @@
             fileSelected: {},
             groupOpen: {},
             pageOpen: false,
+            extensionsOpen: false,
             project: "",
             projectTab: "activity",
             projectFilter: "",
@@ -1539,6 +1542,20 @@
                 location.hash = PAGE_ROUTE + (key ? "/" + encodeURIComponent(key) : "");
             },
 
+            // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 14:40 +08:00 harness:Claude
+            // its own address, so the phone's back gesture returns to the project
+            openExtensions() {
+                this.projectsMenu = false;
+                this._extensionsInHistory = this.pageOpen;
+                location.hash = EXTENSIONS_ROUTE;
+            },
+
+            closeExtensions() {
+                if (this._extensionsInHistory) return history.back();
+                history.replaceState(null, "", PAGE_ROUTE);
+                this._syncPageRoute();
+            },
+
             closePage() {
                 if (isPageRoute()) location.hash = "#";
             },
@@ -1561,8 +1578,10 @@
                 const ui = Alpine.store("ui");
                 if (ui?.isMobile) ui.showSidebar = false;
                 if (this.open) this.close();
-                const wanted = routeProject();
+                this.extensionsOpen = location.hash === EXTENSIONS_ROUTE;
+                const wanted = this.extensionsOpen ? "" : routeProject();
                 if (!wasOpen) this.loadModels();
+                if (!wasOpen || this.extensionsOpen) Alpine.store("piExtensions").load();
                 this.refresh(!wasOpen).then(() => this._pickProject(wanted));
             },
 
@@ -1593,7 +1612,7 @@
                 this.filePreview = null;
                 this.composer.session = "latest";
                 this._pinnedRun = false;
-                if (isPageRoute()) history.replaceState(null, "", PAGE_ROUTE + "/" + encodeURIComponent(this.projectRouteKey(ws)));
+                if (isPageRoute() && !this.extensionsOpen) history.replaceState(null, "", PAGE_ROUTE + "/" + encodeURIComponent(this.projectRouteKey(ws)));
                 const latest = this.projectRuns()[0];
                 this.selected = null;
                 this.selectedId = latest?.run_id || "";

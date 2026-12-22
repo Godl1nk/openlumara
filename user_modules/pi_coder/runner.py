@@ -16,9 +16,7 @@ import uuid
 import zipfile
 from dataclasses import dataclass, field
 
-
-class PiCoderError(Exception):
-    """Raised on validation, sandbox, configuration, or Pi execution failure."""
+from .extensions import ExtensionStore, PiCoderError
 
 
 _SAFE_WORKSPACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -39,32 +37,7 @@ _MAX_CAPTURE_BYTES = 5 * 1024 * 1024
 # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 21:40 +08:00 harness:Claude
 _MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 _MAX_FILE_OPS = 500
-# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 18:40 +08:00 harness:Claude
-_EXTENSION_GIT_RE = re.compile(
-    r"^(?:git:(?:https://)?|https://)([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/([\w./-]+?)(?:\.git)?(?:@[\w./-]+)?$", re.ASCII
-)
-_EXTENSION_NPM_RE = re.compile(r"^npm:((?:@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*)(?:@[\w.^~-]+)?$", re.ASCII)
-_EXTENSION_INSTALL_TIMEOUT = 180
 _PROJECT_CONTEXT_EXTENSION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "project_context.ts")
-
-
-# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 18:40 +08:00 harness:Claude
-def parse_extensions(raw: str) -> dict[str, str]:
-    """Map each listed extension source to its folder inside the extension store."""
-    folders = {}
-    for source in filter(None, (line.strip() for line in re.split(r"[\n,]", raw or ""))):
-        git_match = _EXTENSION_GIT_RE.match(source)
-        npm_match = _EXTENSION_NPM_RE.match(source)
-        if git_match:
-            folder = os.path.join("git", *git_match.groups())
-        elif npm_match:
-            folder = os.path.join("npm", "node_modules", npm_match.group(1))
-        else:
-            folder = ""
-        if not folder or ".." in source:
-            raise PiCoderError(f"Extension '{source}' is not valid. Use git:github.com/owner/repo or npm:package.")
-        folders[source] = folder
-    return folders
 
 
 def is_raster_image_path(path: str) -> bool:
@@ -406,7 +379,6 @@ class PiCoderRunner:
         self.agent_dir = os.path.join(self.state_dir, "agent")
         self.sessions_dir = os.path.join(self.state_dir, "sessions")
         self.captures_dir = os.path.join(self.state_dir, "captures")
-        self.extensions_dir = os.path.join(self.state_dir, "extensions")
         self.default_workspace_root = os.path.join(self.data_dir, "pi_workspaces")
         self.history_path = os.path.join(self.state_dir, "runs.json")
         self.sessions_index_path = os.path.join(self.state_dir, "sessions.json")
@@ -419,7 +391,10 @@ class PiCoderRunner:
 
         self._runs: dict[str, PiRunState] = {}
         self._processes: dict[str, asyncio.subprocess.Process] = {}
-        self._extension_lock = asyncio.Lock()
+        self.extensions = ExtensionStore(
+            os.path.join(self.state_dir, "extensions"), os.path.join(self.state_dir, "extension_settings"),
+            self._terminate_process,
+        )
         self._bin_probe_cache: dict[str, tuple[float, bool, str, str, str]] = {}
         self._cleanup_stale_run_dirs()
         self._history: list[dict] = self._load_json(self.history_path, [])
@@ -1294,47 +1269,6 @@ class PiCoderRunner:
             pass
         return models_file
 
-    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 18:40 +08:00 harness:Claude
-    def extension_installed(self, source: str, folder: str) -> bool:
-        settings = self._load_json(os.path.join(self.extensions_dir, "settings.json"), {})
-        return source in settings.get("packages", []) and os.path.isdir(os.path.join(self.extensions_dir, folder))
-
-    async def _ensure_extensions(self, raw: str, pi_bin: str, pi_bin_dirs: list[str]) -> list[str]:
-        """Install listed extensions that are missing; returns every listed extension's folder."""
-        folders = parse_extensions(raw)
-        async with self._extension_lock:
-            for source, folder in folders.items():
-                if not self.extension_installed(source, folder):
-                    await self._install_extension(source, pi_bin, pi_bin_dirs)
-        return [os.path.join(self.extensions_dir, folder) for folder in folders.values()]
-
-    async def _install_extension(self, source: str, pi_bin: str, pi_bin_dirs: list[str]):
-        os.makedirs(self.extensions_dir, exist_ok=True)
-        env = {
-            **os.environ,
-            "PATH": os.pathsep.join([*pi_bin_dirs, os.environ.get("PATH", "")]),
-            "PI_CODING_AGENT_DIR": self.extensions_dir,
-            "PI_TELEMETRY": "0",
-            "GIT_TERMINAL_PROMPT": "0",
-            # npm packages may otherwise run their own scripts while installing
-            "npm_config_ignore_scripts": "true",
-        }
-        env.pop("PI_OFFLINE", None)
-        spawn_kwargs = {"start_new_session": True} if os.name == "posix" else {}
-        proc = await asyncio.create_subprocess_exec(
-            pi_bin, "install", source, cwd=self.extensions_dir, env=env, stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, **spawn_kwargs,
-        )
-        try:
-            output, _ = await asyncio.wait_for(proc.communicate(), timeout=_EXTENSION_INSTALL_TIMEOUT)
-        except asyncio.TimeoutError:
-            raise PiCoderError(f"Installing extension {source} took too long.") from None
-        finally:
-            await self._terminate_process(proc)
-        if proc.returncode != 0:
-            reason = output.decode("utf-8", errors="replace").strip()[-400:]
-            raise PiCoderError(f"Could not install extension {source}: {reason}")
-
     def active_count(self) -> int:
         return sum(1 for state in self._runs.values() if state.status == "running")
 
@@ -1782,7 +1716,7 @@ class PiCoderRunner:
         # extension code is not bound by Pi's tool list, so restricted runs never load it
         extension_paths = []
         if allow_bash and not read_only:
-            extension_paths = await self._ensure_extensions(extensions_raw, pi_bin, pi_bin_dirs)
+            extension_paths = await self.extensions.ensure(extensions_raw, (pi_bin, pi_bin_dirs))
 
         if self.active_count() >= max(1, int(max_concurrent or 2)):
             raise PiCoderError("Too many concurrent Pi Coder tasks running. Wait or cancel one first.")
@@ -1946,6 +1880,7 @@ class PiCoderRunner:
             names = ", ".join(os.path.basename(path) for path in extension_paths)
             extra_prompts.append(f"Pi extensions loaded in this run: {names}. The user manages them in settings; 'pi list' does not show them.")
         if extension_paths and run_agent_dir:
+            self.extensions.copy_settings(extensions_raw, run_agent_dir)
             # an extension that replaces the system prompt drops appended text but keeps AGENTS.md
             with open(os.path.join(run_agent_dir, "AGENTS.md"), "w", encoding="utf-8") as handle:
                 handle.write("\n".join(extra_prompts))

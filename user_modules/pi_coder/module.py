@@ -15,8 +15,10 @@ import channels.webui.api as webui
 import core
 from core.api import MODEL_OPTION_DEFAULTS
 
-from . import runner
+from . import extensions, runner
 
+# runner takes its extension code from extensions, so that one goes first
+extensions = reload(extensions)
 runner = reload(runner)
 
 
@@ -68,7 +70,7 @@ class PiCoder(core.module.Module):
         "extensions": {
             "default": "",
             "type": "long_text",
-            "description": "Pi extensions to load, one per line: git:github.com/owner/repo or npm:package. Add @version to pick a version. Each is installed on the next Pi run and stays at that version. Their code runs on this server with Pi's full access, so only add ones you trust. Skipped in read-only and no-shell runs.",
+            "description": "Easier to manage on the Pi page, under Extensions. One per line: git:github.com/owner/repo or npm:package, with # in front to switch one off. Their code runs on this server with Pi's full access. Skipped in read-only and no-shell runs.",
         },
         "enable_webui_extension": {
             "default": True,
@@ -132,7 +134,7 @@ class PiCoder(core.module.Module):
             "ALWAYS omit task (default forwards user's raw prompt verbatim to Pi; NEVER reword or append notes/commentary). Only set task if user explicitly asked you to plan or latest message lacks prior-turn context. "
             "Pi Coder's chat card (Inspect/Files) already exposes workspace files for download; reply directly with Pi's result without re-reading or repackaging files. Same-chat calls auto-continue; pick a fresh short workspace for new projects. "
             f"Pi extensions active: {self._extension_names()} (loaded in every run except read-only/no-shell; `pi list` never shows them). "
-            "Only user can add them, in Pi Coder settings; `pi install` inside a run is deleted when run ends."
+            "Only user can add them: Pi page > Extensions (link: #pi/~extensions); `pi install` inside a run is deleted when run ends."
         )
         active_runner = getattr(self, "runner", None)
         chat_id = self._chat_id(chat)
@@ -505,20 +507,104 @@ class PiCoder(core.module.Module):
     # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 18:40 +08:00 harness:Claude
     def _extension_names(self) -> str:
         try:
-            folders = runner.parse_extensions(self.config.get("extensions") or "")
+            folders = extensions.active_folders(self.config.get("extensions") or "")
         except runner.PiCoderError:
             return "none (invalid entry in settings)"
         return ", ".join(os.path.basename(folder) for folder in folders.values()) or "none"
 
     def _extension_status(self, raw: str) -> str:
-        try:
-            folders = runner.parse_extensions(raw)
-        except runner.PiCoderError as error:
-            return str(error)
         return ", ".join(
-            f"{source} ({'installed' if self.runner.extension_installed(source, folder) else 'installs on next run'})"
-            for source, folder in folders.items()
+            f"{row['source']} ({'invalid' if not row['valid'] else 'off' if not row['enabled'] else 'on'})"
+            for row in self.runner.extensions.describe(raw)
         ) or "none"
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 14:40 +08:00 harness:Claude
+    def _extensions_state(self) -> dict:
+        raw = self.config.get("extensions") or ""
+        store = self.runner.extensions
+        return {
+            "items": store.describe(raw), "raw": raw, "job": store.job, "error": store.job_error,
+            "shell_allowed": bool(self.config.get("allow_bash", True)),
+        }
+
+    @webui.route("extensions", admin_only=True)
+    async def _route_extensions(self, body=None, query=None):
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        return self.result(self._extensions_state())
+
+    @webui.route("extension_search", admin_only=True)
+    async def _route_extension_search(self, body=None, query=None):
+        try:
+            return self.result(await extensions.search_packages(str((query or {}).get("q") or "").strip()[:100]))
+        except extensions.PiCoderError as error:
+            return self.result(str(error), success=False)
+
+    @webui.route("extension_settings", admin_only=True)
+    async def _route_extension_settings(self, body=None, query=None):
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        try:
+            return self.result(self.runner.extensions.read_settings(
+                self.config.get("extensions") or "", str((query or {}).get("source") or ""),
+            ))
+        except extensions.PiCoderError as error:
+            return self.result(str(error), success=False)
+
+    @webui.route("extension_change", method="POST", admin_only=True)
+    async def _route_extension_change(self, body=None, query=None):
+        """Installs, updates and removals go on in the background; the screen polls `extensions` for the outcome."""
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        body = body if isinstance(body, dict) else {}
+        action = str(body.get("action") or "")
+        source = str(body.get("source") or "")
+        raw = self.config.get("extensions") or ""
+        store = self.runner.extensions
+        try:
+            if action == "install":
+                source = extensions.normalize_source(source)
+            elif source not in extensions.read_entries(raw):
+                raise extensions.PiCoderError("That extension is no longer in the list.")
+            if store.job:
+                raise extensions.PiCoderError("Another extension change is still running. Wait for it to finish.")
+            if action in ("on", "off"):
+                self.config.set("extensions", extensions.write_entry(raw, source, action == "on"))
+            elif action == "settings":
+                store.write_settings(raw, source, str(body.get("content") or ""))
+            elif action in ("install", "update", "remove"):
+                if self.runner.active_count():
+                    raise extensions.PiCoderError("Pi is working right now. Try again when it has finished.")
+                pi = runner.find_pi_binary(self.config.get("pi_binary") or "")
+                store.job = {"action": action, "source": source}
+                store.job_error = ""
+                job = asyncio.create_task(self._change_extension(action, source, pi))
+                self._direct_runs.add(job)
+                job.add_done_callback(self._direct_runs.discard)
+            else:
+                raise extensions.PiCoderError("Unknown extension action.")
+            return self.result(self._extensions_state())
+        except (extensions.PiCoderError, OSError) as error:
+            return self.result(str(error), success=False)
+
+    async def _change_extension(self, action: str, source: str, pi: tuple):
+        store = self.runner.extensions
+        try:
+            if action == "install":
+                await store.install(self.config.get("extensions") or "", source, pi)
+            elif action == "update":
+                await store.update(source, pi)
+            else:
+                await store.remove(source, pi)
+            if action != "update":
+                keep = True if action == "install" else None
+                self.config.set("extensions", extensions.write_entry(self.config.get("extensions") or "", source, keep))
+        except extensions.PiCoderError as error:
+            store.job_error = str(error)
+        except Exception as error:
+            store.job_error = f"Could not {action} the extension: {core.detail_error(error)}"
+        finally:
+            store.job = None
 
     @core.module.command("pi", help="Show Pi Coder status, bound session, and workspaces", send_to_ai=False)
     async def _cmd_pi(self, args: str = ""):

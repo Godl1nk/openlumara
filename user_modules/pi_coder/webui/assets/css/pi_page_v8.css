@@ -906,6 +906,78 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
 .pi-group-head:hover { background: var(--bg-tertiary); }
 .pi-session-group .pi-sessions-list { padding-left: 16px; animation: pi-rise .2s ease both; }
 
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 14:40 +08:00 harness:Claude
+   ---- extensions screen: takes the place of the open project */
+.pi-project:has(> .pi-ext) > :not(.pi-ext) { display: none !important; }
+.pi-ext-nav { flex: 0 0 auto; align-items: center; }
+.pi-ext-nav small { margin-left: auto; }
+.pi-ext {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-primary);
+    animation: pi-fade .2s ease both;
+}
+.pi-ext-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border-color);
+}
+.pi-ext-head > div { display: flex; flex-direction: column; gap: 2px; }
+.pi-ext-head strong { font-size: 1.05rem; }
+.pi-ext-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 16px 32px; }
+.pi-ext-body > * { max-width: 760px; box-sizing: border-box; }
+.pi-ext h3 { margin: 18px 0 8px; font-size: .92rem; }
+.pi-ext h3:first-of-type { margin-top: 0; }
+.pi-ext p { margin: 6px 0; line-height: 1.45; overflow-wrap: anywhere; }
+.pi-ext-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--pi-live) 35%, var(--border-color));
+    border-radius: var(--radius-md, 10px);
+}
+.pi-ext .pi-error-box { margin: 0 0 14px; }
+.pi-ext-note { color: var(--text-secondary); font-size: .78rem; }
+.pi-ext-warn { color: #fca5a5; }
+.pi-ext-card {
+    margin-bottom: 8px;
+    padding: 11px 13px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md, 10px);
+    background: var(--pi-surface-strong);
+}
+.pi-ext-card.is-off :is(.pi-ext-title, p) { opacity: .6; }
+.pi-ext-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pi-ext-row > button { flex: 0 0 auto; }
+.pi-ext-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.pi-ext-title > :first-child, .pi-ext-link { overflow-wrap: anywhere; font-weight: 600; }
+.pi-ext-title a { color: var(--text-primary); }
+.pi-ext-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.pi-ext a.pi-btn { text-decoration: none; }
+.pi-ext-search { width: 100%; box-sizing: border-box; padding: 9px 12px; font-size: .86rem; }
+.pi-ext-results[aria-busy="true"] { opacity: .6; }
+.pi-ext-settings { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-color); }
+.pi-ext-settings textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.pi-ext-key { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.pi-ext-key select {
+    flex: 1 1 150px;
+    min-width: 0;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm, 6px);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font: inherit;
+}
+.pi-ext-key input { flex: 2 1 180px; }
+
 /* ---- narrow screens */
 @media (max-width: 900px) {
     .pi-activity { flex-direction: column; }
@@ -964,6 +1036,11 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
     .pi-start-btn { padding: 0 12px; }
     .pi-tree-item { min-height: 36px; }
     .pi-composer-input { font-size: 16px; }
+    .pi-ext-head { padding: max(10px, env(safe-area-inset-top, 0px)) 12px 10px; }
+    .pi-ext-body { padding: 12px 12px max(32px, env(safe-area-inset-bottom, 0px)); }
+    /* 16px keeps iPhones from zooming into the field */
+    .pi-ext :is(input, select, textarea) { font-size: 16px; }
+    .pi-ext :is(.pi-btn, .pi-pill) { min-height: 36px; padding: 0 13px; display: inline-flex; align-items: center; }
 }
 @media (prefers-reduced-motion: reduce) {
     .pi-page *, .pi-page *::before, .pi-page *::after,

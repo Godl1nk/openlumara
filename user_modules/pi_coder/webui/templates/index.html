@@ -309,6 +309,120 @@
     </template>
 {% endmacro %}
 
+{% macro pi_extensions() %}
+{# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 14:40 +08:00 harness:Claude #}
+<section class="pi-ext" x-data aria-label="Pi extensions">
+    <div class="pi-ext-head">
+        <div>
+            <strong>Extensions</strong>
+            <small class="pi-muted">Add-ons that give Pi new abilities, like searching the web.</small>
+        </div>
+        <button type="button" class="pi-btn pi-btn-close" aria-label="Close extensions"
+                @click="$store.piCoder.closeExtensions()">&times;</button>
+    </div>
+    <div class="pi-ext-body">
+        <div class="pi-ext-status" role="status" x-show="$store.piExtensions.job" x-cloak>
+            <span class="pi-live-orb" aria-hidden="true"></span>
+            <span x-text="$store.piExtensions.jobLabel()"></span>
+        </div>
+        <div class="pi-error-box" x-show="$store.piExtensions.error" x-cloak x-text="$store.piExtensions.error"></div>
+        <div class="pi-ext-note" x-show="!$store.piExtensions.shellAllowed" x-cloak>
+            Extensions are not used right now, because Allow Bash is off in Pi Coder's settings.
+        </div>
+
+        <h3>Installed</h3>
+        <p class="pi-muted" x-show="$store.piExtensions.loaded && !$store.piExtensions.items.length">None yet. Pick one below.</p>
+        <template x-for="item in $store.piExtensions.items" :key="item.source">
+            <article class="pi-ext-card" :class="{ 'is-off': !item.enabled }">
+                <div class="pi-ext-row">
+                    <div class="pi-ext-title">
+                        <strong x-text="item.name"></strong>
+                        <small class="pi-muted" x-show="item.version" x-text="'v' + item.version"></small>
+                    </div>
+                    <button type="button" class="pi-pill pi-toggle" :aria-pressed="String(item.enabled)"
+                            :disabled="$store.piExtensions.working" :aria-label="(item.enabled ? 'Switch off ' : 'Switch on ') + item.name"
+                            x-show="item.valid" @click="$store.piExtensions.change(item.enabled ? 'off' : 'on', item)"
+                            x-text="item.enabled ? 'On' : 'Off'"></button>
+                </div>
+                <p x-show="item.description" x-text="item.description"></p>
+                <p class="pi-ext-warn" x-show="!item.valid">Pi can't read this entry, so runs will fail until you remove it.</p>
+                <p class="pi-muted" x-show="item.valid && !item.installed">Installs when Pi next runs.</p>
+                <div class="pi-ext-actions">
+                    <button type="button" class="pi-btn" x-show="item.settings_file" :disabled="$store.piExtensions.working"
+                            @click="$store.piExtensions.toggleSettings(item)" :aria-expanded="String($store.piExtensions.settings?.source === item.source)"
+                            x-text="item.has_settings ? 'Settings' : 'Add API keys'"></button>
+                    <button type="button" class="pi-btn" x-show="item.installed && !item.pinned" :disabled="$store.piExtensions.working"
+                            @click="$store.piExtensions.change('update', item)">Update</button>
+                    <span class="pi-muted" x-show="item.pinned" :title="item.source">fixed version</span>
+                    <a class="pi-btn" x-show="item.url" :href="item.url" target="_blank" rel="noopener noreferrer">Guide</a>
+                    <button type="button" class="pi-btn pi-btn-danger" :disabled="$store.piExtensions.working"
+                            @click="$store.piExtensions.remove(item)">Remove</button>
+                </div>
+                <template x-if="$store.piExtensions.settings?.source === item.source">
+                    <form class="pi-ext-settings" @submit.prevent="$store.piExtensions.saveSettings()">
+                        <p class="pi-muted">Optional. The Guide explains what each setting does.</p>
+                        <div class="pi-ext-key" x-show="$store.piExtensions.settings.names.length">
+                            <select aria-label="Setting" x-model="$store.piExtensions.settings.name">
+                                <option value="">Pick a setting…</option>
+                                <template x-for="name in $store.piExtensions.settings.names" :key="name">
+                                    <option :value="name" x-text="name"></option>
+                                </template>
+                            </select>
+                            <input type="text" class="pi-filter-input" placeholder="Paste its value" aria-label="Value"
+                                   autocomplete="off" spellcheck="false" x-model="$store.piExtensions.settings.value"
+                                   @keydown.enter.prevent="$store.piExtensions.addKey()">
+                            <button type="button" class="pi-btn" @click="$store.piExtensions.addKey()"
+                                    :disabled="!$store.piExtensions.settings.name || !$store.piExtensions.settings.value.trim()">Add</button>
+                        </div>
+                        <textarea rows="6" class="pi-filter-input pi-mono" spellcheck="false" placeholder="{}"
+                                  :aria-label="$store.piExtensions.settings.file" x-model="$store.piExtensions.settings.content"></textarea>
+                        <div class="pi-error-box" x-show="$store.piExtensions.settings.error" x-text="$store.piExtensions.settings.error"></div>
+                        <div class="pi-ext-actions">
+                            <button type="submit" class="pi-btn pi-btn-primary" :disabled="$store.piExtensions.working">Save</button>
+                            <button type="button" class="pi-btn" @click="$store.piExtensions.settings = null">Cancel</button>
+                        </div>
+                    </form>
+                </template>
+            </article>
+        </template>
+
+        <h3>Add an extension</h3>
+        <input type="search" class="pi-filter-input pi-ext-search" placeholder="Search, or paste a GitHub or npm link"
+               aria-label="Search extensions, or paste a link" enterkeyhint="search"
+               x-model="$store.piExtensions.query" @input.debounce.400ms="$store.piExtensions.search()">
+        <p class="pi-ext-note">Extensions run their own code on your server with the same access as Pi. Install only ones you trust.</p>
+        <template x-if="$store.piExtensions.isLink()">
+            <article class="pi-ext-card">
+                <div class="pi-ext-row">
+                    <strong class="pi-ext-link" x-text="$store.piExtensions.query.trim()"></strong>
+                    <button type="button" class="pi-btn pi-btn-primary" :disabled="$store.piExtensions.working"
+                            @click="$store.piExtensions.install($store.piExtensions.query.trim())">Install</button>
+                </div>
+            </article>
+        </template>
+        <template x-if="!$store.piExtensions.isLink()">
+            <div class="pi-ext-results" :aria-busy="String($store.piExtensions.searching)">
+                <p class="pi-muted" x-text="$store.piExtensions.searchLabel()"></p>
+                <template x-for="found in $store.piExtensions.results" :key="found.source">
+                    <article class="pi-ext-card">
+                        <div class="pi-ext-row">
+                            <div class="pi-ext-title">
+                                <a :href="found.url" target="_blank" rel="noopener noreferrer" x-text="found.name"></a>
+                                <small class="pi-muted" x-text="$store.piExtensions.foundLabel(found)"></small>
+                            </div>
+                            <button type="button" class="pi-btn" :disabled="$store.piExtensions.working || $store.piExtensions.has(found.name)"
+                                    :aria-label="'Install ' + found.name" @click="$store.piExtensions.install(found.source, found.name)"
+                                    x-text="$store.piExtensions.has(found.name) ? 'Installed' : 'Install'"></button>
+                        </div>
+                        <p x-text="found.description"></p>
+                    </article>
+                </template>
+            </div>
+        </template>
+    </div>
+</section>
+{% endmacro %}
+
 {% macro below_page(ctx) %}
 {% if ctx.config.get("enable_admin_settings", true) %}
 <template x-if="$store.piCoder.open">
@@ -511,7 +625,7 @@
 {# standalone Pi page: lives in #main-wrapper like Monitoring, opened via #pi or #pi/<project> #}
 <template x-teleport="#main-wrapper">
 <section class="pi-page" x-show="$store.piCoder.pageOpen" x-cloak aria-label="Pi Coder"
-         @keydown.escape.window="if ($store.piCoder.pageOpen && !$store.piCoder.lightbox) $store.piCoder.filePreview = null">
+         @keydown.escape.window="if ($store.piCoder.extensionsOpen) $store.piCoder.closeExtensions(); else if ($store.piCoder.pageOpen && !$store.piCoder.lightbox) $store.piCoder.filePreview = null">
 <template x-if="$store.piCoder.pageOpen">
 <div class="pi-page-shell" :class="{ 'projects-open': $store.piCoder.projectsMenu }">
 
@@ -540,10 +654,10 @@
             <template x-for="(ws, index) in $store.piCoder.filteredProjects()" :key="ws.path">
                 <button type="button" class="pi-project-row"
                         :style="`--i: ${Math.min(index, 12)}`"
-                        :class="{ 'is-active': $store.piCoder.isCurrentProject(ws), 'is-running': ws.running }"
+                        :class="{ 'is-active': !$store.piCoder.extensionsOpen && $store.piCoder.isCurrentProject(ws), 'is-running': ws.running }"
                         :aria-current="$store.piCoder.isCurrentProject(ws) ? 'page' : null"
                         :title="ws.path"
-                        @click="$store.piCoder.selectProject(ws.path)">
+                        @click="$store.piCoder.extensionsOpen = false; $store.piCoder.selectProject(ws.path)">
                     <span class="pi-tree-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></span>
                     <span class="pi-project-text">
                         <span class="pi-project-name">
@@ -560,11 +674,18 @@
                 <small>Create one, then tell Pi what to build.</small>
             </div>
         </nav>
+        <button type="button" class="pi-project-row pi-ext-nav" :class="{ 'is-active': $store.piCoder.extensionsOpen }"
+                @click="$store.piCoder.openExtensions()">
+            <span class="pi-tree-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5a2 2 0 1 1 4 0V6h4.5A1.5 1.5 0 0 1 19 7.5V12h-1.5a2 2 0 1 0 0 4H19v3.5a1.5 1.5 0 0 1-1.5 1.5H14v-1.5a2 2 0 1 0-4 0V21H5.5A1.5 1.5 0 0 1 4 19.5V7.5A1.5 1.5 0 0 1 5.5 6H9z"/></svg></span>
+            <span class="pi-project-name"><span>Extensions</span></span>
+            <small class="pi-muted" x-text="$store.piExtensions.countLabel()"></small>
+        </button>
         <a class="pi-back-link" href="#">&larr; Back to chat</a>
     </aside>
 
     <!-- one project -->
     <main class="pi-project">
+        <template x-if="$store.piCoder.extensionsOpen">{{ pi_extensions() }}</template>
         <header class="pi-project-head">
             <button type="button" class="pi-btn pi-projects-toggle" aria-label="Projects"
                     @click="$store.piCoder.projectsMenu = !$store.piCoder.projectsMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></button>
@@ -748,6 +869,11 @@
                                 :aria-pressed="String($store.piCoder.composer.shell)"
                                 title="Let Pi run shell commands (installs, builds, tests, browser checks)"
                                 @click="$store.piCoder.composer.shell = !$store.piCoder.composer.shell; $store.piCoder.saveRunPrefs()">Shell</button>
+                        <button type="button" class="pi-pill" title="Add-ons Pi uses in this run"
+                                @click="$store.piCoder.openExtensions()">
+                            <span class="pi-pill-key">Extensions</span>
+                            <span x-text="$store.piCoder.composer.readOnly || !$store.piCoder.composer.shell ? 'skipped' : $store.piExtensions.countLabel()"></span>
+                        </button>
                         </div>
                         <div class="pi-composer-actions">
                         <span class="pi-composer-hint pi-muted pi-small"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></span>
