@@ -1,0 +1,23 @@
+{# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 21:00 +08:00 harness:Claude #}
+{% macro above_settings() %}
+<template x-if="activeModule === 'puppets'">
+    <div class="puppet-preview" x-data="puppetPreview" x-effect="show(form)">
+        <div class="puppet-preview-room">
+            <span class="puppet-preview-name" x-text="title(form.puppet.value)"></span>
+            <div class="puppet-preview-floor" x-ref="floor"></div>
+            <button type="button" aria-label="Previous puppet" @click="updateSetting(form.puppet, next(form.puppet, -1))">‹</button>
+            <button type="button" aria-label="Next puppet" @click="updateSetting(form.puppet, next(form.puppet, 1))">›</button>
+        </div>
+        <div class="puppet-preview-tricks" x-show="tricks.length">
+            <template x-for="[word, move] in tricks" :key="word">
+                <button type="button" @click="play(move)" x-text="word"></button>
+            </template>
+            <small>Try a word here, or type it in the message box.</small>
+        </div>
+        <p class="puppet-preview-called" x-show="called">
+            <span><b x-text="called"></b> is out right now, because you typed “hey <span x-text="called"></span>”.</span>
+            <button type="button" @click="sendBack()">Back to <span x-text="instead"></span></button>
+        </p>
+    </div>
+</template>
+{% endmacro %}

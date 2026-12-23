@@ -1,17 +1,17 @@
-// -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 10:55 +08:00 harness:Claude
-/* Moves the puppet on the message box: where it stands, what it does and says, and how you can play
- * with it. Its looks and character are in js/puppets/ and css/puppets/, what it holds and wears in
- * props_v2.js. README.md explains how to add one.
+// -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 20:55 +08:00 harness:Claude
+/* Brings one puppet to a floor, such as the message box: where it stands, what it does and says, and
+ * how you can play with it. cast_v1.js picks who it is. Its looks and character are in js/puppets/ and
+ * css/puppets/, what it holds and wears in props_v2.js. README.md explains how to add one.
  * The stylesheets draw what is set here:
  *   data-act    one move (hop, wave, being held..), wins over a job
  *   data-job    what the AI is busy with, else "mail" for a reply you have not seen, else "nap"
  *   data-walk   left, right, up or down
  *   data-hang   hanging by its hands
  *   data-prop   what it holds
- * window.dispatchEvent(new CustomEvent("puppet-do", { detail: "eat pizza" })) makes it do any move. */
-(() => {
-    const settings = window.puppetSettings ?? {};
-
+ * window.dispatchEvent(new CustomEvent("puppet-do", { detail: "eat pizza" })) makes it do any move.
+ * A preview plays by itself: it does not follow the AI, and changes nothing for the one on the box.
+ * settings: { roams, talks }; findFloor: gives the element it stands on; call: brings another one by name */
+function bringPuppet(firstName, { settings, findFloor, call, preview = false }) {
     const PHASES = {
         message_sending: "reading", message_received: "reading", processing: "reading",
         thinking: "thinking",
@@ -27,7 +27,6 @@
     const RUN_MS = 24;
     const HOME_KEY = "puppetHome";
     const OUTFIT_KEY = "puppetOutfit";
-    const CALLED_KEY = "puppetCalled";
     const HOME_RIGHT = 24;
 
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -37,7 +36,6 @@
     const between = (low, high) => low + Math.random() * (high - low);
 
     let puppet = null;          // the one on the box, see js/puppets/
-    let wanted = null;          // the name of the one the settings ask for
     let body = null;
     let bubble = null;
     let block = 3;              // one of its blocks, in px
@@ -55,6 +53,17 @@
     let lastTyped = 0;
     let lastTrip = 0;
     let lastSaid = 0;
+
+    const gone = new AbortController();  // stops all it listens to
+    const kept = {
+        [HOME_KEY]: preview ? 0.5 : Number(localStorage.getItem(HOME_KEY)) || 0,
+        [OUTFIT_KEY]: localStorage.getItem(OUTFIT_KEY) ?? "",
+    };
+
+    function keep(key, value) {
+        kept[key] = value;
+        if (!preview) localStorage.setItem(key, value);
+    }
 
     /* ---------- one move at a time ---------- */
 
@@ -78,14 +87,12 @@
 
     let dressedFor = null;
 
-    const outfit = () => localStorage.getItem(OUTFIT_KEY) ?? "";
-
     function dress(thing) {
         const doing = body.dataset.act ?? body.dataset.job ?? "";
         if (doing === dressedFor) return;
         dressedFor = doing;
         const held = thing || pick([holds[doing] ?? ""].flat());
-        const worn = wears[doing] ?? outfit();
+        const worn = wears[doing] ?? kept[OUTFIT_KEY];
         if (held !== (body.dataset.prop ?? "")) {
             body.querySelector(".puppet-prop").innerHTML = model(held);
             if (held) body.dataset.prop = held;
@@ -98,8 +105,11 @@
         }
     }
 
+    let afterExit = null;  // what comes once it has ducked away; nothing may interrupt that
+
     // does the steps one after another, until another run begins
     async function run(...steps) {
+        if (afterExit) return;
         const mine = ++turn;
         busy = true;
         await flight;
@@ -158,7 +168,10 @@
 
     const reach = () => Math.max(0, body.parentElement.clientWidth - body.offsetWidth - 2 * HOME_RIGHT);
     const onBox = x => clamp(x, -reach(), 0);
-    const home = () => -reach() * (Number(localStorage.getItem(HOME_KEY)) || 0);
+    const home = () => -reach() * kept[HOME_KEY];
+
+    // where it may be seen
+    const room = () => preview ? body.parentElement.parentElement.getBoundingClientRect() : { left: 0, top: 0, right: window.innerWidth };
 
     // the middle of its feet at spot 0, 0
     function origin() {
@@ -387,10 +400,10 @@
 
     // comes up from behind the box in something else, or in nothing
     function dressUp(thing) {
-        const next = thing || pick(["", ...WARDROBE].filter(thing => thing !== outfit()));
+        const next = thing || pick(["", ...WARDROBE].filter(thing => thing !== kept[OUTFIT_KEY]));
         return [
             () => pose("duck"),
-            () => { localStorage.setItem(OUTFIT_KEY, next); return pose("climb"); },
+            () => { keep(OUTFIT_KEY, next); return pose("climb"); },
             () => { say(next ? "outfit" : "plain", { thing: next }, true); return pose("cheer"); },
         ];
     }
@@ -458,20 +471,37 @@
         words = { ...WORDS, ...puppet.words };
     }
 
-    // "hey mochi": the one on the box ducks behind it and another one comes up
-    function call(name) {
-        localStorage.setItem(CALLED_KEY, `${wanted}>${name}`);
-        const swap = () => { body.remove(); choose(name); mount(); };
-        if (calm.matches) swap();
-        else run(down, () => pose("duck"), swap);
+    // ducks behind the floor before what comes next
+    function exit(next) {
+        if (calm.matches) return next();
+        if (!afterExit) {
+            run(down, () => pose("duck"), () => {
+                const newest = afterExit;
+                afterExit = null;
+                newest();
+            });
+        }
+        afterExit = next;
     }
 
-    // the one you called stays until the settings ask for another one
-    function firstUp() {
-        const names = Object.keys(window.puppets ?? {}).sort();
-        wanted = settings.puppet === "daily" ? names[new Date().getDate() % names.length] : settings.puppet;
-        const [instead, called] = (localStorage.getItem(CALLED_KEY) ?? "").split(">");
-        return names.find(name => name === (instead === wanted ? called : wanted)) ?? names.find(name => name === wanted);
+    // another one comes up instead
+    function swap(name) {
+        if (name === puppet.name && !afterExit) return;
+        exit(() => { body.remove(); choose(name); mount(); });
+    }
+
+    function remove() {
+        turn++;
+        gone.abort();
+        boxWatcher.disconnect();
+        body.remove();
+    }
+
+    // the words only this puppet knows and what they make it do; one word for each move, and no trips
+    function tricks(name) {
+        if (calm.matches) return [];
+        return Object.entries(window.puppets[name].words ?? {}).filter(([, move], index, all) =>
+            !(move in TRIPS) && index === all.findIndex(([, other]) => other === move));
     }
 
     /* ---------- speech bubbles ---------- */
@@ -496,7 +526,8 @@
         if (bubble.hidden) return;
         const middle = origin().x + spot.x;
         const half = bubble.offsetWidth / 2 + 10;
-        bubble.style.setProperty("--shift", `${Math.round(clamp(0, half - middle, window.innerWidth - half - middle))}px`);
+        const { left, right } = room();
+        bubble.style.setProperty("--shift", `${Math.round(clamp(0, left + half - middle, right - half - middle))}px`);
     }
 
     /* ---------- on its own ---------- */
@@ -513,8 +544,11 @@
         act(puppet.wakeUp ?? "hop");
     }
 
+    const pace = preview ? 3 : 1;
+
     function idle() {
-        setTimeout(idle, between(2500, 6500));
+        if (gone.signal.aborted) return;
+        setTimeout(idle, between(2500, 6500) / pace);
         if (!body.isConnected) return mount();
         if (document.hidden || !body.offsetParent || calm.matches || grip) return;
         if (napping) {
@@ -537,7 +571,7 @@
         if (Math.random() < 0.25 && Date.now() - lastSaid > 45000) {
             say(new Date().getHours() < 5 ? pick(["late", "idle"]) : "idle", {}, true);
         }
-        if (Math.random() < 0.3) return;
+        if (Math.random() < 0.3 / pace) return;
         const sinceTrip = Date.now() - lastTrip;
         const trips = settings.roams ? habits.filter(name => name in TRIPS) : [];
         // half of what it does is its own
@@ -661,9 +695,10 @@
             stopWalking();
             const start = origin();
             const half = body.offsetWidth / 2 + 6;
+            const { left, top, right } = room();
             Object.assign(grip, {
                 carried: true, from: spot.x,
-                left: half - start.x, right: window.innerWidth - half - start.x, top: body.offsetHeight + 20 - start.y,
+                left: left + half - start.x, right: right - half - start.x, top: top + body.offsetHeight + 20 - start.y,
             });
             run(() => pose("held"));
             say("held");
@@ -677,7 +712,7 @@
         grip = null;
         if (!carried) return wokeIt || poke();
         const landing = onBox(spot.x);
-        localStorage.setItem(HOME_KEY, reach() ? -landing / reach() : 0);
+        keep(HOME_KEY, reach() ? -landing / reach() : 0);
         run(() => fly(landing, 0, landing === spot.x ? 0 : 30), () => say("dropped"));
     }
 
@@ -705,7 +740,7 @@
         const chat = Alpine.store("chat");
         const stream = Alpine.store("stream");
         let running = [];
-        Alpine.effect(() => {
+        stay(() => {
             const nowRunning = [...(stream.streamingChatIds ?? [])];
             const open = chat.selectedChat;
             const finished = running.filter(chatId => !nowRunning.includes(chatId)).pop();
@@ -717,8 +752,8 @@
             } else if (document.hasFocus()) dropMail(open);
         });
         // back at the page: it shows the letter for a moment, then you have seen the reply
-        window.addEventListener("focus", () => setTimeout(() => dropMail(chat.selectedChat), 6000));
-        window.addEventListener("chat-deleted", event => dropMail(event.detail.id));
+        hear(window, ["focus"], () => setTimeout(() => dropMail(chat.selectedChat), 6000));
+        hear(window, ["chat-deleted"], event => dropMail(event.detail.id));
     }
 
     /* ---------- what the AI is doing ---------- */
@@ -772,7 +807,7 @@
     // whole screen pixels per block keep it sharp at 125% or 150% display scale too
     function fit() {
         const scale = window.devicePixelRatio || 1;
-        const pixels = Math.round((window.innerWidth > 768 ? 4 : 3) * scale);
+        const pixels = Math.round(((window.innerWidth > 768 ? 4 : 3) + (preview ? 2 : 0)) * scale);
         block = pixels / scale;
         body.style.setProperty("--px", `${block}px`);
         body.style.setProperty("--dot", `${Math.max(1, Math.round(pixels / 2)) / scale}px`);
@@ -794,8 +829,8 @@
     });
 
     function mount() {
-        const messageBox = document.querySelector("#chat-window #input .input-wrapper");
-        if (!messageBox) return;
+        const floor = findFloor();
+        if (!floor) return;
         body = document.createElement("div");
         body.className = "puppet";
         body.dataset.puppet = puppet.name;
@@ -808,9 +843,9 @@
             '<div class="puppet-figure"><div class="puppet-camera"><div class="puppet-turn">' +
             `${puppet.build(box)}<div class="puppet-hands"><div class="puppet-prop"></div></div></div></div></div>` +
             '<i class="puppet-float"></i></div></div><span class="puppet-bubble" hidden></span>';
-        dressedFor = null;
+        dressedFor = grip = null;
         bubble = body.lastElementChild;
-        messageBox.appendChild(body);
+        floor.appendChild(body);
 
         // touching it must not take the cursor out of the message box
         body.addEventListener("mousedown", event => event.preventDefault());
@@ -823,22 +858,32 @@
         lastTrip = lastSign - TRIP_GAP_MS;
         fit();
         boxWatcher.disconnect();
-        boxWatcher.observe(messageBox);
+        boxWatcher.observe(floor);
         run(() => pose("climb"), () => { say("hello"); return pose(puppet.hello ?? "hop"); });
     }
 
-    document.addEventListener("alpine:initialized", () => {
-        const name = firstUp();
-        if (!name) return;
-        choose(name);
-        mount();
-        if (!body) return;
-        for (const type of ["pointermove", "pointerdown", "input"]) document.addEventListener(type, notice, { passive: true });
-        for (const type of ["dragover", "drop"]) document.addEventListener(type, noticeFiles, { passive: true, capture: true });
-        document.addEventListener("scroll", noticeScroll, { passive: true, capture: true });
-        window.addEventListener("puppet-do", ({ detail }) => act(detail));
-        setTimeout(idle, 4000);
+    function hear(source, types, listener, options = {}) {
+        for (const type of types) source.addEventListener(type, listener, { passive: true, signal: gone.signal, ...options });
+    }
+
+    // runs it again whenever what it reads from a store changes
+    function stay(watcher) {
+        const effect = Alpine.effect(watcher);
+        gone.signal.addEventListener("abort", () => Alpine.release(effect));
+    }
+
+    choose(firstName);
+    mount();
+    if (!body) return null;
+    hear(document, ["pointermove", "pointerdown"], notice);
+    setTimeout(idle, 4000 / pace);
+    if (!preview) {
+        hear(document, ["input"], notice);
+        hear(document, ["dragover", "drop"], noticeFiles, { capture: true });
+        hear(document, ["scroll"], noticeScroll, { capture: true });
+        hear(window, ["puppet-do"], ({ detail }) => act(detail));
         watchReplies();
-        Alpine.effect(follow);
-    }, { once: true });
-})();
+        stay(follow);
+    }
+    return { act, swap, remove, tricks, leave: () => exit(remove) };
+}

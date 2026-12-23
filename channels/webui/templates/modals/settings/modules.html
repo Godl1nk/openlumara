@@ -87,6 +87,7 @@
             <button type="button" @click="activeModule = null" class="back-btn">← Back</button>
             <h3 class="section-title" x-text="formatLabel(activeModule)"></h3>
             <p class="section-desc" x-html="renderMarkdown($store.settings.categories[activeCategory].descriptions[activeModule]) || ''"></p>
+            {{ extension_slot("above_settings") }}
             
             <template x-if="$store.settings.categories[activeCategory].settings[activeModule] && $store.settings.categories[activeCategory].settings[activeModule].value">
                 <template x-for="hierarchyItem in getHierarchicalSettings()" :key="hierarchyItem.key">

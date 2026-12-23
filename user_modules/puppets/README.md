@@ -8,8 +8,10 @@ It does not wait for you: every few seconds it may do something, and a trip away
 comes at least every minute or so. After three minutes without a sign of you it naps for 45 seconds.
 
 Settings → Your Modules → Puppets: which puppet (or a different one every day), whether it leaves the
-message box, whether it talks. Typing "hey mochi" in the message box calls another one right away; it
-stays in that browser until the setting changes.
+message box, whether it talks. The box at the top shows the one you are looking at, and it can be played
+with there too. What you save counts at once, in other open tabs when they load again. Typing "hey mochi"
+in the message box calls another one right away; it stays in that browser until the setting changes or
+you send it back in the settings.
 
 | Puppet | Who | Words for its own moves |
 | --- | --- | --- |
@@ -26,10 +28,12 @@ All of them know `pizza` `cookie` `hungry` `good night` `sleepy` `fishing` `bubb
 
 | File | What it does |
 | --- | --- |
-| `webui/assets/js/engine_v3.js` | where a puppet stands, what it does and says; the same for all |
+| `webui/assets/js/cast_v1.js` | which puppet is on the message box, and the preview in the settings |
+| `webui/assets/js/engine_v4.js` | where a puppet stands, what it does and says; the same for all |
 | `webui/assets/js/props_v2.js` | what any puppet can hold or wear, made of blocks |
 | `webui/assets/css/base_v3.css` | blocks, moves of the whole body, speech bubble |
 | `webui/assets/css/parts_v1.css` | how arms, legs and faces move in every pose |
+| `webui/assets/css/preview_v1.css` | the preview |
 | `webui/assets/js/puppets/<name>_v1.js` | one puppet: its body, own moves and things, character and lines |
 | `webui/assets/css/puppets/<name>_v1.css` | where its parts are, and how its own moves look |
 
@@ -53,7 +57,7 @@ Add the last two files. The name shows up in the settings by itself; restart Ope
         '<div class="puppet-head"></div></div>',
 
     moves: { tilt: 900 },  // how long its stylesheet takes for each of its own moves
-    // own moves of several steps; what they are made with is `stage` in engine_v3.js
+    // own moves of several steps; what they are made with is `stage` in engine_v4.js
     stunts: ({ pose, say, ride, home, farEnd }) => ({
         beep: () => [() => { say("beep"); return pose("tilt"); }, ride("skate", farEnd()), ride("skate", home())],
     }),

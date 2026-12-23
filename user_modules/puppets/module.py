@@ -20,7 +20,7 @@ def list_puppets() -> dict[str, str]:
 
 
 class Puppets(core.module.Module):
-    """A little puppet that lives on the message box, reacts to the chat and can be played with. Refresh the page after changing its settings, or type "hey mochi" in the message box to call another one."""
+    """A little puppet that lives on the message box, reacts to the chat and can be played with. Look at them all here, or type "hey mochi" in the message box to call another one."""
 
     category = "utilities"
     settings = {

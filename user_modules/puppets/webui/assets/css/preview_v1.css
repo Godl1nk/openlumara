@@ -1,0 +1,96 @@
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 21:00 +08:00 harness:Claude */
+/* The box in the settings that shows the chosen puppet. It stands on a floor like the message box. */
+.puppet-preview {
+    margin-bottom: 20px;
+}
+
+.puppet-preview-room {
+    position: relative;
+    height: 215px;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: radial-gradient(70% 90% at 50% 100%, color-mix(in srgb, var(--accent) 14%, transparent), transparent) var(--bg-secondary);
+}
+
+.puppet-preview-floor {
+    position: absolute;
+    inset: auto 36px 16px;
+    height: 34px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--bg-tertiary);
+}
+
+/* its blocks are bigger here */
+.puppet-preview .puppet {
+    --above: 110px;
+    --beside: 38px;
+}
+
+.puppet-preview-name {
+    position: absolute;
+    top: 10px;
+    left: 14px;
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.puppet-preview-tricks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.puppet-preview-tricks small {
+    flex-basis: 100%;
+    color: var(--text-secondary);
+}
+
+.puppet-preview button {
+    padding: 5px 11px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.puppet-preview button:hover {
+    border-color: var(--accent);
+}
+
+/* to the puppet before and after this one, clear of the floor */
+.puppet-preview-room button {
+    position: absolute;
+    top: 70px;
+    right: 10px;
+    width: 34px;
+    height: 34px;
+    padding: 0 0 3px;
+    font-size: 20px;
+    line-height: 1;
+}
+
+.puppet-preview-room button[aria-label^="Previous"] {
+    right: auto;
+    left: 10px;
+}
+
+.puppet-preview-called {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 12px 0 0;
+    font-size: 14px;
+}
+
+.puppet-preview-called :is(b, button span) {
+    text-transform: capitalize;
+}
