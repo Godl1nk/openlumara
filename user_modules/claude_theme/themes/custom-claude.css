@@ -289,12 +289,12 @@ html:not(.has-bg) body:not(.no-frosted) #chat-window > header > :is(.left, .righ
 /* ==========================================================================
  *  Welcome Screen (Claude serif greeting + Aegis emblem)
  *  ========================================================================== */
-.welcome-panel {
+#chat-window #messages .welcome-panel {
     gap: 12px;
     animation: claude-fade-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.welcome-panel .welcome-icon {
+#chat-window #messages .welcome-panel .welcome-icon {
     width: 52px;
     height: 52px;
     border-radius: 13px;
@@ -303,11 +303,11 @@ html:not(.has-bg) body:not(.no-frosted) #chat-window > header > :is(.left, .righ
     animation: claude-welcome-bloom 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.welcome-panel .welcome-icon * {
+#chat-window #messages .welcome-panel .welcome-icon * {
     opacity: 0;
 }
 
-.welcome-panel .welcome-title {
+#chat-window #messages .welcome-panel .welcome-title {
     font-family: var(--claude-serif);
     font-size: clamp(1.85rem, 3.2vw, 2.35rem);
     font-weight: 400;
@@ -317,7 +317,7 @@ html:not(.has-bg) body:not(.no-frosted) #chat-window > header > :is(.left, .righ
     margin: 2px 0 0;
 }
 
-.welcome-panel .welcome-hint {
+#chat-window #messages .welcome-panel .welcome-hint {
     color: var(--text-muted);
     font-size: 0.92rem;
     letter-spacing: -0.005em;
