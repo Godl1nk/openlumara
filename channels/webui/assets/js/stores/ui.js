@@ -493,10 +493,23 @@ UI_STORE = {
         this.currentModal = null;
     },
 
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 17:30 +08:00 harness:Claude
+    // for hold_place.js: moving the page during a swipe makes it jerk
+    chatTouched: false,
+    _chatScrolledAt: 0,
+    async chatSettled() {
+        if (CSS.supports('overflow-anchor', 'auto')) return;
+        while (this.chatTouched || performance.now() - this._chatScrolledAt < 150) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+    },
+
     // @scroll handler: toggles shouldScroll when near the bottom
     onScroll(containerId = 'messages') {
         const el = document.getElementById(containerId);
         if (!el) return;
+
+        this._chatScrolledAt = performance.now();
 
         if (this._suppressScroll) return;
 

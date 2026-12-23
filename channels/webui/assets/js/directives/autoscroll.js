@@ -18,8 +18,8 @@ function autoScroll(el) {
     const ui = Alpine.store('ui');
     let lastHeight = el.scrollHeight;
     let touching = false;
-    const onTouchStart = () => { touching = true; };
-    const onTouchEnd = () => { touching = false; lastHeight = el.scrollHeight; };
+    const onTouchStart = () => { touching = ui.chatTouched = true; };
+    const onTouchEnd = () => { touching = ui.chatTouched = false; lastHeight = el.scrollHeight; };
     el.addEventListener('touchstart', onTouchStart, { passive: true });
     el.addEventListener('touchend', onTouchEnd, { passive: true });
     el.addEventListener('touchcancel', onTouchEnd, { passive: true });

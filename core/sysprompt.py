@@ -15,7 +15,10 @@ async def _call_chat_hook(self, hook_func, module):
     return await hook_func()
 
 async def get_system_prompt(self):
-    if self._cached_system_prompt:
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 17:30 +08:00 harness:Claude
+    # a frozen prompt names the model it was made for, so another model gets its own
+    model = self.channel.manager.API.get_model()
+    if self._cached_system_prompt and self._cached_prompt_model == model:
         # freeze system prompt on chat start,
         # so that the system prompt can never be modified by toolcalls
         # and the changed system prompt will only apply in a new chat
@@ -96,6 +99,7 @@ async def get_system_prompt(self):
     if system_prompt:
         sysprompt_str = "\n\n".join(system_prompt)
         self._cached_system_prompt = sysprompt_str
+        self._cached_prompt_model = model
         
         return sysprompt_str
     else:

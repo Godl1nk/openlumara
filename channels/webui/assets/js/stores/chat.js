@@ -544,6 +544,12 @@ CHAT_STORE = {
                 return;
             }
 
+            // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 17:30 +08:00 harness:Claude
+            if (!document.querySelector('#messages.anchor-hidden')) {
+                await Alpine.store('ui').chatSettled();
+                if (this.selectedChat !== chatId) return;
+            }
+
             this.turnHistory = turns.concat(this.turnHistory);
             this.turnStart = result.start;
             this.totalTurns = result.total;
@@ -610,10 +616,10 @@ CHAT_STORE = {
     scheduleUnloadCheck() {
         if (this._unloadQueued) return;
         this._unloadQueued = true;
-        requestAnimationFrame(() => {
+        Alpine.store('ui').chatSettled().then(() => requestAnimationFrame(() => {
             this._unloadQueued = false;
             this._runUnloadCheck();
-        });
+        }));
     },
 
     _runUnloadCheck() {

@@ -875,7 +875,7 @@ html:not(.has-bg) #chat-window #input:not(.docked)::before {
 }
 
 /* all solid here: the blur behind them is only work, and shimmers while a phone scrolls */
-#chat-window :is(#input, #scroll-to-bottom) {
+#chat-window :is(#input, #scroll-to-bottom, #messages) {
     --frost-filter: none;
 }
 

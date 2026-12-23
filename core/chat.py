@@ -15,6 +15,7 @@ class Chat:
 
         # -- caches
         self._cached_system_prompt = None
+        self._cached_prompt_model = None
 
         # -- state flags
         # temporary chats dont save to disk

@@ -340,6 +340,7 @@ async function handleWebSocketMessage(data) {
             stream.streamingChatIds = data.streaming_chat_ids ?? [];
             Object.assign(stream.chatTitles, data.chat_titles ?? {});
             stream.chatStates = data.chat_states ?? {};
+            if (data.model) Alpine.store("modelManager").showSelected(data.model);
             for (const id of stream.streamingChatIds) {
                 if (!previousStreaming.includes(id)) chat.pulseChatActivity(id);
             }

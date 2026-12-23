@@ -66,6 +66,8 @@ Every removed (`-`) line should be explained by this file. Skipping this check o
 - [ ] Gallery opens, and an image generates
 - [ ] Phone width: all sidebar tabs fit, back leaves Pi and Monitoring, the sidebar closes after picking a chat
 - [ ] Pi Coder, Documents and Monitoring open and close
+- [ ] iPhone and iPad: scroll a long chat up to its start and back. The text never jumps when older messages load
+- [ ] Two devices open: pick a model on one, the other shows it at once
 - [ ] Type a draft, switch chats and refresh: the draft and the open chat are still there, and a new chat gets a short name after its first reply
 - [ ] Settings → Phone Alerts opens, **Send a test** arrives, and a reply that finishes while the page is closed sends an alert
 
@@ -106,7 +108,7 @@ Our own old features that must stay gone:
 | `channels/webui/assets/js/stores/chat.js` | Keep our guards against late replies from another chat, and our `send()` with uploads. New chat must also clear upstream's multi-select |
 | `channels/webui/assets/js/stores/stream.js` | Keep both: our queue and tok/s, upstream's peek and scroll settings |
 | `channels/webui/assets/js/renderers/markdown.js`, `channels/webui/assets/js/directives/markdown.js` | Our image binding runs first, then upstream's code-block scroll restore |
-| `channels/webui/ws_manager.py` | Ours holds the message queue. Add upstream's new events around it. `unregister_stream()` must still call `chat_namer.start()` |
+| `channels/webui/ws_manager.py` | Ours holds the message queue. Add upstream's new events around it. `unregister_stream()` must still call `chat_namer.start()`. Both `stream_status` messages carry `model` |
 | `channels/webui/templates/chat/input.html` | Ours has the model and effort pickers. Button order is upstream's: stop, then send last |
 | `channels/webui/templates/chat/index.html`, `channels/webui/templates/chat/header.html` | Our desktop header, upstream's mobile header. Each is hidden on the other size |
 | `channels/webui/assets/css/sidebar.css` | Keep our tab shrinking for phones and our colours for `.item.active` |
@@ -138,6 +140,8 @@ If upstream moves an extension slot, move the matching template in our user modu
 | The AI names new chats | `chat_names.py`, `ws_manager.py`, `channel.py` (`ai_chat_names`) | after `650e1d3a` |
 | Phone chat menu | `components/chat_menu.js`, `chat/chat_menu.css`, `chat/mobile_header.html` | after `650e1d3a` |
 | Phone fixes: sidebar, back button, tabs | `alpine-collapse.min.js`, `init.js`, `sidebar.css` | `88621129` `e1575407` `82fef6fc` |
+| Steady chat scrolling on iPhone and iPad | `hold_place.js`, `base/ios_scroll.css`, `stores/ui.js` (`chatSettled()`), `stores/chat.js` | after `b735edee` |
+| Every device shows the model in use | `ws_manager.py` (`selected_model()`), `routes/models.py`, `services/websockets.js`, `components/model_switcher.js` (`showSelected()`) | after `b735edee` |
 | Safer updates from Settings | `update.sh`, `update.bat`, `core/manager.py`, `routes/system.py` | |
 | Bug fixes across the fork | API, models, images, Pi Coder, queue | `08e2067e` |
 
@@ -170,6 +174,8 @@ These look like small differences, but taking upstream's line changes how the ap
 | Page refresh | Always the start page, `chat.load()` forgets the last chat | Reopens the chat, done by `chat_session.js` |
 | Alerts while the page is closed | None, a popup only on an open page | Web Push to phones and PCs, sent by `phone_alerts` |
 | Chat names | First 100 characters of the first message | The same, then the AI writes a short one, done by `chat_names.py`. Off with `ai_chat_names` |
+| System prompt of an open chat | Frozen until a new chat | Made again when the model changes, so the AI knows its own name |
+| Frosted bars in the chat | Blurred on every device | Solid on iPhone and iPad, where text flickers behind a blur |
 
 ## 6. File by file
 
@@ -192,7 +198,7 @@ Every upstream file we touch. **New** means we added the file.
 |---|---|
 | `api.py` | Largest edit. Providers, per-model options, image models, effort, context detection. Address and key come from the active model's provider. Server-measured speed. Router loading and retry. One request slot handles concurrency |
 | `channel.py` | `on_ask`, `on_form`, `on_wizard`, `on_confirm` exist for type checking only, because modules detect them by presence. `push(add_to_context=)` |
-| `chat.py` | Cancel of the running turn and tool. One-time tool images. Cache and speed records. User's message shows before the server connects. `tools=` passed through streams |
+| `chat.py` | Cancel of the running turn and tool. One-time tool images. Cache and speed records. User's message shows before the server connects. `tools=` passed through streams. Remembers which model the frozen prompt was made for |
 | `chats.py` | Checks custom chat IDs. `get_focused()` returns the chat of the running tool |
 | `commands.py` | `/new` stays out of the old chat. `/stop` stops only its own chat. `/prompt` knows its chat. Shell commands pick `shell` over `host_shell` |
 | `config.py` | Provider settings added, global model settings removed. Migrates `image_tools`, `ask_user` and `extra_allowed_origins`. Safer comment saving |
@@ -203,6 +209,7 @@ Every upstream file we touch. **New** means we added the file.
 | `modules.py` | Uninstall hook runs before packages are removed. `_deps_of_enabled` removed |
 | `processors.py` | Accepts a chat. Checks upload blocks |
 | `storage.py` | Comments only. Take upstream's |
+| `sysprompt.py` | The frozen prompt is only reused for the model it was made for |
 | `tool_loader.py` | `limit_tools()` and `tools_for_request` limit what a request may call |
 | `toolcalls.py` | Rechecks tool permission per call. Closes every pending call on cancel. `_images` results shown to the model once |
 | `turns.py` | Ignores `queue_flushed` tokens |
@@ -229,10 +236,10 @@ Every upstream file we touch. **New** means we added the file.
 | `server.py` | Admin-only list, security headers, image caching and login, `image_tools` alias, raw file responses, registers our two route files |
 | `ui_extensions.py` | `?v=<modified time>` on module assets |
 | `utils.py` | `asset_version()` |
-| `ws_manager.py` | The message queue, and `start_stream()` reworked around it. Starts the naming when a reply ends |
+| `ws_manager.py` | The message queue, and `start_stream()` reworked around it. Starts the naming when a reply ends. `selected_model()` goes out with every `stream_status` |
 | `routes/chats.py` | Error when a delete fails |
 | `routes/libraries.py` | Uses the shared update lock |
-| `routes/models.py` | **New.** Provider and model API |
+| `routes/models.py` | **New.** Provider and model API. Tells every open page when the model or its options change |
 | `routes/pages.py` | Asset version, login tied to the current password |
 | `routes/pwa.py` | SVG and maskable icons |
 | `routes/settings.py` | Model routes moved out. Saving keeps live provider and image values |
@@ -253,15 +260,16 @@ Every upstream file we touch. **New** means we added the file.
 | File | What we changed |
 |---|---|
 | `chat_session.js` | **New.** Drafts, the last chat, the browser tab. Needs `loadChat()` to set `selectedChat` before its first `await`, `user_input`, `headerTitle()`, `streamingChatIds` and the `chat-deleted` event |
+| `hold_place.js` | **New.** Keeps your place when something above it changes size. Runs only where the browser can't do it itself (`overflow-anchor`, Safari before 27). Delete it once those are gone. Needs `#messages`, `.turn`, `.prompt-pinned`, `.older-turns` |
 | `init.js` | Back-swipe guard acts only on the first history entry. Header height. Registers the image viewer. Calls `resumeChatSession()` right after `chat.load()`; `phone_alerts` relies on that order |
 | `multiline_input.js` | Detects extra lines from the text itself |
 | `components/chat_menu.js` | **New.** Phone chat menu |
 | `components/command_autocomplete.js` | Cleans up its listeners |
 | `components/command_palette.js` | Loads models from `modelManager` |
-| `components/model_switcher.js` | Rewritten, 47 lines upstream and about 930 here. `modelManager` store and pickers |
+| `components/model_switcher.js` | Rewritten, 47 lines upstream and about 930 here. `modelManager` store and pickers. `showSelected()` shows a switch made on another device |
 | `components/settings.js` | Opens straight to a category. Knows which settings are per model |
 | `components/thinking_toggle.js` | Works on the active model instead of the global setting |
-| `directives/autoscroll.js` | Follows late growth in the chat unless you are touching it |
+| `directives/autoscroll.js` | Follows late growth in the chat unless you are touching it. Tells the `ui` store about the touch |
 | `directives/markdown.js` | Loads generated images and releases them |
 | `effects/theme_effects.js` | **New.** Animated theme backgrounds |
 | `keyboard_viewport.js` | Ignores page zoom, which it took for the keyboard |
@@ -270,9 +278,9 @@ Every upstream file we touch. **New** means we added the file.
 | `renderers/custom_tool_views/image_tools.js` | **New.** Image card in chat |
 | `services/api.js` | `logoutWebUI()`. `simpleSocketSend()` returns whether it was sent |
 | `services/prompt_forms.js` | Form gets its prompt passed in, so several chats can each have one |
-| `services/websockets.js` | Queue, timings, `pendingPrompts`, safer end of stream |
+| `services/websockets.js` | Queue, timings, `pendingPrompts`, safer end of stream. `stream_status` also brings the model |
 | `stores/audio.js` | Whitespace only. Take upstream's |
-| `stores/chat.js` | Ignores late replies from another chat. Uploads and double-send guard in `send()` |
+| `stores/chat.js` | Ignores late replies from another chat. Uploads and double-send guard in `send()`. Older turns load and unload only after a swipe has ended |
 | `stores/image_viewer.js` | **New.** Full-screen images |
 | `stores/keyboard.js` | Whitespace only. Take upstream's |
 | `stores/notify.js` | Aegis name |
@@ -280,7 +288,7 @@ Every upstream file we touch. **New** means we added the file.
 | `stores/stream.js` | Queue, tok/s and its popup, `pendingPrompts` |
 | `stores/system.js` | One update path for the app and modules |
 | `stores/theming.js` | Old theme names, fallback theme, effects |
-| `stores/ui.js` | Scroll-to-bottom rewritten, stops as soon as you scroll. `tapScrollToBottom()` for the down arrow, which also works while an iPhone is still gliding |
+| `stores/ui.js` | Scroll-to-bottom rewritten, stops as soon as you scroll. `tapScrollToBottom()` for the down arrow, which also works while an iPhone is still gliding. `chatSettled()` waits for a swipe to end |
 | `stores/upload.js` | HTTP uploads with progress and retry |
 | `utils/command_registry.js` | Model commands from `modelManager`. `/clear` uses your command prefix |
 | `utils/shortcuts.js` | Whitespace only. Take upstream's |
@@ -292,6 +300,7 @@ Every upstream file we touch. **New** means we added the file.
 | `effects.css` | **New.** Animated themes |
 | `login.css` | Uses the saved theme. Logo |
 | `sidebar.css` | Phone tabs shrink from 44px to 28px so all fit. The open chat is mixed from the text colour, so it shows in every theme |
+| `base/ios_scroll.css` | **New.** iPhone and iPad only: solid bars, and no `content-visibility` in the chat |
 | `base/responsive.css` | Header spacing and settings toolbar on phones. 16px fields there, so iPhones don't zoom in. On touch screens a pinch or double tap no longer zooms the page (`touch-action` on `*`) |
 | `chat/autocomplete.css` | Whitespace. `--ac-shadow` moved to `input.css` |
 | `chat/chat_menu.css` | **New.** Phone chat menu |

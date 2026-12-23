@@ -217,6 +217,17 @@ const MODEL_MANAGER_STORE = {
         }
     },
 
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 17:30 +08:00 harness:Claude
+    // another device, /model or the AI can switch it too
+    showSelected({ name, provider_id, thinking_effort, max_context }) {
+        this.currentChatModel = name;
+        this.currentProviderId = provider_id || "";
+        syncManagedModelSetting("name", name);
+        syncManagedModelSetting("provider_id", this.currentProviderId);
+        if (this.activeModelRef) this.activeModelRef.model.thinking_effort = thinking_effort;
+        syncContextPill(max_context);
+    },
+
     async selectModel(key, image = false) {
         if (this.selecting || key === this.selectedKey(image)) return;
         const option = this.modelOptions(image).find(item => item.key === key);
@@ -232,11 +243,7 @@ const MODEL_MANAGER_STORE = {
                 syncManagedModelSetting("image_model", this.imageModel);
                 syncManagedModelSetting("image_provider_id", this.imageProviderId);
             } else {
-                this.currentChatModel = result.name;
-                this.currentProviderId = result.provider_id || "";
-                syncManagedModelSetting("name", result.name);
-                syncManagedModelSetting("provider_id", this.currentProviderId);
-                syncContextPill(result.max_context);
+                this.showSelected(result);
                 if (result.connection_error) alert("Model saved. Connection failed: " + result.connection_error);
             }
         } catch (error) {

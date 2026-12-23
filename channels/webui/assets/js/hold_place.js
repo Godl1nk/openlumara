@@ -1,0 +1,39 @@
+// -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 18:20 +08:00 harness:Claude
+/*
+ * Safari before 27 doesn't hold your place when something above it changes size, so the chat
+ * jumped whenever older turns were loaded, unloaded or filled in.
+ * this puts it back before the change is painted, like other browsers do by themselves
+ */
+document.addEventListener('alpine:initialized', () => {
+    const messages = document.getElementById('messages');
+    if (!messages || CSS.supports('overflow-anchor', 'auto')) return;
+
+    let place = null;
+    let placeTop = 0;
+    let scrolledTo = 0;
+
+    // scrolling doesn't change this, only something above the turn does
+    const topInChat = turn => turn.getBoundingClientRect().top + messages.scrollTop;
+
+    const holdPlace = () => {
+        const moved = place?.isConnected && !place.matches('.prompt-pinned') ? topInChat(place) - placeTop : 0;
+        if (Math.abs(moved) >= 1) {
+            // at the end the browser has already moved the page itself
+            const atEnd = messages.scrollHeight - messages.clientHeight - messages.scrollTop <= 1;
+            messages.scrollTo({ top: (atEnd ? scrolledTo : messages.scrollTop) + moved, behavior: 'instant' });
+        }
+
+        const viewTop = messages.getBoundingClientRect().top;
+        place = [...messages.querySelectorAll('.turn:not(.prompt-pinned)')]
+            .find(turn => turn.getBoundingClientRect().bottom > viewTop);
+        placeTop = place ? topInChat(place) : 0;
+        scrolledTo = messages.scrollTop;
+    };
+
+    const sizes = new ResizeObserver(holdPlace);
+    const observeTurns = () => messages.querySelectorAll('.turn, .older-turns').forEach(turn => sizes.observe(turn));
+
+    new MutationObserver(() => { observeTurns(); holdPlace(); }).observe(messages, { childList: true });
+    messages.addEventListener('scroll', holdPlace, { passive: true });
+    observeTurns();
+});

@@ -46,13 +46,8 @@ def register(app, channel):
             connection_error = str(error)
 
         await channel.websocket_manager.push_context_update(data.get("chat_id"))
-        active_model = api.get_model()
-        return utils.api_result({
-            "name": active_model,
-            "provider_id": api.selected_provider_id(),
-            "max_context": api.get_max_context(active_model),
-            "connection_error": connection_error
-        })
+        await channel.websocket_manager.broadcast_stream_status()
+        return utils.api_result({**channel.websocket_manager.selected_model(), "connection_error": connection_error})
 
     @app.post("/api/model/image/set")
     async def model_image_set(request: fastapi.Request):
@@ -251,6 +246,7 @@ def register(app, channel):
             return utils.api_result(str(error), success=False)
         if model and channel.manager.API.is_selected_model(mid, pid):
             await channel.websocket_manager.push_context_update(data.get("chat_id"))
+            await channel.websocket_manager.broadcast_stream_status()
         return utils.api_result({
             "model": model,
             "max_context": channel.manager.API.get_max_context()

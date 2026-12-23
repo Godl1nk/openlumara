@@ -92,12 +92,26 @@ class WebSocketManager:
                 titles[chat_id] = chat.get("title")
         return titles
 
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 17:30 +08:00 harness:Claude
+    def selected_model(self):
+        """What every open page should show as the model, whoever switched it"""
+        api = self.channel.manager.API
+        name = api.get_model()
+        _, options = api.find_provider_for_model(name)
+        return {
+            "name": name,
+            "provider_id": api.selected_provider_id(),
+            "thinking_effort": (options or {}).get("thinking_effort"),
+            "max_context": api.get_max_context(name),
+        }
+
     async def broadcast_stream_status(self):
         await self.broadcast({
             "type": "stream_status",
             "streaming_chat_ids": list(self.streaming_chat_ids),
             "chat_titles": await self.resolve_chat_titles(),
             "chat_states": dict(self.stream_states),
+            "model": self.selected_model(),
         })
 
     async def register_stream(self, chat_id):
@@ -325,6 +339,7 @@ class WebSocketManager:
             "streaming_chat_ids": list(self.streaming_chat_ids),
             "chat_titles": await self.resolve_chat_titles(),
             "chat_states": dict(self.stream_states),
+            "model": self.selected_model(),
         })
         await websocket.send_json({
             "type": "queue_status",

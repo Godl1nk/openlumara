@@ -1,0 +1,36 @@
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 17:30 +08:00 harness:Claude */
+/* iPhone and iPad only. While you scroll there, text shows late in skipped blocks and a blur over it flickers */
+@supports (-webkit-touch-callout: none) {
+    #messages :is(.turn, .chain-station, .tool-call-card) {
+        content-visibility: visible;
+    }
+
+    #chat-window {
+        --frost-filter: none;
+        --frost-bg: var(--bg-primary);
+        --frost-bg-button: var(--bg-primary);
+        --frost-bg-pinned: var(--bg-primary);
+    }
+
+    body:not(.no-frosted) :is(#chat-window > header, mobile-header) {
+        background: var(--bg-primary);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+
+    /* letters flash past beside and under the message box */
+    html:not(.has-bg) #chat-window #input:not(.docked)::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: -18px 0 0;
+        background: linear-gradient(transparent, var(--bg-primary) 18px);
+        pointer-events: none;
+    }
+
+    body:not(.no-frosted) #main-wrapper #chat-window #input.docked::before {
+        background: var(--bg-primary);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+}
