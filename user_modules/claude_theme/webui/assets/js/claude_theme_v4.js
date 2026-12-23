@@ -12,24 +12,26 @@
         "&family=Plus+Jakarta+Sans:wght@400;500;600;700" +
         "&family=JetBrains+Mono:wght@400;500&display=swap";
 
-    // Pixel Clawd mascot SVG (terracotta silhouette perched on the composer card)
-    const CLAWD_SVG =
-        '<svg viewBox="0 0 13 9" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<rect x="2" y="1" width="9" height="6" fill="var(--claude-clay, #d97757)"/>' +
-        '<rect x="0" y="3" width="2" height="2" fill="var(--claude-clay, #d97757)"/>' +
-        '<rect x="11" y="3" width="2" height="2" fill="var(--claude-clay, #d97757)"/>' +
-        '<rect x="2" y="7" width="1" height="2" fill="var(--claude-clay, #d97757)"/>' +
-        '<rect x="4" y="7" width="1" height="2" fill="var(--claude-clay, #d97757)"/>' +
-        '<rect x="8" y="7" width="1" height="2" fill="var(--claude-clay, #d97757)"/>' +
-        '<rect x="10" y="7" width="1" height="2" fill="var(--claude-clay, #d97757)"/>' +
-        '<g class="clawd-eyes">' +
-        '<rect x="4" y="3" width="1" height="1.4" fill="var(--bg-primary, #262624)"/>' +
-        '<rect x="8" y="3" width="1" height="1.4" fill="var(--bg-primary, #262624)"/>' +
-        '</g>' +
-        '</svg>';
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 08:10 +08:00 harness:Claude
+    // Clawd is made of plain blocks (drawn in custom-claude.css), so each part moves cheaply
+    const CLAWD_PARTS =
+        '<div class="clawd-figure">' +
+        '<i class="clawd-leg"></i>'.repeat(4) +
+        '<div class="clawd-top"><i class="clawd-arm"></i><i class="clawd-arm"></i>' +
+        '<div class="clawd-body"><i class="clawd-eye"></i><i class="clawd-eye"></i></div>' +
+        "</div></div>";
+    const CLAWD_NAP_MS = 3 * 60 * 1000;
+    const CLAWD_ACT_MS = { blink: 130, glance: 1300, wave: 1300, cheer: 1200 };
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     let active = false;
     let clawdEl = null;
+    let clawdListeners = null;
+    let clawdIdleTimer = 0;
+    let clawdActTimer = 0;
+    let lastLookAt = 0;
+    let lastUserSign = 0;
+    let workingChat = null;
     let originalTopBar = null;
     let welcomeObserver = null;
     let originalWelcomeTitle = null;
@@ -54,7 +56,6 @@
         document.head.appendChild(link);
     }
 
-    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude
     // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 23:20 +08:00 harness:Claude
     // The theme always starts with its own fonts (custom-claude.css). A font picked in
     // Settings while it is on replaces them until another theme is chosen.
@@ -107,39 +108,90 @@
         }
     }
 
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 08:10 +08:00 harness:Claude
+    function clawdAct(name) {
+        if (!clawdEl || reducedMotion.matches) return;
+        clearTimeout(clawdActTimer);
+        clawdEl.dataset.act = name;
+        clawdActTimer = setTimeout(() => clawdEl?.removeAttribute("data-act"), CLAWD_ACT_MS[name]);
+    }
+
+    function clawdLook(x, y) {
+        clawdEl.style.setProperty("--look-x", Math.max(-2, Math.min(2, Math.round(x))));
+        clawdEl.style.setProperty("--look-y", Math.max(-1, Math.min(2, Math.round(y))));
+    }
+
+    function isWorking() {
+        return document.documentElement.classList.contains("claude-is-streaming");
+    }
+
+    function clawdIdle() {
+        clawdIdleTimer = setTimeout(clawdIdle, 2500 + Math.random() * 4000);
+        if (!clawdEl || document.hidden) return;
+        const napping = !isWorking() && Date.now() - lastUserSign > CLAWD_NAP_MS;
+        clawdEl.classList.toggle("is-napping", napping);
+        if (napping || clawdEl.dataset.act) return;
+        const roll = isWorking() ? 1 : Math.random();
+        clawdAct(roll < 0.08 ? "wave" : roll < 0.25 ? "glance" : "blink");
+    }
+
+    // his eyes follow the mouse, and drop to the text while you type
+    function clawdNotice(event) {
+        lastUserSign = Date.now();
+        if (!clawdEl) return;
+        if (clawdEl.classList.contains("is-napping")) clawdEl.classList.remove("is-napping");
+        if (isWorking()) return;
+        if (event.type === "input") {
+            if (event.target.id === "user-input") clawdLook(-2, 2);
+        } else if (event.pointerType === "mouse" && event.timeStamp - lastLookAt > 90) {
+            lastLookAt = event.timeStamp;
+            const box = clawdEl.getBoundingClientRect();
+            clawdLook((event.clientX - box.x - box.width / 2) / 90, (event.clientY - box.y) / 90);
+        }
+    }
+
+    // whole screen pixels keep his edges sharp at 125% or 150% display scale too
+    function fitClawd() {
+        const scale = window.devicePixelRatio || 1;
+        const block = Math.round((window.innerWidth > 768 ? 3 : 2) * scale);
+        clawdEl.style.setProperty("--px", `${block / scale}px`);
+        clawdEl.style.setProperty("--dot", `${Math.max(1, Math.round(block / 3)) / scale}px`);
+        clawdEl.style.marginRight = "";
+        const right = clawdEl.getBoundingClientRect().right * scale;
+        clawdEl.style.marginRight = `${(right - Math.floor(right)) / scale}px`;
+    }
+
     function mountClawd() {
         const wrapper = document.querySelector("#chat-window #input .input-wrapper");
-        if (!wrapper) return false;
-        if (clawdEl && clawdEl.parentElement === wrapper) return true;
-        if (clawdEl) clawdEl.remove();
+        if (!wrapper || document.documentElement.classList.contains("claude-no-mascot")) return;
+        if (clawdEl?.parentElement === wrapper) return;
+        unmountClawd();
 
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "claude-clawd";
-        btn.title = "Clawd";
-        btn.tabIndex = -1;
-        btn.setAttribute("aria-hidden", "true");
-        btn.innerHTML = CLAWD_SVG;
-        btn.addEventListener("click", () => {
-            btn.classList.remove("is-tickled");
-            void btn.offsetWidth;
-            btn.classList.add("is-tickled");
-        });
-        btn.addEventListener("animationend", event => {
-            if (event.animationName === "claude-clawd-hop") {
-                btn.classList.remove("is-tickled");
-            }
-        });
-        wrapper.appendChild(btn);
-        clawdEl = btn;
-        return true;
+        clawdEl = document.createElement("div");
+        clawdEl.className = "claude-clawd";
+        clawdEl.setAttribute("aria-hidden", "true");
+        clawdEl.innerHTML = CLAWD_PARTS;
+        // a click must not take the cursor out of the message box
+        clawdEl.addEventListener("mousedown", event => event.preventDefault());
+        clawdEl.addEventListener("click", () => clawdAct("cheer"));
+        wrapper.appendChild(clawdEl);
+
+        lastUserSign = Date.now();
+        clawdListeners = new AbortController();
+        for (const type of ["pointermove", "pointerdown", "input"]) {
+            document.addEventListener(type, clawdNotice, { passive: true, signal: clawdListeners.signal });
+        }
+        window.addEventListener("resize", fitClawd, { signal: clawdListeners.signal });
+        fitClawd();
+        clawdIdle();
     }
 
     function unmountClawd() {
-        if (clawdEl) {
-            clawdEl.remove();
-            clawdEl = null;
-        }
+        clearTimeout(clawdIdleTimer);
+        clearTimeout(clawdActTimer);
+        clawdListeners?.abort();
+        clawdEl?.remove();
+        clawdEl = null;
     }
 
     function startDomSync() {
@@ -177,6 +229,11 @@
                 (stream?.state && stream.state !== "idle")
             );
             document.documentElement.classList.toggle("claude-is-streaming", streaming);
+            if (!streaming && workingChat && workingChat === selected) {
+                lastUserSign = Date.now();
+                clawdAct("cheer");
+            }
+            workingChat = streaming ? selected : null;
         } catch (_) {
             document.documentElement.classList.remove("claude-is-streaming");
         }
