@@ -1,5 +1,5 @@
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 11:45 +08:00 harness:Claude */
-/* Clawd, 13 x 9 blocks. Only his own parts; moves of the whole body are in base_v1.css.
+/* Clawd, 13 x 9 blocks. Only his own parts; moves of the whole body are in base_v2.css.
    A block's transform is its place, so parts are moved with translate and rotate. */
 .clawd-top {
     transform-origin: bottom;
@@ -8,6 +8,11 @@
 
 .clawd-arm {
     transition: translate 0.16s ease-out;
+}
+
+/* a transition on its way when an animation starts would keep that off the graphics card */
+.puppet:is([data-walk="up"], [data-walk="down"], [data-act="wave"], [data-act="sip"], [data-act="dance"], [data-job="writing"], [data-job="waiting"]) .clawd-arm {
+    transition: none;
 }
 
 /* every block of his body shows a little */

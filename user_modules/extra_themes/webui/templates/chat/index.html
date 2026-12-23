@@ -6,7 +6,10 @@
     <i class="claude-spark" aria-hidden="true"></i>
     {# a new element for every word, so each one fades in #}
     <template x-for="words in [text]" :key="words">
-        <span class="claude-word" aria-hidden="true" x-text="words"></span>
+        <span class="claude-word" aria-hidden="true">
+            <span x-text="words"></span>
+            <span class="claude-glow"><span x-text="words"></span></span>
+        </span>
     </template>
     <span class="claude-working-bar" aria-hidden="true" x-show="line.phase && progress">
         <i :style="{ width: progress?.percent_str }"></i>

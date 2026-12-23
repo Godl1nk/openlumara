@@ -204,6 +204,8 @@ body #sidebar #chat-list .new-pill {
 
 /* Chat still replying -> the spark, drawn with the other loaders below */
 .streaming-bubble {
+    width: 15px;
+    height: 15px;
     padding: 0;
     background: none;
     border: 0;
@@ -211,12 +213,6 @@ body #sidebar #chat-list .new-pill {
 
 .streaming-bubble i {
     display: none;
-}
-
-.streaming-bubble::after {
-    content: "";
-    width: 15px;
-    height: 15px;
 }
 
 /* ==========================================================================
@@ -472,14 +468,25 @@ html:not(.claude-custom-font) .message.assistant > .segment .content {
 /* ==========================================================================
  *  Loading & thinking: the spark, and the working line under the chat
  *  ========================================================================== */
-/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 09:40 +08:00 harness:Claude */
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 11:26 +08:00 harness:Claude */
+/* What runs during a whole reply only moves, turns or fades: anything else is drawn again for
+   every frame. So the spark is a strip of 14 pictures that slides past a window. */
 .claude-spark,
-.streaming-bubble::after,
-:is(.settings-modal .loading, .restart-modal) > .spinner::after {
+.streaming-bubble {
     flex-shrink: 0;
+    overflow: hidden;
+}
+
+.claude-spark::after,
+.streaming-bubble::after {
+    content: "";
+    display: block;
+    flex-shrink: 0;
+    width: 1400%;
+    height: 100%;
     background: #d97757;
-    -webkit-mask: var(--claude-spark) 0 0 / 1400% 100% no-repeat;
-    mask: var(--claude-spark) 0 0 / 1400% 100% no-repeat;
+    -webkit-mask: var(--claude-spark) 0 0 / 100% 100%;
+    mask: var(--claude-spark) 0 0 / 100% 100%;
     animation: claude-spark 1.5s steps(14, jump-none) infinite;
 }
 
@@ -506,24 +513,48 @@ html.claude-theme-active .message-wrapper:has(> :is(.typing-indicator, .pp-promp
 
 /* open and still, while it waits for you and once the reply is done */
 .claude-working:not(.is-busy) .claude-spark {
-    -webkit-mask-position: 53.846% 0;
-    mask-position: 53.846% 0;
     animation: claude-spark-rest 0.5s var(--claude-ease);
 }
 
+.claude-working:not(.is-busy) .claude-spark::after {
+    animation: none;
+    transform: translateX(-50%);
+}
+
 .claude-word {
+    position: relative;
+    overflow: hidden;
+    white-space: nowrap;
     animation: claude-word-in 0.32s var(--claude-ease);
 }
 
-/* light runs over the word */
-.claude-working.is-busy .claude-word,
-.agent-chain.is-streaming .thinking-label {
+.claude-working.is-busy .claude-word {
     font-weight: 500;
-    background: linear-gradient(90deg, var(--text-muted) 34%, var(--text-primary) 50%, var(--text-muted) 66%) 120% 0 / 240% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: claude-word-in 0.32s var(--claude-ease), claude-text-shimmer 2.2s linear infinite;
+}
+
+/* light runs over the word: a soft window slides along while the bright copy in it stays put */
+.claude-glow {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 5em;
+    overflow: hidden;
+    color: var(--text-primary);
+    -webkit-mask: linear-gradient(90deg, transparent, #000, transparent);
+    mask: linear-gradient(90deg, transparent, #000, transparent);
+    animation: claude-glow 2.2s linear infinite;
+}
+
+.claude-glow > span {
+    display: block;
+    animation: claude-glow 2.2s linear infinite reverse;
+}
+
+.claude-working:not(.is-busy) .claude-glow {
+    display: none;
+}
+
+.agent-chain.is-streaming .thinking-label {
+    animation: claude-pulse-soft 2.2s ease-in-out infinite;
 }
 
 .claude-working-detail {
@@ -592,6 +623,10 @@ html.claude-theme-active .message-wrapper:has(> :is(.typing-indicator, .pp-promp
     color: var(--claude-clay);
 }
 
+.agent-chain .combined-block > .node-dot.dot-live {
+    animation-name: claude-pulse-soft;
+}
+
 /* Tool call cards -> Claude Desktop deliverable row polish */
 .tool-call-card > .body {
     border-color: var(--border-color);
@@ -642,6 +677,10 @@ html.claude-theme-active .message-wrapper:has(> :is(.typing-indicator, .pp-promp
     content: "";
     position: absolute;
     inset: 12px;
+    background: #d97757;
+    -webkit-mask: var(--claude-spark) 53.846% 0 / 1400% 100% no-repeat;
+    mask: var(--claude-spark) 53.846% 0 / 1400% 100% no-repeat;
+    animation: claude-pulse-soft 1.4s ease-in-out infinite;
 }
 
 /* ==========================================================================
@@ -743,29 +782,36 @@ html[data-theme-mode="light"] #chat-window .upload-queue .item .status-uploaded 
 
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:10 +08:00 harness:Claude */
 #chat-window #input .input-wrapper .input-actions > #stop {
-    background: color-mix(in srgb, var(--claude-clay) 12%, transparent);
+    --wash: 12%;
+    isolation: isolate;
+    overflow: hidden;
+    background: none;
     color: var(--claude-clay);
-    transition: background-color 140ms ease, transform 120ms ease;
+    transition: transform 120ms ease;
 }
 
 #chat-window #input .input-wrapper .input-actions > #stop:hover {
-    background: color-mix(in srgb, var(--claude-clay) 22%, transparent);
+    --wash: 22%;
     transform: none;
 }
 
-/* the ring keeps turning until the reply ends */
+/* the ring keeps turning until the reply ends: a disc behind the button's face */
+#chat-window #input #stop::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -25%;
+    background: conic-gradient(color-mix(in srgb, var(--claude-clay) 32%, var(--claude-field)) 55%, var(--claude-clay) 92%, color-mix(in srgb, var(--claude-clay) 32%, var(--claude-field)));
+    animation: spin 1.8s linear infinite;
+}
+
 #chat-window #input #stop::after {
     content: "";
     position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    padding: 1.5px;
-    pointer-events: none;
-    background: conic-gradient(from var(--angle), color-mix(in srgb, var(--claude-clay) 22%, transparent) 55%, var(--claude-clay) 92%, color-mix(in srgb, var(--claude-clay) 22%, transparent));
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-    animation: rotate 1.8s linear infinite;
+    z-index: -1;
+    inset: 1.5px;
+    border-radius: 9.5px;
+    background: color-mix(in srgb, var(--claude-clay) var(--wash), var(--claude-field));
 }
 
 #chat-window #input :is(.model-switcher .model-tune-btn, .thinking-toggle button) {
@@ -1210,8 +1256,8 @@ html[data-theme-mode="light"] #chat-window :is(.ask-prompt, .ask-confirm) {
  *  Keyframes & Reduced Motion
  *  ========================================================================== */
 @keyframes claude-spark {
-    from { -webkit-mask-position: 0 0; mask-position: 0 0; }
-    to { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
+    from { transform: none; }
+    to { transform: translateX(-92.857%); }
 }
 
 @keyframes claude-spark-rest {
@@ -1227,9 +1273,9 @@ html[data-theme-mode="light"] #chat-window :is(.ask-prompt, .ask-confirm) {
     from { opacity: 0; scale: 0.97; }
 }
 
-@keyframes claude-text-shimmer {
-    0% { background-position: 120% 0; }
-    100% { background-position: -120% 0; }
+@keyframes claude-glow {
+    from { transform: translateX(-9em); }
+    to { transform: translateX(9em); }
 }
 
 @keyframes claude-welcome-bloom {
@@ -1256,21 +1302,17 @@ html[data-theme-mode="light"] #chat-window :is(.ask-prompt, .ask-confirm) {
     .tool-call-card.tool-pending > .header .icon,
     .welcome-panel,
     .welcome-panel .welcome-icon,
-    #chat-window #input #stop::after,
+    .agent-chain .node-dot.dot-live,
+    #chat-window #input #stop::before,
     :is(.category-menu, .filter-menu, .popup-menu, .tag-popup, .cmd-palette, .tok-rate-popup) {
         animation: none !important;
     }
-    .claude-working.is-busy .claude-word,
-    .agent-chain.is-streaming .thinking-label {
-        background: none;
-        color: var(--text-secondary);
-        -webkit-background-clip: border-box;
-        background-clip: border-box;
+    .claude-glow {
+        display: none;
     }
-    .claude-working.is-busy .claude-spark,
-    .streaming-bubble::after,
-    :is(.settings-modal .loading, .restart-modal) > .spinner::after {
-        -webkit-mask-position: 53.846% 0;
-        mask-position: 53.846% 0;
+    .claude-spark::after,
+    .streaming-bubble::after {
+        animation: none;
+        transform: translateX(-50%);
     }
 }

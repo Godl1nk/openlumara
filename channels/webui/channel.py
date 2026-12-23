@@ -45,6 +45,7 @@ import uvicorn
 
 import channels.webui.utils as utils
 import channels.webui.ws_manager as ws_manager
+import channels.webui.chat_names as chat_names
 import channels.webui.server as webui_server
 import channels.webui.ui_extensions as ui_extensions
 
@@ -107,6 +108,11 @@ class Webui(core.channel.Channel, ui_extensions.UiExtensionsMixin):
         "title": {
             "default": "Aegis",
             "description": "Browser tab title and the header fallback when a chat has no title."
+        },
+        # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 10:48 +08:00 harness:Claude
+        "ai_chat_names": {
+            "description": "Let the active model name a new chat after its first reply (one short extra request). Names you type yourself are never replaced.",
+            "default": True
         },
         "message_style": {
             "description": "How messages should look",
@@ -371,6 +377,7 @@ You can render HTML and SVG directly in the user's browser by writing it raw, as
         self.login_attempts = {}
 
         self.websocket_manager = ws_manager.WebSocketManager(self)
+        self.chat_namer = chat_names.ChatNamer(self)
 
         # shell-style input history, persisted server-side
         self.input_history = core.storage.StorageList(

@@ -116,6 +116,7 @@ document.addEventListener('alpine:init', async () => {
 
     try {
         await Alpine.store('chat').load();
+        await resumeChatSession(Alpine.store('chat'), Alpine.store('stream'));
 
         // masked scroll-to-bottom: never paint the chat top first
         await Alpine.store('chat').anchorToBottom();

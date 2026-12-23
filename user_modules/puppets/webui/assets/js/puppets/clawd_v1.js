@@ -1,5 +1,5 @@
 // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 11:20 +08:00 harness:Claude
-// Clawd, made of a few orange blocks. How his parts move is in css/puppets/clawd_v1.css
+// Clawd, made of a few orange blocks. How his parts move is in css/puppets/clawd_v2.css
 (window.puppets ??= {}).clawd = {
     size: [13, 9],
     hands: [6.5, 5, 3],

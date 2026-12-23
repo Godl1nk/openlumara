@@ -177,6 +177,15 @@
     }
 }
 
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 10:48 +08:00 harness:Claude */
+/* iOS zooms the page when a focused field has text under 16px.
+   :not(#any) only adds weight, the settings page has !important sizes of its own */
+@media (max-width: 768px), (orientation: portrait) and (max-width: 1024px), (hover: none) and (pointer: coarse) {
+    :root:not(#any) :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) {
+        font-size: 16px !important;
+    }
+}
+
 /* === EXTRA SMALL (< 400px) === */
 @media (max-width: 400px) {
     .message {

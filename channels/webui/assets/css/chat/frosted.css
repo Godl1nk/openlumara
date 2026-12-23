@@ -161,7 +161,6 @@ body:where(:not(.no-frosted)) #sidebar:not(.collapsed) {
 
 body:where(:not(.no-frosted)) #chat-list .chats .item.active,
 body:where(:not(.no-frosted)) #chat-list .chats .item.active:hover {
-    border-color: transparent;
     box-shadow: var(--frost-drop-sm);
 }
 

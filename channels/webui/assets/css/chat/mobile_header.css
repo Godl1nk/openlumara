@@ -21,7 +21,7 @@ mobile-header {
         background: var(--bg-primary);
         border-bottom: 1px solid var(--border-color);
 
-        .back-btn {
+        .back-btn, .chat-menu-btn {
             width: 36px;
             height: 36px;
             padding: 0;

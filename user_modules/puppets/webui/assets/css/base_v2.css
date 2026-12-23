@@ -1,7 +1,7 @@
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 11:45 +08:00 harness:Claude */
 /* What every puppet shares: its blocks, its place on the message box, moves of the whole body, what
    floats over its head and its speech bubble. --px is one block and --dot half of it, the size of a
-   pixel of what floats. js/engine_v1.js fits both to the screen and sets data-act, data-job,
+   pixel of what floats. js/engine_v2.js fits both to the screen and sets data-act, data-job,
    data-walk and data-hang. Moves that can last for hours go in steps, which costs next to nothing. */
 .puppet {
     --px: 4px;
@@ -592,7 +592,9 @@
     100% { opacity: 0; transform: translate(calc(var(--px) * 5), calc(var(--px) * -9)); }
 }
 
+/* needs its `from`: without one a pseudo-element is drawn again for every frame */
 @keyframes puppet-drift-apart {
+    from { transform: none; }
     to { transform: translate(calc(var(--px) * -2), calc(var(--px) * 1.5)) scale(1.3); }
 }
 

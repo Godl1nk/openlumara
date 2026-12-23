@@ -4,15 +4,18 @@ A little puppet made of blocks that lives on the message box. It follows what th
 around when nothing is going on, and can be petted, poked, dragged and dressed up. It runs only in
 the browser: no AI, no server, no tokens.
 
+It does not wait for you: every few seconds it may do something, and a trip away from the message box
+comes at least every minute or so. After three minutes without a sign of you it naps for 45 seconds.
+
 Settings → Your Modules → Puppets: which puppet, whether it leaves the message box, whether it talks.
 
 ## Files
 
 | File | What it does |
 | --- | --- |
-| `webui/assets/js/engine_v1.js` | where a puppet stands, what it does and says; the same for all |
+| `webui/assets/js/engine_v2.js` | where a puppet stands, what it does and says; the same for all |
 | `webui/assets/js/props_v1.js` | everything to hold or wear, made of blocks |
-| `webui/assets/css/base_v1.css` | blocks, moves of the whole body, speech bubble |
+| `webui/assets/css/base_v2.css` | blocks, moves of the whole body, speech bubble |
 | `webui/assets/js/puppets/<name>_v1.js` | one puppet: its body, character and lines |
 | `webui/assets/css/puppets/<name>_v1.css` | how the parts of that puppet move |
 
@@ -53,7 +56,9 @@ Moves every puppet has: `hop` `stomp` `cheer` `love` `dizzy` `startle` `stroll` 
 In its stylesheet, start each rule with what the engine sets on `.puppet`: `data-act`, `data-job`
 (`reading` `thinking` `tools` `writing` `waiting` `mail` `nap`), `data-walk`, `data-hang`,
 `data-blink`, and `--look-x` and `--look-y` for the eyes. `--px` is one block. Move parts with
-`translate` and `rotate`: their `transform` is what puts them in place.
+`translate` and `rotate`: their `transform` is what puts them in place. Animate nothing but those,
+`transform` and `opacity`, and give keyframes for `::before` and `::after` a `from`: then the graphics
+card does the work. Anything else is drawn again for every frame.
 
 To try a move, in the browser's console:
 

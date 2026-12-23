@@ -8,4 +8,23 @@
 
     <h1 class="chat-name" x-text="$store.chat.headerTitle() || 'New chat'"
         :title="$store.chat.headerTitle() || 'New chat'" x-cloak></h1>
+
+    {# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 10:48 +08:00 harness:Claude #}
+    <div class="chat-menu" x-data="chatMenu()" @click.outside="open = false">
+        <button class="chat-menu-btn" type="button" title="Chat menu" aria-label="Chat menu"
+                :aria-expanded="open" @click="open = !open">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/>
+            </svg>
+        </button>
+        <div class="chat-menu-list" x-show="open" x-cloak>
+            <template x-for="item in items" :key="item.label">
+                <button type="button" x-show="!item.needsChat || $store.chat.selectedChat"
+                        @click="open = false; item.run()">
+                    <span class="chat-menu-icon" x-cmd-icon="item.icon" aria-hidden="true"></span>
+                    <span x-text="item.label"></span>
+                </button>
+            </template>
+        </div>
+    </div>
 </mobile-header>

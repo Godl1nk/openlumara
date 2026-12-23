@@ -113,6 +113,7 @@ class WebSocketManager:
     async def unregister_stream(self, chat_id):
         if chat_id in self.streaming_chat_ids:
             self.streaming_chat_ids.remove(chat_id)
+            self.channel.chat_namer.start(chat_id)
             await self.broadcast_stream_status()
             self._schedule_drain()
 

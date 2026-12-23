@@ -1,4 +1,4 @@
-// -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 10:30 +08:00 harness:Claude
+// -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 10:55 +08:00 harness:Claude
 /* Moves the puppet on the message box: where it stands, what it does and says, and how you can play
  * with it. Its looks and character are in js/puppets/ and css/puppets/, what it holds and wears in
  * props_v1.js. README.md explains how to add one.
@@ -19,8 +19,10 @@
         streaming: "writing",
     };
     const SHORTEST_PHASE_MS = 700;
-    const NAP_MS = 3 * 60 * 1000;
+    const AWAKE_MS = 3 * 60 * 1000;
+    const NAP_MS = 45 * 1000;
     const TRIP_GAP_MS = 30 * 1000;
+    const TRIP_DUE_MS = 70 * 1000;
     const WALK_MS = 75;  // per block
     const RUN_MS = 24;
     const HOME_KEY = "puppetHome";
@@ -44,6 +46,7 @@
     let phase = null;
     let mail = null;            // { chatId, title } of a reply you have not seen
     let napping = false;
+    let napEnds = 0;
     let grip = null;            // where the pointer took hold of it
     let lastSign = 0;
     let lastTyped = 0;
@@ -139,9 +142,9 @@
     function act(request) {
         const [, name, thing] = request.match(/^(\S+) ?(.*)$/);
         const move = moves[name];
-        if (!move) return;
-        const steps = typeof move === "function" ? move(thing) : [() => pose(name)];
+        const steps = typeof move === "function" ? move(thing) : move && [() => pose(name)];
         if (steps) run(down, ...steps);
+        return Boolean(steps);
     }
 
     /* ---------- getting around ---------- */
@@ -187,6 +190,8 @@
         if (Math.abs(y - spot.y) > Math.abs(x - spot.x)) body.dataset.walk = y < spot.y ? "up" : "down";
         else body.dataset.walk = x < spot.x ? "left" : "right";
         showJob();
+        // reading it ends the walk before this one; two at once are drawn by hand
+        seenAt();
         body.style.transition = `translate ${steps * stepMs}ms ${smooth ? "ease-in-out" : `steps(${steps})`}`;
         place(x, y, `${steps * stepMs}ms ${smooth ? "ease-in-out" : "linear"}`);
         await wait(steps * stepMs);
@@ -211,7 +216,10 @@
         const duration = Math.max(total * 26, Math.abs(x - from.x) * 0.9);
         const jump = body.animate(path, { duration });
         place(x, y, `${duration}ms linear`);
-        flight = jump.finished.catch(() => {}).then(() => { flight = null; });
+        flight = jump.finished.catch(() => {}).then(() => {
+            jump.cancel();
+            flight = null;
+        });
         await flight;
         if (mine === turn) await pose("land");
     }
@@ -417,31 +425,45 @@
         body.removeAttribute("data-blink");
     }
 
+    function wakeUp() {
+        napping = false;
+        lastSign = Date.now();
+        act(puppet.wakeUp ?? "hop");
+    }
+
     function idle() {
         setTimeout(idle, between(2500, 6500));
         if (!body.isConnected) return mount();
         if (document.hidden || !body.offsetParent || calm.matches || grip) return;
-        if (!busy && !phase && !mail && !napping && Date.now() - lastSign > NAP_MS) {
-            napping = true;
-            showJob();
+        if (napping) {
+            if (Date.now() > napEnds) wakeUp();
+            return;
         }
-        if (napping) return;
+        if (!busy && !phase && !mail && Date.now() - lastSign > AWAKE_MS) {
+            napping = true;
+            napEnds = Date.now() + NAP_MS;
+            return showJob();
+        }
         blink();
         if (busy) return;
         if (phase === "thinking" && Math.random() < 0.4) return act("stroll");
         // no showing off while you type
-        if (phase || mail || Date.now() - lastTyped < 8000) return;
+        if (phase || Date.now() - lastTyped < 8000) return;
+        // a letter should be seen too
+        if (mail && Math.random() < 0.3) return;
         if (Math.abs(spot.x - home()) > block) return run(() => walk(home()));
         if (Math.random() < 0.25 && Date.now() - lastSaid > 45000) {
             say(new Date().getHours() < 5 ? pick(["late", "idle"]) : "idle", {}, true);
         }
-        if (Math.random() < 0.45) return;
-        const next = pick(puppet.idle);
+        if (Math.random() < 0.3) return;
+        const sinceTrip = Date.now() - lastTrip;
+        const trips = settings.roams ? puppet.idle.filter(name => name in TRIPS) : [];
+        const next = pick(sinceTrip > TRIP_DUE_MS && trips.length ? trips : puppet.idle);
         if (next === "secret") return act(pick(puppet.secrets));
         if (!(next in TRIPS)) return act(next);
-        if (!settings.roams || Date.now() - lastTrip < TRIP_GAP_MS) return act("stroll");
-        lastTrip = Date.now();
-        act(next);
+        // some trips have nowhere to go, like the icons of a closed sidebar
+        if (trips.length && sinceTrip > TRIP_GAP_MS && act(next)) lastTrip = Date.now();
+        else act("stroll");
     }
 
     /* ---------- noticing you ---------- */
@@ -456,10 +478,7 @@
 
     function notice(event) {
         lastSign = Date.now();
-        if (napping) {
-            napping = false;
-            act(puppet.wakeUp ?? "hop");
-        }
+        if (napping) wakeUp();
         if (event.type === "input") {
             if (event.target.id !== "user-input") return;
             lastTyped = lastSign;
@@ -711,6 +730,7 @@
         body.addEventListener("pointercancel", letGo);
 
         lastSign = Date.now();
+        lastTrip = lastSign - TRIP_GAP_MS;
         fit();
         boxWatcher.disconnect();
         boxWatcher.observe(messageBox);

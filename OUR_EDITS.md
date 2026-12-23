@@ -3,13 +3,13 @@
 What this fork (Aegis) changes compared to [upstream OpenLumara](https://github.com/Rose22/openlumara).
 Read it before merging upstream, so our edits survive and nothing gets added twice.
 
-**Compared on 2026-12-22**
+**Compared on 2026-12-23**
 
 | | |
 |---|---|
-| Ours | `dev` after `c857b597` |
+| Ours | `dev` after `650e1d3a` |
 | Upstream | `upstream/dev` at `e719ce36`, fully merged. This is the branch we merge. `upstream/main` is older and already inside it |
-| Upstream files we changed or added | 148 (+13,079 / −2,309 lines) |
+| Upstream files we changed or added | 156 (+13,460 / −2,307 lines) |
 | `user_modules/` | All ours. None of it exists upstream |
 
 **Contents**
@@ -96,6 +96,7 @@ Our own old features that must stay gone:
 - **Research, Artifacts and Analyst panels or sidebar buttons:** Documents is the one library for all of them.
 - **Extensions button in Pi's message box:** it lives at the bottom of the project list only.
 - **Floating sidebar button:** upstream's mobile header has a back button.
+- **`chat_extras` module:** drafts, reopening the last chat, AI chat names and the phone chat menu are part of the WebUI now.
 
 ## 3. Files that conflict most
 
@@ -105,10 +106,10 @@ Our own old features that must stay gone:
 | `channels/webui/assets/js/stores/chat.js` | Keep our guards against late replies from another chat, and our `send()` with uploads. New chat must also clear upstream's multi-select |
 | `channels/webui/assets/js/stores/stream.js` | Keep both: our queue and tok/s, upstream's peek and scroll settings |
 | `channels/webui/assets/js/renderers/markdown.js`, `channels/webui/assets/js/directives/markdown.js` | Our image binding runs first, then upstream's code-block scroll restore |
-| `channels/webui/ws_manager.py` | Ours holds the message queue. Add upstream's new events around it |
+| `channels/webui/ws_manager.py` | Ours holds the message queue. Add upstream's new events around it. `unregister_stream()` must still call `chat_namer.start()` |
 | `channels/webui/templates/chat/input.html` | Ours has the model and effort pickers. Button order is upstream's: stop, then send last |
 | `channels/webui/templates/chat/index.html`, `channels/webui/templates/chat/header.html` | Our desktop header, upstream's mobile header. Each is hidden on the other size |
-| `channels/webui/assets/css/sidebar.css` | Keep our tab shrinking for phones |
+| `channels/webui/assets/css/sidebar.css` | Keep our tab shrinking for phones and our colours for `.item.active` |
 | `core/api.py` | Mostly rewritten here. Port upstream's fix by hand instead of taking the block |
 | `core/chat.py`, `core/toolcalls.py` | Keep our cancel handling and the `tools=` argument through every stream call |
 | `core/config.py` | Keep the removed global model settings removed |
@@ -133,6 +134,9 @@ If upstream moves an extension slot, move the matching template in our user modu
 | Questions answered in the chat they came from | `channels/webui/channel.py`, `services/prompt_forms.js` | `069b8034` |
 | Animated themes, themed login page | `effects/theme_effects.js`, `effects.css`, `stores/theming.js`, `login.html` | `016cfeaa` `329ac8d4` `1a193fc5` |
 | Aegis name and icons | See [Aegis rename](#aegis-rename) | `b99a9faf` `08a11a28` `4a1e2340` |
+| Draft per chat, reopens the chat after a refresh, chat name and finished replies in the browser tab | `chat_session.js`, `init.js` | after `650e1d3a` |
+| The AI names new chats | `chat_names.py`, `ws_manager.py`, `channel.py` (`ai_chat_names`) | after `650e1d3a` |
+| Phone chat menu | `components/chat_menu.js`, `chat/chat_menu.css`, `chat/mobile_header.html` | after `650e1d3a` |
 | Phone fixes: sidebar, back button, tabs | `alpine-collapse.min.js`, `init.js`, `sidebar.css` | `88621129` `e1575407` `82fef6fc` |
 | Safer updates from Settings | `update.sh`, `update.bat`, `core/manager.py`, `routes/system.py` | |
 | Bug fixes across the fork | API, models, images, Pi Coder, queue | `08e2067e` |
@@ -163,9 +167,9 @@ These look like small differences, but taking upstream's line changes how the ap
 | Deleting a chat | Always | Refused while it is replying |
 | Scheduled jobs | Can use scheduler tools | Scheduler tools blocked inside a job |
 | Module assets | Plain address | Adds `?v=<modified time>` |
-| Page refresh | Always the start page, `chat.load()` forgets the last chat | Reopens the chat, done by `chat_extras` |
+| Page refresh | Always the start page, `chat.load()` forgets the last chat | Reopens the chat, done by `chat_session.js` |
 | Alerts while the page is closed | None, a popup only on an open page | Web Push to phones and PCs, sent by `phone_alerts` |
-| Chat names | First 100 characters of the first message | The same, then the AI writes a short one, done by `chat_extras` |
+| Chat names | First 100 characters of the first message | The same, then the AI writes a short one, done by `chat_names.py`. Off with `ai_chat_names` |
 
 ## 6. File by file
 
@@ -219,12 +223,13 @@ Every upstream file we touch. **New** means we added the file.
 | File | What we changed |
 |---|---|
 | `api.py` | Help text |
-| `channel.py` | Title and header settings, stricter origin check, 16 MB WebSocket limit, prompts sent to the right chat, upload clean-up |
+| `channel.py` | Title, header and `ai_chat_names` settings, stricter origin check, 16 MB WebSocket limit, prompts sent to the right chat, upload clean-up |
+| `chat_names.py` | **New.** Asks the active model for a short name after the first reply. Uses `API._post_chat_completion()` and the automatic title rule in `core/messages.py` |
 | `chat_ops.py` | No delete while replying. Clears the queue |
 | `server.py` | Admin-only list, security headers, image caching and login, `image_tools` alias, raw file responses, registers our two route files |
 | `ui_extensions.py` | `?v=<modified time>` on module assets |
 | `utils.py` | `asset_version()` |
-| `ws_manager.py` | The message queue, and `start_stream()` reworked around it |
+| `ws_manager.py` | The message queue, and `start_stream()` reworked around it. Starts the naming when a reply ends |
 | `routes/chats.py` | Error when a delete fails |
 | `routes/libraries.py` | Uses the shared update lock |
 | `routes/models.py` | **New.** Provider and model API |
@@ -247,8 +252,10 @@ Every upstream file we touch. **New** means we added the file.
 
 | File | What we changed |
 |---|---|
-| `init.js` | Back-swipe guard acts only on the first history entry. Header height. Registers the image viewer |
+| `chat_session.js` | **New.** Drafts, the last chat, the browser tab. Needs `loadChat()` to set `selectedChat` before its first `await`, `user_input`, `headerTitle()`, `streamingChatIds` and the `chat-deleted` event |
+| `init.js` | Back-swipe guard acts only on the first history entry. Header height. Registers the image viewer. Calls `resumeChatSession()` right after `chat.load()`; `phone_alerts` relies on that order |
 | `multiline_input.js` | Detects extra lines from the text itself |
+| `components/chat_menu.js` | **New.** Phone chat menu |
 | `components/command_autocomplete.js` | Cleans up its listeners |
 | `components/command_palette.js` | Loads models from `modelManager` |
 | `components/model_switcher.js` | Rewritten, 47 lines upstream and about 930 here. `modelManager` store and pickers |
@@ -283,19 +290,22 @@ Every upstream file we touch. **New** means we added the file.
 |---|---|
 | `effects.css` | **New.** Animated themes |
 | `login.css` | Uses the saved theme. Logo |
-| `sidebar.css` | Phone tabs shrink from 44px to 28px so all fit |
-| `base/responsive.css` | Header spacing and settings toolbar on phones |
+| `sidebar.css` | Phone tabs shrink from 44px to 28px so all fit. The open chat is mixed from the text colour, so it shows in every theme |
+| `base/responsive.css` | Header spacing and settings toolbar on phones. 16px fields there, so iPhones don't zoom in |
 | `chat/autocomplete.css` | Whitespace. `--ac-shadow` moved to `input.css` |
+| `chat/chat_menu.css` | **New.** Phone chat menu |
 | `chat/context_pill.css` | Cache hit rate |
 | `chat/custom_tool_views.css` | Image card |
-| `chat/frosted.css` | Floating glass header, applied to every `<header>`. User modules must not use that tag for their own bars |
+| `chat/frosted.css` | Floating glass header, applied to every `<header>`. User modules must not use that tag for their own bars. Keeps the border of the open chat |
 | `chat/header.css` | **New.** Desktop chat header |
 | `chat/input.css` | Model and effort pickers |
 | `chat/message_bubble.css` | Limits image size in replies |
+| `chat/mobile_header.css` | Style of the phone menu button |
 | `chat/prompt_processing.css` | Sliding bar when there is no progress figure |
 | `chat/queue.css` | **New.** Message queue |
 | `chat/upload.css` | Upload progress |
 | `chat/window.css` | Room for the floating header |
+| `modals/command_palette.css` | No keyboard hints on phones |
 | `modals/image_viewer.css` | **New.** Full-screen images |
 | `modals/model_manager.css` | **New.** Model settings |
 | `modals/settings/api.css` | Providers and models page |
@@ -314,6 +324,7 @@ Every upstream file we touch. **New** means we added the file.
 | `chat/input.html` | Model and effort pickers, queue text, send with files only |
 | `chat/message_buttons.html` | Handles a turn with no messages yet |
 | `chat/message_timestamp.html` | Handles a turn with no messages yet |
+| `chat/mobile_header.html` | Phone chat menu |
 | `chat/prompt_form.html` | One form per prompt |
 | `chat/prompt_processing.html` | Sliding bar when there is no progress figure |
 | `chat/queue.html` | **New.** Queued messages |
@@ -368,15 +379,14 @@ Upstream never touches this folder, so it won't conflict. It can still break whe
 |---|---|---|
 | `analyst` | Runs Python for the AI in a sandbox | `message_timestamp.html` slot |
 | `artifacts` | HTML, SVG, diagrams. Draws Mermaid in chat | `message_timestamp.html` and `below_page` slots, `htmlPreview` store |
-| `chat_extras` | Draft per chat, reopens the chat after a refresh, chat name and finished replies in the browser tab, AI chat names, phone chat menu, clearer open chat, 16px fields on phones | `chat.load()`, `loadChat()` (must set `selectedChat` before its first `await`), `user_input`, `headerTitle()`, `streamingChatIds`, `chat-deleted` event, `op_chat_rename()`, `_post_chat_completion()`, the automatic title rule in `core/messages.py`, `below_header` slot, `mobile-header`, `#chat-list .item.active` |
 | `documents` | The library for files, reports and artifacts, with search | Sidebar, `message_timestamp.html` and user message slots, `_images` tool results |
-| `extra_themes` | Seven small themes, and the Claude Desktop theme (`custom-claude.*`, `claude_*.js` and its templates; was its own module `claude_theme` until 2026-12-23): neutral dark greys measured from the Claude Desktop app (page `#181818`, sidebar `#1f1f1f`, message box `#303030`, selected `#404040`), cream light mode, own fonts that switch on with the theme (serif replies, sans for the rest), a clay spark with changing words, prompt progress and time while the AI works (instead of core's dots and prompt bar), ring spinners, hairline edges, styled login page. Selected items are grey; clay is only for actions, links and progress. Its CSS also restyles our Pi, Monitoring and Documents pages | Copies into `user_webui_themes/`, needs `effects.css` themes to work. The Claude theme also needs: `theme-changed` and `theme-effect-changed` events, `select[name="font-family"]`, Google Fonts CSP, `top` slot of the login page, `below_chat_history` slot, stream states, `isStreamingChat()` and prompt progress in the `stream` store. It overrides core styles by selector, so look at these after a merge: the floating header and `--frost-drop` (`chat/frosted.css`), `.typing-indicator`, `.pp-prompt`, `.streaming-bubble`, `.model-tune-btn`, `.thinking-toggle`, `#context-pill`, `.modal .toggle`, `.modal .close`, `.login-card`, `.message.assistant > .segment .content`, `.sidebar-tab`, `#sidebar:not(.collapsed)`, `.time-tabs`, `.autocomplete-dropdown`, `.upload-queue`, `.message-queue`, `.settings-modal .nav`, `.mem-tab`, and the solid pop-ups that use core's `--src-bg-*`. It links `/icon-192.png?v=2`: raise the number there too when that icon changes |
+| `extra_themes` | Seven small themes, and the Claude Desktop theme (`custom-claude.*`, `claude_*.js` and its templates; was its own module `claude_theme` until 2026-12-23): neutral dark greys measured from the Claude Desktop app (page `#181818`, sidebar `#1f1f1f`, message box `#303030`, selected `#404040`), cream light mode, own fonts that switch on with the theme (serif replies, sans for the rest), a clay spark with changing words, prompt progress and time while the AI works (instead of core's dots and prompt bar), ring spinners, hairline edges, styled login page. What moves during a whole reply uses only `transform` and `opacity`, so it costs next to nothing. Selected items are grey; clay is only for actions, links and progress. Its CSS also restyles our Pi, Monitoring and Documents pages | Copies into `user_webui_themes/`, needs `effects.css` themes to work. The Claude theme also needs: `theme-changed` and `theme-effect-changed` events, `select[name="font-family"]`, Google Fonts CSP, `top` slot of the login page, `below_chat_history` slot, core's `spin` keyframes, stream states, `isStreamingChat()` and prompt progress in the `stream` store. It overrides core styles by selector, so look at these after a merge: the floating header and `--frost-drop` (`chat/frosted.css`), `.typing-indicator`, `.pp-prompt`, `.streaming-bubble`, `.model-tune-btn`, `.thinking-toggle`, `#context-pill`, `.modal .toggle`, `.modal .close`, `.login-card`, `.message.assistant > .segment .content`, `.sidebar-tab`, `#sidebar:not(.collapsed)`, `.time-tabs`, `.autocomplete-dropdown`, `.upload-queue`, `.message-queue`, `.settings-modal .nav`, `.mem-tab`, and the solid pop-ups that use core's `--src-bg-*`. It links `/icon-192.png?v=2`: raise the number there too when that icon changes |
 | `humanizer` | Rewrites AI-sounding text | `find_provider_for_model()`, sidebar tab bar |
 | `llama_swap` | `/unload` for llama-swap | `get_providers()`, `find_provider_for_model()` |
 | `monitoring` | Speed and hardware page, reads llama-swap logs, tells `phone_alerts` when a GPU is too hot | `current_tool_channel`, `timings` tokens, `#tok-rate`, `#main-wrapper`, sidebar tab bar |
 | `phone_alerts` | Alerts on phones and PCs for replies, reminders, scheduled jobs, Pi runs, reports and GPU heat. `pi_coder`, `research` and `monitoring` call its `send_alert()` if it is on. Its key and devices are in `data/phone_alerts.json` | `websocket_manager.broadcast()` with the events `stream_status`, `push`, `ask`, `confirm` and `wizard`, `stream_tasks` (has only messages the user sent), `active_connections`, global `handleWebSocketMessage()`, `chat.load()`, `loadChat()`, `notifications` store, public `/ext-assets/`, `settings_page` and settings sidebar `buttons` slots, `.toggle` |
 | `pi_coder` | Pi coding agent, with extensions | `MODEL_OPTION_DEFAULTS`, `get_model_option()`, `find_provider_for_model()`, `current_tool_chat`, `_images` tool results, `#main-wrapper`, sidebar tab bar |
-| `puppets` | Clawd, a small voxel puppet on the message box, in every theme: follows what the AI does, roams, talks in bubbles, can be petted, dragged and dressed up. Browser only, no AI. More puppets can be added, see its README | `#chat-window #input .input-wrapper` (positioned, does not clip), `head` slot with `module_config`, stream states, `isStreamingChat()`, `streamingChatIds`, `chatTitles`, `pendingAsk`, `pendingConfirm`, `loadChat()`, `forceScrollToBottom()`, `chat-deleted` event. It stands on or hangs from `#sidebar .sidebar-tab`, `#tok-rate`, `.monitor-chip`, `.back-btn`, `.chat-menu-btn`, `.message.user`, `.welcome-icon`, `#scroll-to-bottom` and `#chat-list .item.active`, and skips what is missing |
+| `puppets` | Clawd, a small voxel puppet on the message box, in every theme: follows what the AI does, roams, talks in bubbles, naps now and then, can be petted, dragged and dressed up. Browser only, no AI. More puppets can be added, see its README | `#chat-window #input .input-wrapper` (positioned, does not clip), `head` slot with `module_config`, stream states, `isStreamingChat()`, `streamingChatIds`, `chatTitles`, `pendingAsk`, `pendingConfirm`, `loadChat()`, `forceScrollToBottom()`, `chat-deleted` event. It stands on or hangs from `#sidebar .sidebar-tab`, `#tok-rate`, `.monitor-chip`, `.back-btn`, `.chat-menu-btn`, `.message.user`, `.welcome-icon`, `#scroll-to-bottom` and `#chat-list .item.active`, and skips what is missing |
 | `research` | Deep research reports | `find_provider_for_model()`, `message_timestamp.html` slot |
 
 All of them also use:

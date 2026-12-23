@@ -165,4 +165,10 @@
     .cmd-palette-overlay {
         padding-top: 6vh;
     }
+
+    /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 10:48 +08:00 harness:Claude */
+    /* keyboard hints only squeeze the command names on a phone */
+    .cmd-palette :is(.cmd-hint, .cmd-kbd, .cmd-footer) {
+        display: none;
+    }
 }
