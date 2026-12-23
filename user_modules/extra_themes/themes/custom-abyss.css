@@ -112,12 +112,9 @@ header .left::after {
     vertical-align: middle;
 }
 
-#sidebar, .modal, #input-container, .input-box {
+#sidebar, .modal {
     backdrop-filter: blur(13px);
     border-top-color: color-mix(in srgb, var(--accent) 34%, var(--border-color));
-}
-#input-container:focus-within, .input-box:focus-within {
-    box-shadow: 0 0 0 1px var(--accent), 0 0 28px var(--accent-glow);
 }
 
 @media (max-width: 720px) {

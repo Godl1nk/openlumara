@@ -134,11 +134,8 @@ header .left::after {
     vertical-align: middle;
 }
 
-/* Frosted surfaces & gilded composer glow */
-#sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(11px); }
-#input-container:focus-within, .input-box:focus-within {
-    box-shadow: 0 0 0 1px var(--accent), 0 0 24px var(--accent-glow);
-}
+/* Frosted surfaces */
+#sidebar, .modal { backdrop-filter: blur(11px); }
 
 @media (max-width: 720px) {
     header h1::before, header .left::after, body::before { display: none; }

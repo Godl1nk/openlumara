@@ -271,14 +271,6 @@ body::after {
     color: #e88ba8;
 }
 
-/* tag chips as pink washi pills */
-.tag-chip {
-    background: #fbe3ea !important;
-    color: #c2402a !important;
-    border-color: #f3c1cf !important;
-    letter-spacing: 0.05em;
-}
-
 /* ============================================================
    7. MESSAGES — paper cards on the desk
    ============================================================ */

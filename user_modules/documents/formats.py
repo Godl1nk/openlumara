@@ -172,15 +172,6 @@ def office_to_pdf(content, suffix=".docx"):
     return None
 
 
-def word_to_pdf(content):
-    return office_to_pdf(content, ".docx")
-
-
-def pdf_page_count(content):
-    with open_pdf(content) as pdf:
-        return len(pdf)
-
-
 def _normalize_heading(text):
     return " ".join(str(text or "").casefold().split())
 

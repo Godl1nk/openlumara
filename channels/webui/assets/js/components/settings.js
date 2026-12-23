@@ -189,7 +189,7 @@ function settingsModal() {
 
         isPerModelSetting(key) {
             return [
-                "name", "provider_id", "image_model", "image_provider_id", "image_edit_model", "disabled_models", "model_profiles",
+                "name", "provider_id", "image_model", "image_provider_id", "disabled_models", "model_profiles",
                 "temperature", "reasoning_effort", "custom_reasoning_effort"
             ].includes(key);
         },

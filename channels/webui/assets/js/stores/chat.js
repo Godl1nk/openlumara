@@ -220,8 +220,6 @@ CHAT_STORE = {
     hasMoreOlder: false,
     loadingOlder: false,
     turnPageSize: 5,
-    olderTriggerPx: 300,
-    olderPrefetchPx: 600,
     _olderIntersecting: false,
     _loadingAhead: false,
     _unloadQueued: false,

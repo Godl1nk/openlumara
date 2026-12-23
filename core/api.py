@@ -703,32 +703,6 @@ class APIClient():
     def get_image_model(self):
         return core.config.get("model", "image_model", default="dall-e-3")
 
-    def get_image_edit_model_setting(self):
-        return str(core.config.get("model", "image_edit_model", default="") or "").strip()
-
-    def get_image_edit_model(self):
-        configured = self.get_image_edit_model_setting()
-        if not configured or configured.casefold() == str(self.get_model()).strip().casefold():
-            return self.get_image_model()
-        _, model = self.find_provider_for_model(configured)
-        if model and not model.get("is_image"):
-            return self.get_image_model()
-        return configured
-
-    def set_image_edit_model(self, name: str):
-        clean_name = str(name or "").strip()
-        if clean_name:
-            if clean_name.casefold() == str(self.get_model()).strip().casefold():
-                return False
-            _, model = self.find_provider_for_model(clean_name)
-            if model and not model.get("is_image"):
-                return False
-        if "model" not in core.config.config:
-            core.config.config["model"] = {}
-        core.config.config["model"]["image_edit_model"] = clean_name
-        core.config.config.save()
-        return True
-
     def set_image_model(self, name: str, provider_id=None):
         selection = self.resolve_model_selection(name, provider_id, image=True)
         if selection is None:

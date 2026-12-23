@@ -21,7 +21,6 @@ class WebSocketManager:
         self.stream_tasks = {}
         self.stream_indexes = {}
         self.streaming_chat_ids = []
-        self.webui_ready = False
         self.stream_states = {}
         self.streams = {}
         self.stream_order = []
@@ -358,14 +357,6 @@ class WebSocketManager:
     def disconnect(self, websocket: fastapi.WebSocket):
         if websocket in self.active_connections:
             self.active_connections.remove(websocket)
-
-    async def queue_ready_signal(self):
-        while not self.webui_ready:
-            await asyncio.sleep(0.1)
-        await self.broadcast({"type": "ready"})
-
-    def send_ready_signal(self):
-        self.webui_ready = True
 
     async def send_to(self, websocket, message: dict):
         try:

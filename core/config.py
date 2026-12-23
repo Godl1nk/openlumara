@@ -131,10 +131,6 @@ When disabled, it will instead remove your old messages from context to make spa
             "default": "dall-e-3",
             "description": "The default model to use for image generation."
         },
-        "image_edit_model": {
-            "default": "",
-            "description": "Optional model for image editing. Empty uses the same model as image generation."
-        },
         "disabled_models": {
             "default": [],
             "description": "List of models disabled or hidden from the model switcher.",
@@ -1391,6 +1387,8 @@ def load(file_path=None):
     raw_config = dict(config) if config else {}
     _migrate_image_tools(raw_config)
     _migrate_ui_settings(raw_config)
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 19:10 +08:00 harness:Claude
+    raw_config.get("model", {}).pop("image_edit_model", None)
     # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-25 07:32 +08:00 harness:Codex
     webui = raw_config.get("channels", {}).get("settings", {}).get("webui", {})
     if "extra_allowed_origins" in webui:

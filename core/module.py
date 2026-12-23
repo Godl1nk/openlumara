@@ -234,15 +234,6 @@ def register_command_handler(command_name, cls, method):
         _command_registry[command_name] = []
     _command_registry[command_name].append((cls, method))
 
-def command_is_temporary(command_name):
-    """Check if a command is marked as temporary."""
-    if command_name not in _command_registry:
-        return False
-    for registered_cls, method in _command_registry[command_name]:
-        if getattr(method, '_is_temporary', False):
-            return True
-    return False
-
 def get_command_description(command_name):
     """Get the description for a command."""
     if command_name not in _command_registry:

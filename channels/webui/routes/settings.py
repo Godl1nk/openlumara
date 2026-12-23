@@ -122,7 +122,7 @@ def register(app, channel):
         live_model = core.config.config.get("model") or {}
         flat_model = flattened.get("model")
         if isinstance(flat_model, dict):
-            for live_key in ("name", "provider_id", "image_model", "image_provider_id", "image_edit_model", "disabled_models"):
+            for live_key in ("name", "provider_id", "image_model", "image_provider_id", "disabled_models"):
                 if live_key in live_model:
                     flat_model[live_key] = copy.deepcopy(live_model[live_key])
 

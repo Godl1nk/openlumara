@@ -129,10 +129,7 @@ header .left::after {
     vertical-align: middle;
 }
 
-#sidebar, .modal, #input-container, .input-box { backdrop-filter: blur(8px); }
-#input-container:focus-within, .input-box:focus-within {
-    box-shadow: 0 0 0 1px var(--accent), 0 0 20px var(--accent-glow);
-}
+#sidebar, .modal { backdrop-filter: blur(8px); }
 
 @media (max-width: 720px) {
     header h1::before, header .left::after, body::before { display: none; }

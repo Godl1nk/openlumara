@@ -1325,13 +1325,6 @@
                 }
             },
 
-            async openSessions() {
-                this.open = true;
-                this.tab = "sessions";
-                syncSidebarButton(this);
-                await this.refresh(false);
-            },
-
             // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 10:30 +08:00 harness:Claude
             // newest last; the oldest fall out so a long session doesn't hoard every transcript
             _cacheRun(runId, detail) {
@@ -1849,13 +1842,6 @@
                 if ((finishedRun && this._inProject(finishedRun)) || (live && this.projectTab === "files" && stale)) {
                     this.loadFiles(project.path);
                 }
-            },
-
-
-            filteredFiles() {
-                const query = (this.filesFilter || "").trim().toLowerCase();
-                if (!query) return this.filesList;
-                return this.filesList.filter(entry => String(entry.path || "").toLowerCase().includes(query));
             },
 
             imageUrl(img) {

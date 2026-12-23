@@ -408,10 +408,6 @@
     flex-wrap: wrap;
 }
 
-.provider-card-hint {
-    color: var(--text-muted);
-}
-
 .provider-card-endpoint {
     color: var(--text-secondary);
     font-family: var(--code-font);
@@ -1179,13 +1175,6 @@
     color: var(--text-primary) !important;
     font-size: 13px !important;
     box-sizing: border-box !important;
-}
-
-.image-edit-section-header {
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--text-primary);
-    padding-top: 10px;
 }
 
 /* Pill Toggle Switch (Matches User Screenshot) */

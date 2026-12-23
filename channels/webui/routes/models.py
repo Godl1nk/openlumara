@@ -20,7 +20,6 @@ def register(app, channel):
             "models": list(dict.fromkeys(choice["id"] for choice in choices if choice["enabled"] and not choice["is_image"])),
             "current": channel.manager.API.get_model(),
             "image_model": channel.manager.API.get_image_model(),
-            "image_edit_model": channel.manager.API.get_image_edit_model_setting(),
             "disabled_models": channel.manager.API.get_disabled_models(),
             "reasoning_effort": core.config.get("model", "reasoning_effort", default="none"),
             "custom_reasoning_effort": core.config.get("model", "custom_reasoning_effort", default="")
@@ -62,21 +61,6 @@ def register(app, channel):
         return utils.api_result({"image_model": channel.manager.API.get_image_model(),
                                  "provider_id": channel.manager.API.selected_provider_id(image=True)}, success=True)
 
-    @app.post("/api/model/image/edit/set")
-    async def model_image_edit_set(request: fastapi.Request):
-        """Sets an optional editing model, or clears it to use generation"""
-        data = await request.json()
-        name = (data.get("name") or "").strip()
-        if name and not channel.manager.API.set_image_edit_model(name):
-            return utils.api_result("The editing model must be an image-capable model other than the default chat model", success=False)
-        if not name:
-            channel.manager.API.set_image_edit_model("")
-        configured = channel.manager.API.get_image_edit_model_setting()
-        return utils.api_result({
-            "image_edit_model": configured,
-            "effective_model": configured or channel.manager.API.get_image_model()
-        }, success=True)
-
     @app.post("/api/model/effort/set")
     async def model_effort_set(request: fastapi.Request):
         """Sets reasoning effort for the active model and legacy global defaults"""
@@ -92,24 +76,6 @@ def register(app, channel):
             "custom_reasoning_effort": custom
         }, success=True)
 
-    @app.post("/api/model/toggle")
-    async def model_toggle(request: fastapi.Request):
-        """Enables or disables a model in the switcher"""
-        data = await request.json()
-        name = (data.get("name") or "").strip()
-        if not name:
-            return utils.api_result("Model name cannot be empty", success=False)
-
-        disabled = bool(data.get("disabled", False))
-        updated = channel.manager.API.set_model_disabled(name, disabled)
-        if updated is None:
-            return utils.api_result("Unknown provider or model.", success=False)
-        return utils.api_result({
-            "name": name,
-            "disabled": disabled,
-            "disabled_models": updated
-        }, success=True)
-
     @app.get("/api/providers")
     async def providers_get():
         """Returns configured providers, models, and current selections"""
@@ -122,8 +88,7 @@ def register(app, channel):
             "image_provider_id": channel.manager.API.selected_provider_id(image=True),
             "disabled_models": channel.manager.API.get_disabled_models(),
             "enable_thinking": core.config.get("model", "enable_thinking", default=True),
-            "image_model": channel.manager.API.get_image_model(),
-            "image_edit_model": channel.manager.API.get_image_edit_model_setting()
+            "image_model": channel.manager.API.get_image_model()
         }, success=True)
 
     # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-06 18:42 +08:00 harness:Codex
