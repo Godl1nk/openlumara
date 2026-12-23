@@ -73,7 +73,8 @@ function bindImageToolFile(element, attribute, url, download = null) {
             if (!entries.some(entry => entry.isIntersecting)) return;
             observer.disconnect();
             load();
-        });
+        // two screens ahead, so nothing you are looking at moves when it gets its height
+        }, { root: element.closest('#messages'), rootMargin: '200% 0px' });
         observer.observe(element);
     } else {
         load();

@@ -147,7 +147,7 @@ If upstream moves an extension slot, move the matching template in our user modu
 | The AI names new chats | `chat_names.py`, `ws_manager.py`, `channel.py` (`ai_chat_names`) | after `650e1d3a` |
 | Phone chat menu | `components/chat_menu.js`, `chat/chat_menu.css`, `chat/mobile_header.html` | after `650e1d3a` |
 | Phone fixes: sidebar, back button, tabs | `alpine-collapse.min.js`, `init.js`, `sidebar.css` | `88621129` `e1575407` `82fef6fc` |
-| Steady chat scrolling | `hold_place.js`, `base/ios_scroll.css`, `base/content_visibility.css`, `stores/ui.js` (`chatSettled()`, `watchUserScrolling()`, `_springTop()`), `stores/chat.js`, `directives/markdown.js` (`replaceHtml()`), `chat/index.html` | after `b735edee`, `87fece51`, `b96d7ce6`, `154642b6` |
+| Steady chat scrolling | `hold_place.js`, `base/ios_scroll.css`, `base/content_visibility.css`, `stores/ui.js` (`chatSettled()`, `watchUserScrolling()`, `_springTop()`), `stores/chat.js`, `directives/markdown.js` (`replaceHtml()`), `chat/index.html` | after `b735edee`, `87fece51`, `b96d7ce6`, `154642b6`, `2c33cb53` |
 | Every device shows the model in use | `ws_manager.py` (`selected_model()`), `routes/models.py`, `services/websockets.js`, `components/model_switcher.js` (`showSelected()`) | after `b735edee` |
 | Safer updates from Settings | `update.sh`, `update.bat`, `core/manager.py`, `routes/system.py` | |
 | Bug fixes across the fork | API, models, images, Pi Coder, queue | `08e2067e` |
@@ -267,7 +267,7 @@ Every upstream file we touch. **New** means we added the file.
 | File | What we changed |
 |---|---|
 | `chat_session.js` | **New.** Drafts, the last chat, the browser tab. Needs `loadChat()` to set `selectedChat` before its first `await`, `user_input`, `headerTitle()`, `streamingChatIds` and the `chat-deleted` event |
-| `hold_place.js` | **New.** Keeps your place when something above it changes size. Runs on every iPhone and iPad, and where the browser can't do it itself (`overflow-anchor`). Needs `#messages`, `.turn`, `.message-wrapper.user`, `.older-turns` and `ui.browserHoldsPlace` |
+| `hold_place.js` | **New.** Keeps your place when something above it changes size. Runs on every iPhone and iPad, and where the browser can't do it itself (`overflow-anchor`). Holds the part of a reply you are reading, so a picture above it can load. Needs `#messages`, `.turn`, `.message-wrapper.user`, `.agent-chain`, `.content`, `.older-turns` and `ui.browserHoldsPlace` |
 | `init.js` | Back-swipe guard acts only on the first history entry. Header height. Registers the image viewer. Calls `resumeChatSession()` right after `chat.load()`; `phone_alerts` relies on that order |
 | `multiline_input.js` | Detects extra lines from the text itself |
 | `components/chat_menu.js` | **New.** Phone chat menu |
@@ -282,7 +282,7 @@ Every upstream file we touch. **New** means we added the file.
 | `keyboard_viewport.js` | Ignores page zoom, which it took for the keyboard |
 | `libs/alpine-collapse.min.js` | Patched: `out()` calls its done callback. Without it the phone sidebar stays open. Patch again if upstream updates the library |
 | `renderers/markdown.js` | Marks generated images so they load lazily. Its work element lives in a document of its own, in ours it would load every picture for each word |
-| `renderers/custom_tool_views/image_tools.js` | **New.** Image card in chat. An `<img>` can't send our request header, so pictures from the addresses in `IMAGE_TOOL_VIEW_PATHS` are fetched, once each, and kept 10 s after their last use. A module that serves pictures needs its address in there |
+| `renderers/custom_tool_views/image_tools.js` | **New.** Image card in chat. An `<img>` can't send our request header, so pictures from the addresses in `IMAGE_TOOL_VIEW_PATHS` are fetched, once each, two screens before you reach them, and kept 10 s after their last use. A module that serves pictures needs its address in there |
 | `services/api.js` | `logoutWebUI()`. `simpleSocketSend()` returns whether it was sent |
 | `services/prompt_forms.js` | Form gets its prompt passed in, so several chats can each have one |
 | `services/websockets.js` | Queue, timings, `pendingPrompts`, safer end of stream. `stream_status` also brings the model. While the steps fold up at the end, `pinBottom()` leaves a chat that is still catching up to the pump |
