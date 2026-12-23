@@ -1,0 +1,318 @@
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 21:00 +08:00 harness:Claude */
+/* Ember, 17 x 10 blocks with wings: wings, tail, fire and own moves. The rest is in parts_v1.css. */
+.puppet[data-puppet="ember"] {
+    --art-smoke: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 7' shape-rendering='crispEdges'%3E%3Cpath fill='%23a8a6b4' d='M3 0h4v1h-4zM1 1h2v1h-2zM7 1h1v1h-1zM0 2h2v3h-2zM7 2h2v3h-2zM1 5h2v1h-2zM7 5h1v1h-1zM3 6h4v1h-4z'/%3E%3C/svg%3E");
+    --eye-x: 1.6;
+    --eye-x2: 6.3;
+    --eye-y: 0.8;
+    --mouth-y: 2.6;
+    --ink: #2b1b45;
+    --glint: #fff3c9;
+    --cheek: #f29ad0;
+    --mouth: transparent;
+    --grab-x: 0.9;
+    --grab-y: 0.8;
+    --raise-x: -0.8;
+    --raise-y: -5.6;
+    --side: -0.6;
+    --over: -2.2;
+}
+
+.ember-belly {
+    inset: calc(var(--px) * 0.3) calc(var(--px) * 1.8) 0;
+    background: repeating-linear-gradient(#ffd98a 0 calc(var(--px) * 0.7), #f3bd5c 0 var(--px));
+}
+
+.ember-nose {
+    inset: 25% 28% 40%;
+    background: linear-gradient(90deg, #4b3385 0 22%, transparent 22% 78%, #4b3385 78%);
+}
+
+.puppet:has(.puppet-head > *) .ember-spike {
+    visibility: hidden;
+}
+
+/* ---------- wings and tail ---------- */
+.ember-wing {
+    transform-origin: calc(var(--px) * 5.8) calc(var(--px) * 5) calc(var(--px) * -2.9);
+    rotate: 14deg;
+}
+
+.ember-wing + .ember-wing {
+    transform-origin: calc(var(--px) * 11.2) calc(var(--px) * 5) calc(var(--px) * -2.9);
+    rotate: -14deg;
+}
+
+.puppet:is([data-act="flap"], [data-act="swoop"], [data-act="glide"], [data-act="held"], [data-act="cheer"], [data-act="catch"], [data-act="leap"], [data-hang]) .ember-wing {
+    animation: ember-flap-left 0.34s ease-in-out infinite alternate;
+}
+
+.puppet:is([data-act="flap"], [data-act="swoop"], [data-act="glide"], [data-act="held"], [data-act="cheer"], [data-act="catch"], [data-act="leap"], [data-hang]) .ember-wing + .ember-wing {
+    animation-name: ember-flap-right;
+}
+
+/* folded for work and for sleep */
+.puppet:is([data-job="reading"], [data-job="writing"], [data-job="tools"], [data-job="nap"], [data-act="doze"], [data-act="hoard"]) .ember-wing {
+    rotate: -38deg;
+}
+
+.puppet:is([data-job="reading"], [data-job="writing"], [data-job="tools"], [data-job="nap"], [data-act="doze"], [data-act="hoard"]) .ember-wing + .ember-wing {
+    rotate: 38deg;
+}
+
+.ember-tail {
+    transform-origin: calc(var(--px) * 11) calc(var(--px) * 8.6) calc(var(--px) * -2.6);
+    animation: ember-tail 2.8s step-end infinite;
+}
+
+.puppet:is([data-act="chaseTail"], [data-act="held"], [data-act="dig"], [data-job="waiting"]) .ember-tail {
+    animation-duration: 0.6s;
+}
+
+/* ---------- moves ---------- */
+.puppet[data-act="flap"] .puppet-figure {
+    animation: ember-lift 1.3s ease-in-out;
+}
+
+.puppet:is([data-act="swoop"], [data-act="glide"]) .puppet-leg {
+    translate: 0 calc(var(--px) * -0.4) calc(var(--px) * -1.4);
+    animation: none !important;
+}
+
+.puppet[data-act="swoop"] .puppet-turn {
+    top: calc(var(--px) * -3.4);
+    rotate: x 10deg;
+}
+
+.puppet[data-act="puff"] {
+    --float: var(--art-smoke);
+    --float-w: 9;
+    --float-h: 7;
+}
+
+.puppet[data-act="puff"] .puppet-float {
+    animation: ember-puff 1.1s ease-out 2;
+}
+
+.puppet:is([data-act="puff"], [data-act="munch"]) .ember-jaw {
+    animation: ember-chew 0.36s step-end infinite;
+}
+
+.puppet:is([data-act="fire"], [data-act="achoo"]) { --turn: -58deg; }
+
+.puppet:is([data-act="fire"], [data-act="achoo"], [data-act="roar"], [data-act="toast"]) .ember-jaw {
+    translate: 0 calc(var(--px) * 0.7);
+}
+
+.puppet[data-act="fire"] .puppet-prop > i {
+    animation: ember-fire 1.9s step-end both;
+}
+
+.puppet[data-act="fire"] .puppet-prop > .flame-2 { animation-delay: 0.12s; }
+.puppet[data-act="fire"] .puppet-prop > .flame-3 { animation-delay: 0.24s; }
+
+.puppet[data-act="fire"] .puppet-prop {
+    animation: ember-lick 0.18s step-end infinite;
+}
+
+.puppet:is([data-act="fire"], [data-act="roar"]) .puppet-top {
+    animation: ember-inhale 1.9s ease-in-out;
+}
+
+.puppet[data-act="roar"] .puppet-top {
+    animation-duration: 1.3s;
+}
+
+.puppet[data-act="roar"] .puppet-figure {
+    animation: ember-shake 0.12s step-end 0.35s 6;
+}
+
+.puppet[data-act="chaseTail"] .puppet-turn {
+    animation: puppet-spin 0.85s linear 2;
+}
+
+.puppet[data-act="chaseTail"] .puppet-leg {
+    animation: puppet-step 0.2s step-end infinite;
+}
+
+/* ah… ah… */
+.puppet[data-act="tickle"] .puppet-top {
+    animation: ember-tickle 1.7s ease-out;
+}
+
+.puppet:is([data-act="tickle"], [data-act="achoo"], [data-act="hoard"]) .puppet-eye {
+    height: calc(var(--px) * 0.5);
+    margin-top: calc(var(--px) * 0.9);
+    background: var(--ink);
+}
+
+.puppet[data-act="achoo"] .puppet-figure {
+    animation: ember-recoil 1.1s ease-out;
+}
+
+.puppet[data-act="achoo"] .puppet-prop {
+    animation: ember-burst 1.1s step-end both;
+}
+
+/* ---------- secrets ---------- */
+.puppet[data-act="toast"] { --turn: -50deg; }
+
+.puppet[data-act="toast"] .puppet-arm {
+    translate: calc(var(--px) * 2.6) calc(var(--px) * 0.8) calc(var(--px) * 3);
+}
+
+.puppet[data-act="toast"] .puppet-arm:nth-child(2) {
+    translate: calc(var(--px) * -2.6) calc(var(--px) * 0.8) calc(var(--px) * 3);
+}
+
+.puppet[data-act="toast"] .toasted {
+    animation: ember-toasted 2.6s step-end both;
+}
+
+.puppet[data-act="toast"] :is(.flame-1, .flame-2) {
+    animation: ember-gas 0.9s step-end 3 both;
+}
+
+/* on top of it all */
+.puppet:is([data-act="hoard"], [data-job="nap"], [data-act="doze"]) .puppet-turn > .puppet-leg {
+    visibility: hidden;
+}
+
+.puppet[data-act="hoard"] .coin-glint {
+    animation: ember-glint 0.7s step-end infinite;
+}
+
+.puppet[data-act="hoard"] .puppet-top {
+    top: calc(var(--px) * 0.4);
+}
+
+.puppet[data-act="dig"] { --turn: -40deg; }
+
+.puppet[data-act="dig"] {
+    --float: var(--art-crumbs);
+    --float-w: 11;
+    --float-h: 5;
+}
+
+.puppet[data-act="dig"] .puppet-float {
+    left: 78%;
+    bottom: 10%;
+    animation: ember-dirt 0.48s ease-out infinite;
+}
+
+.puppet[data-act="dig"] .puppet-top {
+    rotate: x -22deg;
+}
+
+.puppet[data-act="dig"] .puppet-arm {
+    transition: none;
+    animation: ember-dig 0.24s step-end infinite;
+}
+
+.puppet[data-act="dig"] .puppet-arm:nth-child(2) {
+    animation-delay: -0.12s;
+}
+
+/* ---------- keyframes ---------- */
+@keyframes ember-flap-left {
+    from { rotate: 34deg; }
+    to { rotate: -26deg; }
+}
+
+@keyframes ember-flap-right {
+    from { rotate: -34deg; }
+    to { rotate: 26deg; }
+}
+
+@keyframes ember-tail {
+    0% { rotate: 0deg; }
+    25% { rotate: 7deg; }
+    50% { rotate: 0deg; }
+    75% { rotate: -9deg; }
+}
+
+@keyframes ember-lift {
+    0%, 100% { transform: none; }
+    30% { transform: translateY(calc(var(--px) * -4)); }
+    50% { transform: translateY(calc(var(--px) * -3)); }
+    72% { transform: translateY(calc(var(--px) * -5)); }
+}
+
+@keyframes ember-puff {
+    0% { opacity: 0; transform: translate(0, calc(var(--px) * 5)) scale(0.4); }
+    25% { opacity: 1; }
+    100% { opacity: 0; transform: translate(calc(var(--px) * -2), calc(var(--px) * -4)) scale(1.5); }
+}
+
+@keyframes ember-chew {
+    50% { translate: 0 calc(var(--px) * 0.6); }
+}
+
+@keyframes ember-fire {
+    0% { visibility: hidden; }
+    22% { visibility: visible; }
+    74%, 100% { visibility: hidden; }
+}
+
+@keyframes ember-lick {
+    50% { scale: 1.12 0.9 1.06; }
+}
+
+@keyframes ember-inhale {
+    0%, 100% { rotate: x 0deg; }
+    18% { rotate: x 18deg; }
+    30%, 74% { rotate: x -10deg; }
+}
+
+@keyframes ember-shake {
+    0% { transform: translateX(-1px); }
+    50% { transform: translateX(1px); }
+}
+
+@keyframes ember-tickle {
+    0% { rotate: x 0deg; }
+    30% { rotate: x 10deg; }
+    45% { rotate: x 5deg; }
+    75% { rotate: x 20deg; }
+    85% { rotate: x 14deg; }
+    100% { rotate: x 26deg; }
+}
+
+@keyframes ember-recoil {
+    0% { transform: scale(1.12, 0.84); }
+    25% { transform: translate(calc(var(--px) * 2), calc(var(--px) * -2)); }
+    60%, 100% { transform: none; }
+}
+
+@keyframes ember-burst {
+    0% { visibility: visible; scale: 1.15; }
+    12% { visibility: visible; scale: 0.9; }
+    24% { visibility: visible; scale: 1.1; }
+    40%, 100% { visibility: hidden; }
+}
+
+@keyframes ember-toasted {
+    0% { visibility: hidden; }
+    99%, 100% { visibility: visible; }
+}
+
+@keyframes ember-gas {
+    0% { visibility: visible; }
+    25% { visibility: visible; scale: 0.8; }
+    50% { visibility: visible; scale: 1.1; }
+    70%, 100% { visibility: hidden; }
+}
+
+@keyframes ember-glint {
+    50% { opacity: 0.4; }
+}
+
+@keyframes ember-dirt {
+    0% { opacity: 1; transform: translate(0, calc(var(--px) * 1)) scale(0.6); }
+    100% { opacity: 0; transform: translate(calc(var(--px) * 4), calc(var(--px) * -4)) scale(1.2); }
+}
+
+@keyframes ember-dig {
+    0% { translate: calc(var(--px) * 1.4) calc(var(--px) * 1.8) calc(var(--px) * 2.6); }
+    50% { translate: calc(var(--px) * 1.4) calc(var(--px) * 0.4) calc(var(--px) * 1); }
+}

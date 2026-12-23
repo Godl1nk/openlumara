@@ -1,0 +1,257 @@
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 20:45 +08:00 harness:Claude */
+/* Bolt, 12 x 11 blocks: screen, antenna, jets and its own moves. The rest is in parts_v1.css. */
+.puppet[data-puppet="bolt"] {
+    --eye-x: 1.9;
+    --eye-x2: 5.8;
+    --eye-y: 1.4;
+    --mouth-x: 3.6;
+    --mouth-y: 3.3;
+    --ink: #7df0ff;
+    --glint: #ecfdff;
+    --cheek: #ff8fb1;
+    --mouth: #7df0ff;
+    --grab-x: 1.1;
+    --grab-y: 0.6;
+    --grab-z: 2.8;
+    --raise-x: -1.2;
+    --raise-y: -5.8;
+    --side: -0.6;
+    --over: -1.6;
+}
+
+.bolt-screen {
+    inset: calc(var(--px) * 0.6);
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0 30%, transparent 30%), #16202c;
+}
+
+.bolt-heart {
+    inset: calc(var(--px) * 0.9) calc(var(--px) * 2.8) calc(var(--px) * 0.7);
+    background: linear-gradient(90deg, #4fd08a 0 30%, transparent 30% 38%, #ffb347 38% 68%, transparent 68% 76%, #ff6b6b 76%);
+}
+
+.bolt-head {
+    transform-origin: calc(var(--px) * 6) 50% 0;
+}
+
+/* a hat goes where the antenna is */
+.puppet:has(.puppet-head > *) .bolt-antenna,
+.bolt-flame {
+    visibility: hidden;
+}
+
+.bolt-tip > b {
+    animation: bolt-blink 2.4s step-end infinite;
+}
+
+.puppet:is([data-act="blip"], [data-act="launch"], [data-job="thinking"], [data-job="waiting"]) .bolt-tip > b {
+    animation-duration: 0.4s;
+}
+
+/* ---------- jets ---------- */
+.puppet:is([data-act="glide"], [data-act="hover"], [data-act="leap"], [data-act="held"]) .bolt-flame {
+    visibility: visible;
+    animation: bolt-flicker 0.16s step-end infinite;
+}
+
+.puppet:is([data-act="glide"], [data-act="hover"]) .puppet-stage {
+    --below: 24px;
+}
+
+.puppet:is([data-act="glide"], [data-act="hover"]) .puppet-arm {
+    translate: 0 calc(var(--px) * 0.6) calc(var(--px) * -1.4);
+}
+
+.puppet[data-act="hover"] .puppet-turn {
+    top: calc(var(--px) * -4);
+}
+
+.puppet:is([data-act="hover"], [data-act="glide"]) .puppet-leg {
+    animation: none !important;
+}
+
+/* ---------- moves ---------- */
+.puppet[data-act="scan"] .puppet-prop {
+    animation: bolt-scan 1.3s ease-in-out 2;
+}
+
+.puppet[data-act="spinHead"] .bolt-head {
+    animation: puppet-spin 0.7s ease-in-out 2;
+}
+
+.puppet[data-act="blip"] {
+    --float: var(--art-note);
+    --float-w: 7;
+    --float-h: 7;
+}
+
+.puppet[data-act="blip"] .puppet-float {
+    animation: puppet-note 1s ease-out;
+}
+
+.puppet:is([data-act="blip"], [data-act="spinHead"]) .puppet-arm {
+    translate: calc(var(--px) * -0.6) calc(var(--px) * -1);
+}
+
+.puppet:is([data-act="blip"], [data-act="spinHead"]) .puppet-arm:nth-child(2) {
+    translate: calc(var(--px) * 0.6) calc(var(--px) * -1);
+}
+
+.puppet[data-act="glitch"] .puppet-figure {
+    animation: bolt-glitch 0.3s step-end 3;
+}
+
+.puppet[data-act="glitch"] .bolt-head {
+    animation: bolt-jerk 0.3s step-end 3;
+}
+
+/* off, a bar that fills, on again */
+.puppet[data-act="reboot"] .puppet-top {
+    animation: bolt-slump 3.4s ease-in-out;
+}
+
+.puppet[data-act="reboot"] .puppet-eye {
+    animation: bolt-dark 3.4s step-end;
+}
+
+.puppet[data-act="reboot"] .bolt-screen::after {
+    content: "";
+    position: absolute;
+    inset: 45% 14%;
+    height: calc(var(--px) * 0.8);
+    background: var(--ink);
+    transform-origin: left;
+    animation: bolt-load 3.4s steps(8) both;
+}
+
+/* shakes, goes, thinks better of it */
+.puppet[data-act="launch"] :is(.puppet-figure, .puppet-bubble) {
+    animation: bolt-launch 3.4s ease-in-out;
+}
+
+.puppet[data-act="launch"] .bolt-flame {
+    animation: bolt-ignite 0.16s step-end 1.1s 14;
+}
+
+.puppet[data-act="moonwalk"][data-walk="left"] { --turn: 62deg; }
+.puppet[data-act="moonwalk"][data-walk="right"] { --turn: -62deg; }
+
+/* ---------- secrets ---------- */
+.puppet:is([data-act="charge"], [data-act="print"]) .puppet-arm {
+    translate: calc(var(--px) * 1.1) calc(var(--px) * 0.4) calc(var(--px) * 2.8);
+}
+
+.puppet:is([data-act="charge"], [data-act="print"]) .puppet-arm:nth-child(2) {
+    translate: calc(var(--px) * -1.1) calc(var(--px) * 0.4) calc(var(--px) * 2.8);
+}
+
+.puppet[data-act="charge"] .cell-1 { animation: bolt-fill 0.9s step-end; }
+.puppet[data-act="charge"] .cell-2 { animation: bolt-fill 1.8s step-end; }
+.puppet[data-act="charge"] .cell-3 { animation: bolt-fill 2.8s step-end; }
+
+.puppet[data-act="print"] .puppet-prop {
+    transform-origin: 0 calc(var(--px) * -1.8);
+    animation: bolt-print 4s steps(9) both;
+}
+
+.puppet[data-act="juggle"] .puppet-prop > i {
+    animation: bolt-juggle 1.2s linear 3;
+}
+
+.puppet[data-act="juggle"] .puppet-prop > .nut-2 { animation-delay: -0.4s; }
+.puppet[data-act="juggle"] .puppet-prop > .nut-3 { animation-delay: -0.8s; }
+
+.puppet[data-act="juggle"] .puppet-arm {
+    transition: none;
+    animation: bolt-toss 0.4s step-end 9;
+}
+
+.puppet[data-act="juggle"] .puppet-arm:nth-child(2) {
+    animation-delay: -0.2s;
+}
+
+.puppet:is([data-job="nap"], [data-act="doze"]) .dock-light {
+    animation: bolt-pulse 2s step-end infinite;
+}
+
+/* ---------- keyframes ---------- */
+@keyframes bolt-blink {
+    0% { opacity: 1; }
+    12% { opacity: 0.6; }
+}
+
+@keyframes bolt-flicker {
+    50% { scale: 0.8 0.6 0.8; }
+}
+
+@keyframes bolt-ignite {
+    0% { visibility: visible; }
+    50% { visibility: visible; scale: 0.8 0.6 0.8; }
+}
+
+@keyframes bolt-scan {
+    0%, 100% { translate: 0; }
+    50% { translate: 0 calc(var(--px) * 3.6); }
+}
+
+@keyframes bolt-glitch {
+    0% { transform: translateX(calc(var(--px) * -0.8)); }
+    33% { transform: translateX(calc(var(--px) * 0.8)) skewX(8deg); }
+    66% { transform: translateY(calc(var(--px) * -0.5)); }
+}
+
+@keyframes bolt-jerk {
+    0% { rotate: y 25deg; }
+    50% { rotate: y -30deg; }
+}
+
+@keyframes bolt-slump {
+    0%, 90%, 100% { translate: 0; rotate: x 0deg; }
+    12%, 74% { translate: 0 calc(var(--px) * 0.8); rotate: x -12deg; }
+}
+
+@keyframes bolt-dark {
+    0% { opacity: 1; }
+    10% { opacity: 0; }
+    80% { opacity: 1; }
+    84% { opacity: 0; }
+    88% { opacity: 1; }
+}
+
+@keyframes bolt-load {
+    0%, 20% { opacity: 1; transform: scaleX(0); }
+    70% { opacity: 1; transform: scaleX(1); }
+    78%, 100% { opacity: 0; transform: scaleX(1); }
+}
+
+@keyframes bolt-launch {
+    0%, 30%, 100% { transform: none; }
+    8%, 18%, 26% { transform: translateX(calc(var(--px) * -0.4)); }
+    12%, 22% { transform: translateX(calc(var(--px) * 0.4)); }
+    34% { transform: scale(1.06, 0.92); }
+    56%, 70% { transform: translateY(calc(var(--px) * -9)); }
+    63% { transform: translateY(calc(var(--px) * -8)); }
+}
+
+@keyframes bolt-fill {
+    0% { visibility: hidden; }
+}
+
+@keyframes bolt-print {
+    0% { transform: scaleY(0); }
+    45%, 100% { transform: scaleY(1); }
+}
+
+@keyframes bolt-juggle {
+    0%, 100% { translate: calc(var(--px) * -4) calc(var(--px) * 3); animation-timing-function: ease-out; }
+    30% { translate: calc(var(--px) * -1.4) calc(var(--px) * -3.4); animation-timing-function: ease-in; }
+    60% { translate: calc(var(--px) * 4) calc(var(--px) * 3); animation-timing-function: linear; }
+}
+
+@keyframes bolt-toss {
+    0% { translate: 0 calc(var(--px) * -0.6) calc(var(--px) * 2); }
+    50% { translate: 0 calc(var(--px) * 0.6) calc(var(--px) * 2); }
+}
+
+@keyframes bolt-pulse {
+    50% { opacity: 0.25; }
+}

@@ -1,0 +1,124 @@
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 21:30 +08:00 harness:Claude */
+/* Clawd, 13 x 9 blocks: what only he does. The rest is in parts_v1.css. */
+/* every block of his body shows a little */
+.clawd-body > b {
+    background-image: repeating-conic-gradient(rgba(255, 255, 255, 0.07) 0 25%, transparent 0 50%);
+    background-size: calc(var(--px) * 2) calc(var(--px) * 2);
+}
+
+/* ---------- moves ---------- */
+/* every part goes its own way, then snaps back */
+.puppet[data-act="popApart"] :is(.puppet-leg, .puppet-arm, .clawd-body) {
+    transition: none;
+    animation: clawd-pop 2.6s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+.puppet[data-act="popApart"] .puppet-leg { --pop-x: -3; --pop-y: 0.6; --pop-turn: -70deg; }
+.puppet[data-act="popApart"] .puppet-leg:nth-child(2) { --pop-x: -1.4; --pop-y: -1; --pop-turn: 50deg; }
+.puppet[data-act="popApart"] .puppet-leg:nth-child(3) { --pop-x: 1.4; --pop-y: -1; --pop-turn: -50deg; }
+.puppet[data-act="popApart"] .puppet-leg:nth-child(4) { --pop-x: 3; --pop-y: 0.6; --pop-turn: 70deg; }
+.puppet[data-act="popApart"] .puppet-arm { --pop-x: -2.6; --pop-y: -4; --pop-turn: 90deg; }
+.puppet[data-act="popApart"] .puppet-arm:nth-child(2) { --pop-x: 2.6; --pop-y: -4; --pop-turn: -90deg; }
+.puppet[data-act="popApart"] .clawd-body { --pop-x: 0; --pop-y: -5; --pop-turn: 0deg; }
+
+.puppet[data-act="toss"] .puppet-prop > i {
+    animation: clawd-toss 1.2s linear 3;
+}
+
+.puppet[data-act="toss"] .puppet-prop > .ball-2 { animation-delay: -0.4s; }
+.puppet[data-act="toss"] .puppet-prop > .ball-3 { animation-delay: -0.8s; }
+
+.puppet[data-act="toss"] .puppet-arm {
+    transition: none;
+    animation: clawd-throw 0.4s step-end 9;
+}
+
+.puppet[data-act="toss"] .puppet-arm:nth-child(2) {
+    animation-delay: -0.2s;
+}
+
+/* claws */
+.puppet:is([data-act="snip"], [data-act="scuttle"]) .puppet-arm {
+    transition: none;
+    animation: clawd-snip 0.3s step-end infinite !important;
+}
+
+.puppet[data-act="scuttle"][data-walk] { --turn: -6deg; }
+
+.puppet[data-act="scuttle"] .puppet-leg {
+    animation-duration: 0.18s !important;
+}
+
+.puppet[data-act="stack"] .puppet-stage {
+    overflow: visible;
+}
+
+.puppet[data-act="stack"] { --turn: -40deg; }
+.puppet[data-act="stack"] .floor-1 { animation: clawd-place-1 5.2s step-end; }
+.puppet[data-act="stack"] .floor-2 { animation: clawd-place-2 5.2s step-end; }
+.puppet[data-act="stack"] .floor-3 { animation: clawd-place-3 5.2s step-end; }
+.puppet[data-act="stack"] .floor-4 { animation: clawd-place-4 5.2s step-end; }
+
+.puppet[data-act="stack"] .puppet-prop {
+    transform-origin: calc(var(--px) * -8.5) calc(var(--px) * 4);
+    animation: clawd-topple 5.2s ease-in;
+}
+
+.puppet[data-act="stack"] .puppet-arm:first-child {
+    transition: none;
+    animation: clawd-build 0.95s step-end 4;
+}
+
+/* ---------- keyframes ---------- */
+@keyframes clawd-pop {
+    0%, 100% { translate: 0; rotate: 0deg; }
+    22%, 62% { translate: calc(var(--px) * var(--pop-x)) calc(var(--px) * var(--pop-y)); rotate: var(--pop-turn); }
+}
+
+@keyframes clawd-toss {
+    0%, 100% { translate: calc(var(--px) * -4) calc(var(--px) * 3); animation-timing-function: ease-out; }
+    30% { translate: calc(var(--px) * -1.4) calc(var(--px) * -4.4); animation-timing-function: ease-in; }
+    60% { translate: calc(var(--px) * 4) calc(var(--px) * 3); animation-timing-function: linear; }
+}
+
+@keyframes clawd-throw {
+    0% { translate: 0 calc(var(--px) * -0.6) calc(var(--px) * 2.4); }
+    50% { translate: 0 calc(var(--px) * 0.8) calc(var(--px) * 2.4); }
+}
+
+@keyframes clawd-snip {
+    0% { translate: 0 calc(var(--px) * -2.4); }
+    50% { translate: 0 calc(var(--px) * -1.6) calc(var(--px) * 1); }
+}
+
+@keyframes clawd-place-1 {
+    0% { visibility: hidden; }
+    10% { visibility: visible; }
+}
+
+@keyframes clawd-place-2 {
+    0% { visibility: hidden; }
+    28% { visibility: visible; }
+}
+
+@keyframes clawd-place-3 {
+    0% { visibility: hidden; }
+    46% { visibility: visible; }
+}
+
+@keyframes clawd-place-4 {
+    0% { visibility: hidden; }
+    64% { visibility: visible; }
+}
+
+@keyframes clawd-build {
+    0% { translate: calc(var(--px) * -0.4) calc(var(--px) * 1) calc(var(--px) * 1); }
+    40% { translate: calc(var(--px) * -1.4) calc(var(--px) * -2) calc(var(--px) * 1); }
+}
+
+@keyframes clawd-topple {
+    0%, 78% { rotate: 0deg; }
+    84% { rotate: -4deg; }
+    88% { rotate: 5deg; }
+    100% { rotate: -88deg; }
+}

@@ -1,0 +1,433 @@
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 20:00 +08:00 harness:Claude */
+/* How arms, legs and faces move, the same for every puppet that has them: .puppet-top with first its
+   left and its right .puppet-arm, .puppet-leg, and .puppet-face with two .puppet-eye on it.
+   A block's transform is its place, so parts are moved with translate and rotate.
+   A puppet says in blocks where its parts are, see .puppet below. */
+.puppet {
+    /* on the front of .puppet-face */
+    --eye-x: 1.8;
+    --eye-x2: 6.1;
+    --eye-y: 1.8;
+    --mouth-x: 3.7;
+    --mouth-y: 4;
+    --ink: #2a1611;
+    --glint: #ffe6da;
+    --cheek: #f7b8a2;
+    --mouth: #7a2f20;
+    /* from where its left arm hangs to a thing held with both hands; the right arm mirrors it */
+    --grab-x: 1.8;
+    --grab-y: 1.4;
+    --grab-z: 3;
+    /* from where its right arm hangs to a thing held over its head */
+    --raise-x: -1.6;
+    --raise-y: -4;
+    --raise-z: 2.4;
+    /* arms in the air */
+    --lift: -3;
+    /* moves a prop into its right hand, over its head, and to its mouth */
+    --side: 0;
+    --over: 0;
+    --sip-y: -0.6;
+}
+
+.puppet-top {
+    transform-origin: bottom;
+    animation: puppet-breathe 3.4s step-end infinite;
+}
+
+.puppet-arm {
+    transition: translate 0.16s ease-out;
+}
+
+/* a transition on its way when an animation starts would keep that off the graphics card */
+.puppet:is([data-walk="up"], [data-walk="down"], [data-act="wave"], [data-act="sip"], [data-act="dance"], [data-job="writing"], [data-job="waiting"]) .puppet-arm {
+    transition: none;
+}
+
+.puppet:is([data-act="sip"], [data-act="blow"], [data-job="tools"]) .puppet-prop {
+    left: calc(var(--side) * var(--px));
+}
+
+.puppet:is([data-act="trophy"], [data-job="mail"]) .puppet-prop {
+    left: calc(var(--side) * var(--px));
+    top: calc(var(--over) * var(--px));
+}
+
+/* ---------- face ---------- */
+.puppet-eye {
+    top: calc(var(--px) * var(--eye-y));
+    left: calc(var(--px) * var(--eye-x));
+    width: calc(var(--px) * 1.1);
+    height: calc(var(--px) * 1.9);
+    background: linear-gradient(var(--glint) 0 0) 0 0 / 45% 28% no-repeat, var(--ink);
+    transform: translate(calc(var(--look-x, 0) * var(--px) * 0.35), calc(var(--look-y, 0) * var(--px) * 0.35));
+    transition: transform 0.11s ease-out;
+}
+
+.puppet-eye + .puppet-eye {
+    left: calc(var(--px) * var(--eye-x2));
+}
+
+/* cheeks for when it is happy, a mouth for when it is full */
+.puppet-face > b:first-child::before,
+.puppet-face > b:first-child::after {
+    content: "";
+    position: absolute;
+    top: calc(var(--px) * var(--mouth-y));
+    height: calc(var(--px) * 0.7);
+    opacity: 0;
+}
+
+.puppet-face > b:first-child::after {
+    inset-inline: calc(var(--px) * 0.8);
+    background:
+        linear-gradient(var(--cheek) 0 0) left / calc(var(--px) * 1.5) 100% no-repeat,
+        linear-gradient(var(--cheek) 0 0) right / calc(var(--px) * 1.5) 100% no-repeat;
+    transition: opacity 0.16s ease;
+}
+
+.puppet-face > b:first-child::before {
+    left: calc(var(--px) * var(--mouth-x));
+    width: calc(var(--px) * 1.6);
+    background: var(--mouth);
+}
+
+.puppet:is(:hover, [data-act="cheer"], [data-act="love"], [data-act="dance"], [data-act="munch"], [data-act="trophy"]):not([data-job="nap"]) .puppet-face > b:first-child::after {
+    opacity: 1;
+}
+
+.puppet:is([data-blink], [data-job="nap"], [data-act="doze"], [data-act="stretch"]) .puppet-eye {
+    height: calc(var(--px) * 0.5);
+    margin-top: calc(var(--px) * 0.9);
+    background: var(--ink);
+}
+
+/* ^ ^ and x x */
+.puppet:is([data-act="cheer"], [data-act="love"], [data-act="dance"], [data-act="trophy"], [data-act="dizzy"]) .puppet-eye {
+    --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5 3' shape-rendering='crispEdges'%3E%3Cpath d='M2 0h1v1H2zM1 1h3v1H1zM0 2h2v1H0zM3 2h2v1H3z'/%3E%3C/svg%3E");
+    width: calc(var(--px) * 2);
+    height: calc(var(--px) * 1.2);
+    margin: calc(var(--px) * 0.4) calc(var(--px) * -0.45);
+    background: var(--ink);
+    -webkit-mask: var(--shape) center / 100% 100% no-repeat;
+    mask: var(--shape) center / 100% 100% no-repeat;
+    transform: none;
+    transition: none;
+}
+
+.puppet[data-act="dizzy"] .puppet-eye {
+    --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5 5' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1H0zM4 0h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM2 2h1v1H2zM1 3h1v1H1zM3 3h1v1H3zM0 4h1v1H0zM4 4h1v1H4z'/%3E%3C/svg%3E");
+    height: calc(var(--px) * 2);
+    margin-top: 0;
+}
+
+/* wide open */
+.puppet:is([data-act="held"], [data-act="startle"], [data-act="catch"], [data-act="leap"]) .puppet-eye {
+    height: calc(var(--px) * 2.5);
+    margin-top: calc(var(--px) * -0.4);
+}
+
+/* ---------- walking and climbing ---------- */
+.puppet[data-walk]:not([data-act="skate"], [data-act="glide"]) .puppet-top {
+    animation: puppet-breathe 0.3s step-end infinite;
+}
+
+.puppet[data-walk]:not([data-act="skate"], [data-act="glide"]) .puppet-leg {
+    animation: puppet-step 0.3s step-end infinite;
+}
+
+.puppet[data-walk]:not([data-act="skate"], [data-act="glide"]) .puppet-leg:nth-child(even) {
+    animation-delay: -0.15s;
+}
+
+/* hand over hand */
+.puppet:is([data-walk="up"], [data-walk="down"]):not([data-act="glide"]) .puppet-arm {
+    animation: puppet-swing 0.4s step-end infinite;
+}
+
+.puppet:is([data-walk="up"], [data-walk="down"]):not([data-act="glide"]) .puppet-arm:nth-child(2) {
+    animation-delay: -0.2s;
+}
+
+/* ---------- moves ---------- */
+.puppet:is([data-act="cheer"], [data-act="held"], [data-act="catch"], [data-act="leap"], [data-act="stretch"], [data-hang]) .puppet-arm {
+    translate: 0 calc(var(--px) * var(--lift));
+}
+
+.puppet:is([data-act="held"], [data-hang]) .puppet-leg {
+    animation: puppet-kick 0.36s step-end infinite;
+}
+
+.puppet:is([data-act="held"], [data-hang]) .puppet-leg:nth-child(even) {
+    animation-delay: -0.18s;
+}
+
+/* it watches its feet */
+.puppet[data-act="stomp"] .puppet-eye {
+    transform: translateY(var(--px));
+}
+
+.puppet[data-act="catch"] {
+    --look-y: -1 !important;
+}
+
+.puppet[data-act="glance"] .puppet-turn {
+    animation: puppet-glance 1.3s ease-in-out;
+}
+
+.puppet[data-act="wave"] .puppet-arm:nth-child(2) {
+    animation: puppet-wave 0.42s step-end 3;
+}
+
+.puppet[data-act="stretch"] .puppet-figure {
+    animation: puppet-stretch 1.4s ease-in-out;
+}
+
+.puppet[data-act="sip"] .puppet-prop {
+    animation: puppet-sip 2.8s step-end;
+}
+
+.puppet[data-act="sip"] .puppet-arm:nth-child(2) {
+    translate: calc(var(--px) * -1) 0 calc(var(--px) * 3);
+    animation: puppet-sip-arm 2.8s step-end;
+}
+
+.puppet[data-act="dance"] {
+    --float: var(--art-note);
+    --float-w: 7;
+    --float-h: 7;
+}
+
+.puppet[data-act="dance"] .puppet-float {
+    animation: puppet-note 0.8s ease-out 3;
+}
+
+.puppet[data-act="dance"] .puppet-turn {
+    animation: puppet-sway 0.8s ease-in-out 3;
+}
+
+.puppet[data-act="dance"] .puppet-arm {
+    animation: puppet-swing 0.4s step-end 6;
+}
+
+.puppet[data-act="dance"] .puppet-arm:nth-child(2) {
+    animation-delay: -0.2s;
+}
+
+/* one arm up */
+.puppet:is([data-act="send"], [data-act="trophy"], [data-job="mail"]) .puppet-arm:nth-child(2) {
+    translate: calc(var(--px) * var(--raise-x)) calc(var(--px) * var(--raise-y)) calc(var(--px) * var(--raise-z));
+}
+
+.puppet[data-job="mail"] .puppet-top {
+    rotate: -4deg;
+}
+
+/* ---------- jobs ---------- */
+/* both hands on what it holds */
+.puppet:is([data-job="reading"], [data-job="writing"], [data-act="munch"]) .puppet-arm {
+    translate: calc(var(--px) * var(--grab-x)) calc(var(--px) * var(--grab-y)) calc(var(--px) * var(--grab-z));
+}
+
+.puppet:is([data-job="reading"], [data-job="writing"], [data-act="munch"]) .puppet-arm:nth-child(2) {
+    translate: calc(var(--px) * -1 * var(--grab-x)) calc(var(--px) * var(--grab-y)) calc(var(--px) * var(--grab-z));
+}
+
+.puppet[data-job="reading"] .puppet-prop {
+    animation: puppet-page 2.6s step-end infinite;
+}
+
+.puppet:is([data-job="reading"], [data-job="writing"]) .puppet-eye {
+    animation: puppet-read 1.8s step-end infinite;
+}
+
+.puppet[data-job="writing"] .puppet-arm {
+    animation: puppet-type 0.36s step-end infinite;
+}
+
+.puppet[data-job="writing"] .puppet-arm:nth-child(2) {
+    animation-name: puppet-type-right;
+    animation-delay: -0.18s;
+}
+
+.puppet[data-job="thinking"]:not([data-walk]) .puppet-eye {
+    animation: puppet-ponder 3.2s step-end infinite;
+}
+
+/* a hand on its chin, a foot tapping */
+.puppet[data-job="thinking"]:not([data-walk]) .puppet-arm:nth-child(2) {
+    translate: calc(var(--px) * (-3 - var(--side))) calc(var(--px) * 1.6) calc(var(--px) * 2.6);
+}
+
+.puppet[data-job="thinking"]:not([data-walk]) .puppet-leg:first-child {
+    animation: puppet-step 0.7s step-end infinite;
+}
+
+.puppet[data-job="tools"] {
+    --float: var(--art-sparks);
+    --float-w: 7;
+    --float-h: 5;
+}
+
+.puppet[data-job="tools"] .puppet-prop {
+    transform-origin: calc(var(--px) * 5.7) calc(var(--px) * -0.4);
+    animation: puppet-hammer 0.8s step-end infinite;
+}
+
+.puppet[data-job="tools"] .puppet-arm:nth-child(2) {
+    translate: calc(var(--px) * -0.4) 0 calc(var(--px) * 2.4);
+}
+
+.puppet[data-job="tools"] .puppet-float {
+    left: calc((var(--hands-x) + 9 + var(--side)) * var(--px));
+    bottom: 0;
+    animation: puppet-strike 0.8s step-end infinite;
+}
+
+.puppet[data-job="waiting"] .puppet-arm:nth-child(2) {
+    animation: puppet-wave 0.55s step-end infinite;
+}
+
+/* down into the blanket */
+.puppet:is([data-job="nap"], [data-act="doze"]) .puppet-top {
+    top: calc(var(--px) * 1.2);
+    animation-duration: 5s;
+}
+
+.puppet:is([data-job="nap"], [data-act="doze"]) .puppet-eye {
+    transform: none;
+}
+
+/* ---------- secrets ---------- */
+.puppet[data-act="munch"] .puppet-face > b:first-child::before {
+    opacity: 1;
+    animation: puppet-chew 0.3s step-end infinite;
+}
+
+.puppet[data-act="munch"] .puppet-prop {
+    animation: puppet-bite 1s step-end 3;
+}
+
+.puppet:is([data-act="angle"], [data-act="blow"]) .puppet-arm:nth-child(2) {
+    translate: calc(var(--px) * -1) 0 calc(var(--px) * 2.6);
+}
+
+.puppet[data-act="angle"] .puppet-arm:first-child {
+    translate: calc(var(--px) * 2) 0 calc(var(--px) * 2.6);
+}
+
+.puppet[data-act="angle"] .puppet-eye {
+    transform: translateY(calc(var(--px) * 0.6));
+}
+
+/* arms out for balance */
+.puppet[data-act="skate"] .puppet-arm {
+    translate: calc(var(--px) * -0.6) calc(var(--px) * -1);
+}
+
+.puppet[data-act="skate"] .puppet-arm:nth-child(2) {
+    translate: calc(var(--px) * 0.6) calc(var(--px) * -1);
+}
+
+/* ---------- keyframes ---------- */
+@keyframes puppet-breathe {
+    50% { translate: 0 calc(var(--px) * 0.3); }
+}
+
+@keyframes puppet-step {
+    50% { translate: 0 calc(var(--px) * -1); }
+}
+
+@keyframes puppet-kick {
+    0% { translate: calc(var(--px) * -0.4) 0; }
+    50% { translate: calc(var(--px) * 0.4) calc(var(--px) * 0.4); }
+}
+
+@keyframes puppet-glance {
+    0%, 100% { rotate: y 0deg; }
+    20%, 45% { rotate: y -34deg; }
+    65%, 85% { rotate: y 52deg; }
+}
+
+@keyframes puppet-ponder {
+    0% { translate: calc(var(--px) * 0.4) calc(var(--px) * -0.7); }
+    45% { translate: calc(var(--px) * -0.7) calc(var(--px) * -0.7); }
+    80% { translate: 0 calc(var(--px) * -0.7); }
+}
+
+@keyframes puppet-read {
+    0% { translate: calc(var(--px) * -0.7) calc(var(--px) * 0.4); }
+    25% { translate: calc(var(--px) * -0.3) calc(var(--px) * 0.4); }
+    50% { translate: calc(var(--px) * 0.1) calc(var(--px) * 0.4); }
+    75% { translate: calc(var(--px) * 0.5) calc(var(--px) * 0.4); }
+}
+
+@keyframes puppet-wave {
+    0% { translate: 0 calc(var(--px) * var(--lift)); }
+    50% { translate: 0 calc(var(--px) * (var(--lift) + 1.4)); }
+}
+
+@keyframes puppet-swing {
+    0% { translate: 0 calc(var(--px) * var(--lift)); }
+    50% { translate: 0 var(--px); }
+}
+
+@keyframes puppet-type {
+    50% { translate: calc(var(--px) * var(--grab-x)) calc(var(--px) * (var(--grab-y) - 0.7)) calc(var(--px) * var(--grab-z)); }
+}
+
+@keyframes puppet-type-right {
+    50% { translate: calc(var(--px) * -1 * var(--grab-x)) calc(var(--px) * (var(--grab-y) - 0.7)) calc(var(--px) * var(--grab-z)); }
+}
+
+@keyframes puppet-stretch {
+    0%, 100% { transform: none; }
+    35%, 70% { transform: scale(0.94, 1.16); }
+}
+
+@keyframes puppet-sway {
+    0%, 100% { rotate: y -30deg; translate: calc(var(--px) * -1); }
+    25%, 75% { translate: 0 calc(var(--px) * -0.8); }
+    50% { rotate: y 60deg; translate: var(--px); }
+}
+
+@keyframes puppet-note {
+    0% { opacity: 0; transform: translate(calc(var(--px) * 2), var(--px)); }
+    20% { opacity: 1; }
+    100% { opacity: 0; transform: translate(calc(var(--px) * 5), calc(var(--px) * -3)); }
+}
+
+@keyframes puppet-sip {
+    30% { translate: calc(var(--px) * (-4 - var(--side))) calc(var(--px) * var(--sip-y)); }
+    70% { translate: none; }
+}
+
+@keyframes puppet-sip-arm {
+    30% { translate: calc(var(--px) * (-3.4 - var(--side))) calc(var(--px) * var(--sip-y)) calc(var(--px) * 3); }
+    70% { translate: calc(var(--px) * -1) 0 calc(var(--px) * 3); }
+}
+
+@keyframes puppet-page {
+    50% { translate: 0 calc(var(--px) * -0.3); }
+}
+
+@keyframes puppet-hammer {
+    0% { rotate: -20deg; }
+    35% { rotate: -38deg; }
+    55% { rotate: 62deg; }
+    80% { rotate: 15deg; }
+}
+
+@keyframes puppet-strike {
+    0% { opacity: 0; }
+    55% { opacity: 1; }
+    72% { opacity: 0; }
+}
+
+@keyframes puppet-chew {
+    50% { transform: scaleY(0.4); }
+}
+
+@keyframes puppet-bite {
+    70% { translate: 0 calc(var(--px) * -1); }
+}

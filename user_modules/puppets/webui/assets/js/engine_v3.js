@@ -1,7 +1,7 @@
 // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 10:55 +08:00 harness:Claude
 /* Moves the puppet on the message box: where it stands, what it does and says, and how you can play
  * with it. Its looks and character are in js/puppets/ and css/puppets/, what it holds and wears in
- * props_v1.js. README.md explains how to add one.
+ * props_v2.js. README.md explains how to add one.
  * The stylesheets draw what is set here:
  *   data-act    one move (hop, wave, being held..), wins over a job
  *   data-job    what the AI is busy with, else "mail" for a reply you have not seen, else "nap"
@@ -27,6 +27,7 @@
     const RUN_MS = 24;
     const HOME_KEY = "puppetHome";
     const OUTFIT_KEY = "puppetOutfit";
+    const CALLED_KEY = "puppetCalled";
     const HOME_RIGHT = 24;
 
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -35,7 +36,8 @@
     const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
     const between = (low, high) => low + Math.random() * (high - low);
 
-    let puppet = null;          // the chosen one, see js/puppets/
+    let puppet = null;          // the one on the box, see js/puppets/
+    let wanted = null;          // the name of the one the settings ask for
     let body = null;
     let bubble = null;
     let block = 3;              // one of its blocks, in px
@@ -48,6 +50,7 @@
     let napping = false;
     let napEnds = 0;
     let grip = null;            // where the pointer took hold of it
+    let pointer = null;         // where the mouse or a finger was last seen
     let lastSign = 0;
     let lastTyped = 0;
     let lastTrip = 0;
@@ -56,12 +59,14 @@
     /* ---------- one move at a time ---------- */
 
     // what goes with a move or a job; one of a list is picked each time
-    const HELD = {
+    const HOLDS = {
         reading: "book", tools: "hammer", writing: "laptop", mail: "letter", nap: "bed", doze: "bed",
         sip: "mug", munch: ["cookie", "pizza", "melon"], angle: "rod", trophy: ["fish", "fish", "boot", "star"],
         blow: "wand", skate: "skateboard",
     };
-    const WORN = { tools: "hardhat", nap: "nightcap", doze: "nightcap" };
+    const WEARS = { tools: "hardhat", nap: "nightcap", doze: "nightcap" };
+    // the same with what is different for this puppet, see choose()
+    let holds, wears, moves;
 
     // a block with its five visible sides: front, right, left, top, back
     function box([x, y, z, width, height, depth, colour, name = ""], extraName = "", front = "") {
@@ -69,16 +74,18 @@
             `<b>${front}</b><b></b><b></b><b></b><b></b></i>`;
     }
 
-    const model = name => (window.puppetProps[name] ?? []).map(part => box(part)).join("");
+    const model = name => (puppet.props?.[name] ?? window.puppetProps[name] ?? []).map(part => box(part)).join("");
 
     let dressedFor = null;
+
+    const outfit = () => localStorage.getItem(OUTFIT_KEY) ?? "";
 
     function dress(thing) {
         const doing = body.dataset.act ?? body.dataset.job ?? "";
         if (doing === dressedFor) return;
         dressedFor = doing;
-        const held = thing || pick([HELD[doing] ?? ""].flat());
-        const worn = WORN[doing] ?? localStorage.getItem(OUTFIT_KEY) ?? "";
+        const held = thing || pick([holds[doing] ?? ""].flat());
+        const worn = wears[doing] ?? outfit();
         if (held !== (body.dataset.prop ?? "")) {
             body.querySelector(".puppet-prop").innerHTML = model(held);
             if (held) body.dataset.prop = held;
@@ -204,6 +211,12 @@
     // jumps or falls to a spot; `height` is how far it rises above the higher end
     async function fly(x, y, height = 40) {
         const mine = turn;
+        if (puppet.flies) {
+            flight = glide(x, y).then(() => { flight = null; });
+            await flight;
+            if (mine === turn) await pose("land");
+            return;
+        }
         const from = spot;
         const top = Math.min(from.y, y) - height;
         const up = Math.sqrt(from.y - top);
@@ -222,6 +235,12 @@
         });
         await flight;
         if (mine === turn) await pose("land");
+    }
+
+    // through the air in one go, for those with wings or a rocket; it hovers there until its next move
+    async function glide(x, y) {
+        setAct("glide");
+        await walk(x, y, 11, true);
     }
 
     const down = async () => { if (spot.y) await fly(onBox(spot.x), 0, spot.y < -300 ? 0 : 40); };
@@ -251,8 +270,10 @@
     /* ---------- moves made of several steps ---------- */
 
     const linger = () => wait(between(900, 2500));
-    const ownMove = () => pose(pick(puppet.idle.filter(name => typeof moves[name] === "number")));
+    const smallMove = () => pose(pick(habits.filter(name => typeof moves[name] === "number")));
     const farEnd = () => home() < -reach() / 2 ? 0 : -reach();
+    // along the box while one move goes on, such as skating
+    const ride = (move, x, stepMs = 16) => () => { setAct(move); return walk(x, 0, stepMs, true); };
 
     // there, a look around, and back
     function stroll() {
@@ -287,7 +308,7 @@
         const lowest = icons.pop();
         const higher = pick(icons);
         const visit = icon => [
-            () => { const { x, y } = above(icon); return walk(x, y, 45); },
+            () => { const { x, y } = above(icon); return puppet.flies ? glide(x, y) : walk(x, y, 45); },
             () => { wobble(icon); say("icon", { place: icon.title || "this" }); return pose("stomp"); },
             linger,
         ];
@@ -295,7 +316,7 @@
             () => walk(-reach(), 0, RUN_MS),
             () => { const { x, y } = above(lowest); return fly(x, y); },
             ...visit(lowest), ...visit(higher), ...visit(pick(icons)),
-            ownMove, down, () => walk(home(), 0, RUN_MS),
+            smallMove, down, () => walk(home(), 0, RUN_MS),
         ];
     }
 
@@ -341,8 +362,19 @@
         return [
             () => walk(onBox(x), 0, RUN_MS),
             () => fly(x, y),
-            () => { say("perch"); return ownMove(); },
-            linger, ownMove, linger, down,
+            () => { say("perch"); return smallMove(); },
+            linger, smallMove, linger, down,
+            () => walk(home(), 0, RUN_MS),
+        ];
+    }
+
+    // once around the chat, for those who fly
+    function soar() {
+        const highest = Math.max(140 - origin().y, -480);
+        if (!puppet.flies || highest > -160) return null;
+        const point = () => glide(between(-reach(), 0), between(highest, highest / 2));
+        return [
+            point, () => { say("soar"); return point(); }, linger, point, down,
             () => walk(home(), 0, RUN_MS),
         ];
     }
@@ -355,8 +387,7 @@
 
     // comes up from behind the box in something else, or in nothing
     function dressUp(thing) {
-        const now = localStorage.getItem(OUTFIT_KEY) ?? "";
-        const next = thing || pick(["", ...puppet.wardrobe].filter(thing => thing !== now));
+        const next = thing || pick(["", ...WARDROBE].filter(thing => thing !== outfit()));
         return [
             () => pose("duck"),
             () => { localStorage.setItem(OUTFIT_KEY, next); return pose("climb"); },
@@ -380,17 +411,68 @@
 
     function skate() {
         const start = home();
-        const ride = x => () => { setAct("skate"); return walk(x, 0, 16, true); };
-        return [() => { say("skate"); return ride(farEnd())(); }, () => pose("hop"), ride(start)];
+        return [() => { say("skate"); return ride("skate", farEnd())(); }, () => pose("hop"), ride("skate", start)];
     }
 
-    const TRIPS = { climbIcons, hang, playButton, perch };
-    // a number is how long the stylesheet takes for it; "held", "catch" and "leap" last until something ends them
-    const moves = {
+    // these leave the message box
+    const TRIPS = { climbIcons, hang, playButton, perch, soar };
+    // a number is how long the stylesheet takes for it; "held", "catch", "leap" and "glide" last until something ends them
+    const MOVES = {
         climb: 600, duck: 500, hop: 700, stomp: 900, startle: 800, land: 420, unroll: 600,
+        glance: 1300, wave: 1300, stretch: 1400, sip: 2800, dance: 2400,
         cheer: 1200, love: 1700, dizzy: 2200, send: 1000, doze: 9000, munch: 3600, angle: 7000, trophy: 2600, blow: 4200,
         stroll, lap, hide, eat, dressUp, fish, blowBubbles, skate, ...TRIPS,
     };
+
+    // what every puppet does and wears; twice in a list is twice as often
+    const IDLE = [
+        "glance", "wave", "hop", "stretch", "sip", "dance", "hide", "stroll", "stroll", "lap",
+        "climbIcons", "climbIcons", "hang", "playButton", "perch", "secret", "secret",
+    ];
+    const SECRETS = ["eat", "eat", "dressUp", "dressUp", "doze", "fish", "blowBubbles", "skate"];
+    const WARDROBE = ["cap", "crown", "party hat", "headphones", "sunglasses", "wizard hat", "sprout"];
+    // typed in the message box; nothing leaves the page
+    const WORDS = {
+        pizza: "eat pizza", cookie: "eat cookie", hungry: "eat", "good night": "doze", sleepy: "doze", fishing: "fish",
+        bubbles: "blowBubbles", skateboard: "skate", dance: "dance",
+        party: "dressUp party hat", wizard: "dressUp wizard hat", music: "dressUp headphones",
+    };
+    // the same and what only this puppet does, see choose()
+    let habits, words;
+
+    // what a puppet makes its own moves of several steps with, see js/puppets/
+    const stage = {
+        walk, ride, pose, say, linger, home, farEnd, onBox, pick, RUN_MS,
+        edge: () => -reach() - HOME_RIGHT,
+        // over the box, below the mouse; null if that was too long ago
+        pointer: () => pointer && Date.now() - pointer.seen < 20000 ? onBox(pointer.x - origin().x) : null,
+    };
+
+    function choose(name) {
+        puppet = window.puppets[name];
+        puppet.name = name;
+        holds = { ...HOLDS, ...puppet.holds };
+        wears = { ...WEARS, ...puppet.wears };
+        moves = { ...MOVES, ...puppet.moves, ...puppet.stunts?.(stage) };
+        habits = [...IDLE, ...puppet.idle];
+        words = { ...WORDS, ...puppet.words };
+    }
+
+    // "hey mochi": the one on the box ducks behind it and another one comes up
+    function call(name) {
+        localStorage.setItem(CALLED_KEY, `${wanted}>${name}`);
+        const swap = () => { body.remove(); choose(name); mount(); };
+        if (calm.matches) swap();
+        else run(down, () => pose("duck"), swap);
+    }
+
+    // the one you called stays until the settings ask for another one
+    function firstUp() {
+        const names = Object.keys(window.puppets ?? {}).sort();
+        wanted = settings.puppet === "daily" ? names[new Date().getDate() % names.length] : settings.puppet;
+        const [instead, called] = (localStorage.getItem(CALLED_KEY) ?? "").split(">");
+        return names.find(name => name === (instead === wanted ? called : wanted)) ?? names.find(name => name === wanted);
+    }
 
     /* ---------- speech bubbles ---------- */
 
@@ -457,9 +539,10 @@
         }
         if (Math.random() < 0.3) return;
         const sinceTrip = Date.now() - lastTrip;
-        const trips = settings.roams ? puppet.idle.filter(name => name in TRIPS) : [];
-        const next = pick(sinceTrip > TRIP_DUE_MS && trips.length ? trips : puppet.idle);
-        if (next === "secret") return act(pick(puppet.secrets));
+        const trips = settings.roams ? habits.filter(name => name in TRIPS) : [];
+        // half of what it does is its own
+        const next = pick(sinceTrip > TRIP_DUE_MS && trips.length ? trips : Math.random() < 0.5 ? puppet.idle : habits);
+        if (next === "secret") return act(pick(Math.random() < 0.5 ? puppet.secrets : SECRETS));
         if (!(next in TRIPS)) return act(next);
         // some trips have nowhere to go, like the icons of a closed sidebar
         if (trips.length && sinceTrip > TRIP_GAP_MS && act(next)) lastTrip = Date.now();
@@ -470,6 +553,8 @@
 
     let lastLook = 0;
     let filesTimer = 0;
+
+    const endsWith = (typed, word) => typed.endsWith(word) && !/\w/.test(typed.at(-word.length - 1) ?? "");
 
     function look(x, y) {
         body.style.setProperty("--look-x", clamp(Math.round(x), -2, 2));
@@ -483,13 +568,18 @@
             if (event.target.id !== "user-input") return;
             lastTyped = lastSign;
             const typed = event.target.value.toLowerCase();
-            const word = Object.keys(puppet.words ?? {}).find(secret => typed.endsWith(secret));
-            if (word && event.inputType?.startsWith("insert") && !phase && !grip) return act(puppet.words[word]);
+            if (event.inputType?.startsWith("insert") && !phase && !grip) {
+                const called = Object.keys(window.puppets).find(name => name !== puppet.name && endsWith(typed, `hey ${name}`));
+                if (called) return call(called);
+                const word = Object.keys(words).find(secret => endsWith(typed, secret));
+                if (word) return act(words[word]);
+            }
             const field = event.target.getBoundingClientRect();
             look((field.x + field.width / 2 - origin().x - spot.x) / 60, 2);
             return;
         }
         if (event.type === "pointermove" && event.timeStamp - lastLook < 90) return;
+        pointer = { x: event.clientX, seen: lastSign };
         lastLook = event.timeStamp;
         const box = body.getBoundingClientRect();
         const x = event.clientX - box.x - box.width / 2;
@@ -708,7 +798,7 @@
         if (!messageBox) return;
         body = document.createElement("div");
         body.className = "puppet";
-        body.dataset.puppet = settings.puppet;
+        body.dataset.puppet = puppet.name;
         body.setAttribute("aria-hidden", "true");
         for (const part of ["size", "hands", "head"]) {
             puppet[part].forEach((blocks, axis) => body.style.setProperty(`--${part}-${"xyz"[axis]}`, blocks));
@@ -738,9 +828,9 @@
     }
 
     document.addEventListener("alpine:initialized", () => {
-        puppet = window.puppets?.[settings.puppet];
-        if (!puppet) return;
-        Object.assign(moves, puppet.moves);
+        const name = firstUp();
+        if (!name) return;
+        choose(name);
         mount();
         if (!body) return;
         for (const type of ["pointermove", "pointerdown", "input"]) document.addEventListener(type, notice, { passive: true });

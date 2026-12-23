@@ -1,0 +1,295 @@
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 21:15 +08:00 harness:Claude */
+/* Ajax, 14 x 12 blocks: visor, crest, cape, shield and own moves. The rest is in parts_v1.css.
+   His first arm carries the shield. */
+.puppet[data-puppet="ajax"] {
+    --eye-x: 2;
+    --eye-x2: 5.9;
+    --eye-y: 1.7;
+    --mouth-x: 3.7;
+    --mouth-y: 3.8;
+    --ink: #ffe9b8;
+    --glint: #fff;
+    --cheek: #f7b27a;
+    --mouth: #f7b27a;
+    --grab-x: 0.9;
+    --grab-y: 0.4;
+    --grab-z: 2.6;
+    --raise-x: -0.5;
+    --raise-y: -6.8;
+    --side: -0.8;
+    --over: -3;
+}
+
+/* a dark T, as on the app's icon */
+.ajax-visor {
+    inset: 0;
+    background:
+        linear-gradient(#1c1720 0 0) 50% calc(var(--px) * 1.4) / calc(var(--px) * 6.8) calc(var(--px) * 2.3) no-repeat,
+        linear-gradient(#1c1720 0 0) 50% 100% / calc(var(--px) * 1.4) calc(var(--px) * 3) no-repeat;
+}
+
+.ajax-chest {
+    inset: 0;
+    background:
+        linear-gradient(#8a5f26 0 0) 50% 30% / 1px 50% no-repeat,
+        linear-gradient(#8a5f26 0 0) 50% 45% / 60% 1px no-repeat,
+        linear-gradient(#a62a26 0 0) 0 100% / 100% 30% no-repeat;
+}
+
+/* Λ */
+.ajax-mark {
+    inset: 18%;
+    background: #f0c878;
+    clip-path: polygon(50% 0, 100% 100%, 68% 100%, 50% 46%, 32% 100%, 0 100%);
+}
+
+.puppet:has(.puppet-head > *) .ajax-crest {
+    visibility: hidden;
+}
+
+/* both hands are needed */
+.puppet:is([data-job="reading"], [data-job="writing"], [data-job="nap"], [data-act="munch"], [data-act="doze"], [data-act="angle"], [data-act="lift"], [data-act="discus"], [data-act="flex"], [data-act="dance"], [data-hang], [data-walk="up"], [data-walk="down"]) .ajax-shield {
+    visibility: hidden;
+}
+
+.ajax-cape {
+    transform-origin: 50% calc(var(--px) * 7) calc(var(--px) * -2.3);
+    animation: ajax-cape 3.6s step-end infinite;
+}
+
+.puppet:is([data-walk], [data-act="heroic"], [data-act="held"], [data-act="leap"]) .ajax-cape {
+    animation: ajax-wind 0.44s ease-in-out infinite alternate;
+}
+
+/* ---------- moves ---------- */
+.puppet[data-act="salute"] .puppet-arm:nth-child(2) {
+    transition: none;
+    animation: ajax-salute 1.4s step-end;
+}
+
+.puppet[data-act="salute"] .puppet-figure {
+    animation: ajax-attention 1.4s ease-out;
+}
+
+.puppet:is([data-act="guard"], [data-act="charge"]) .puppet-arm:first-child {
+    translate: calc(var(--px) * 4.4) calc(var(--px) * -1.2) calc(var(--px) * 2.4);
+}
+
+.puppet[data-act="guard"] {
+    --float: var(--art-sparks);
+    --float-w: 7;
+    --float-h: 5;
+}
+
+.puppet[data-act="guard"] .puppet-float {
+    left: 30%;
+    bottom: 45%;
+    animation: ajax-clang 0.8s step-end 2;
+}
+
+.puppet[data-act="guard"] .puppet-figure {
+    animation: ajax-brace 0.8s ease-out 2;
+}
+
+.puppet[data-act="charge"] .puppet-top {
+    rotate: x -14deg;
+}
+
+.puppet[data-act="thrust"] { --turn: -62deg; }
+
+.puppet[data-act="thrust"] .puppet-stage {
+    overflow: visible;
+}
+
+.puppet[data-act="thrust"] .puppet-prop {
+    animation: ajax-thrust 0.8s cubic-bezier(0.5, 0, 0.2, 1) 2;
+}
+
+.puppet[data-act="thrust"] .puppet-arm:nth-child(2) {
+    transition: none;
+    animation: ajax-thrust 0.8s cubic-bezier(0.5, 0, 0.2, 1) 2;
+}
+
+.puppet[data-act="flex"] .puppet-arm {
+    transition: none;
+    animation: ajax-flex 0.7s ease-in-out 3;
+}
+
+.puppet:is([data-act="flex"], [data-act="heroic"]) .puppet-figure {
+    animation: ajax-proud 0.7s ease-in-out 3;
+}
+
+.puppet[data-act="heroic"] { --turn: -44deg; }
+
+.puppet[data-act="heroic"] .puppet-arm:nth-child(2) {
+    translate: calc(var(--px) * -1.4) calc(var(--px) * 0.6) calc(var(--px) * 0.8);
+}
+
+.puppet[data-act="kick"] { --turn: -64deg; }
+
+.puppet[data-act="kick"] .puppet-top {
+    animation: ajax-lean 1.5s ease-out;
+}
+
+.puppet[data-act="kick"] .puppet-leg:first-child {
+    animation: ajax-kick 1.5s ease-out;
+}
+
+/* knees high, no running */
+.puppet[data-act="march"] .puppet-leg {
+    animation: ajax-march 0.6s step-end infinite !important;
+}
+
+.puppet[data-act="march"] .puppet-leg:nth-child(even) {
+    animation-delay: -0.3s !important;
+}
+
+/* ---------- secrets ---------- */
+/* out, around and back into his hand */
+.puppet[data-act="discus"] .puppet-stage {
+    overflow: visible;
+}
+
+.puppet[data-act="discus"] .puppet-prop {
+    animation: ajax-discus 2.8s ease-in-out;
+}
+
+.puppet[data-act="discus"] .puppet-arm:nth-child(2) {
+    transition: none;
+    animation: ajax-throw 2.8s step-end;
+}
+
+.puppet[data-act="lift"] .puppet-prop {
+    animation: ajax-lift 1.2s ease-in-out 3;
+}
+
+.puppet[data-act="lift"] .puppet-arm {
+    transition: none;
+    animation: ajax-press 1.2s ease-in-out 3;
+}
+
+.puppet[data-act="lift"] .puppet-arm:nth-child(2) {
+    animation-name: ajax-press-right;
+}
+
+/* one repaint, then it only stands there */
+.puppet[data-act="statue"] .puppet-figure {
+    filter: grayscale(1) brightness(1.25) contrast(0.85);
+}
+
+.puppet[data-act="statue"] :is(.puppet-top, .ajax-cape) {
+    animation: none;
+}
+
+.puppet[data-act="statue"] .puppet-arm:nth-child(2) {
+    translate: 0 calc(var(--px) * -5);
+}
+
+.puppet[data-act="statue"] .puppet-eye {
+    transform: none;
+}
+
+.puppet[data-act="polish"] .puppet-prop {
+    animation: ajax-rub 0.52s ease-in-out infinite;
+}
+
+.puppet[data-act="polish"] .puppet-arm:nth-child(2) {
+    translate: calc(var(--px) * -6.6) calc(var(--px) * -0.4) calc(var(--px) * 3.6);
+}
+
+/* ---------- keyframes ---------- */
+@keyframes ajax-cape {
+    50% { rotate: x -7deg; }
+}
+
+@keyframes ajax-wind {
+    from { rotate: x -18deg; }
+    to { rotate: x -44deg; }
+}
+
+@keyframes ajax-salute {
+    0%, 60% { translate: calc(var(--px) * -4.4) calc(var(--px) * 0.4) calc(var(--px) * 2); }
+    30%, 85% { translate: calc(var(--px) * 0.8) calc(var(--px) * -3.4) calc(var(--px) * 1.4); }
+}
+
+@keyframes ajax-attention {
+    0%, 100% { transform: none; }
+    15%, 85% { transform: scale(0.97, 1.05); }
+}
+
+@keyframes ajax-clang {
+    0% { opacity: 0; }
+    25% { opacity: 1; }
+    50% { opacity: 0; }
+}
+
+@keyframes ajax-brace {
+    0%, 60%, 100% { transform: none; }
+    28% { transform: translateX(calc(var(--px) * 1.2)) rotate(3deg); }
+}
+
+@keyframes ajax-thrust {
+    0%, 100% { translate: 0 0 0; }
+    30% { translate: 0 0 calc(var(--px) * -2.6); }
+    55%, 70% { translate: 0 0 calc(var(--px) * 3.4); }
+}
+
+@keyframes ajax-flex {
+    0%, 100% { translate: 0 calc(var(--px) * -1.6) calc(var(--px) * 0.6); }
+    50% { translate: 0 calc(var(--px) * -3.4) calc(var(--px) * 0.6); }
+}
+
+@keyframes ajax-proud {
+    0%, 100% { transform: none; }
+    50% { transform: scale(1.04, 1.03); }
+}
+
+@keyframes ajax-lean {
+    0%, 100% { rotate: x 0deg; }
+    20% { rotate: x -8deg; }
+    40%, 62% { rotate: x 24deg; }
+}
+
+@keyframes ajax-kick {
+    0%, 22%, 100% { translate: 0 0 0; }
+    40%, 62% { translate: 0 calc(var(--px) * -3) calc(var(--px) * 5); rotate: x 60deg; }
+}
+
+@keyframes ajax-march {
+    50% { translate: 0 calc(var(--px) * -1.8) calc(var(--px) * 1.2); }
+}
+
+@keyframes ajax-discus {
+    0%, 14% { translate: calc(var(--px) * 4.4) calc(var(--px) * -1.4); rotate: 0deg; }
+    40% { translate: calc(var(--px) * -13) calc(var(--px) * -9); rotate: -540deg; }
+    58% { translate: calc(var(--px) * -10) calc(var(--px) * -13); rotate: -800deg; }
+    88%, 100% { translate: calc(var(--px) * 4.4) calc(var(--px) * -3); rotate: -1440deg; }
+}
+
+@keyframes ajax-throw {
+    0% { translate: 0 calc(var(--px) * -1.6) calc(var(--px) * 1); }
+    14% { translate: calc(var(--px) * -2.4) calc(var(--px) * -2) calc(var(--px) * 3); }
+    40% { translate: 0; }
+    76% { translate: 0 calc(var(--px) * -3) calc(var(--px) * 1); }
+}
+
+@keyframes ajax-lift {
+    0%, 100% { translate: 0; }
+    40%, 60% { translate: 0 calc(var(--px) * -8.4); }
+}
+
+@keyframes ajax-press {
+    0%, 100% { translate: calc(var(--px) * 0.6) calc(var(--px) * 0.2) calc(var(--px) * 2.8); }
+    40%, 60% { translate: calc(var(--px) * 0.6) calc(var(--px) * -8.2) calc(var(--px) * 2.8); }
+}
+
+@keyframes ajax-press-right {
+    0%, 100% { translate: calc(var(--px) * -0.6) calc(var(--px) * 0.2) calc(var(--px) * 2.8); }
+    40%, 60% { translate: calc(var(--px) * -0.6) calc(var(--px) * -8.2) calc(var(--px) * 2.8); }
+}
+
+@keyframes ajax-rub {
+    0%, 100% { translate: 0; }
+    25% { translate: calc(var(--px) * -1) calc(var(--px) * 0.8); }
+    75% { translate: calc(var(--px) * 1) calc(var(--px) * -0.8); }
+}

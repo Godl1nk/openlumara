@@ -1,0 +1,236 @@
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 20:30 +08:00 harness:Claude */
+/* Mochi, 12 x 10 blocks: tail, whiskers and her own moves. The rest is in parts_v1.css. */
+.puppet[data-puppet="mochi"] {
+    --eye-x: 1.6;
+    --eye-x2: 6.3;
+    --mouth-x: 3.7;
+    --mouth-y: 3.9;
+    --ink: #33413a;
+    --glint: #d9f2c4;
+    --cheek: #f3a9a0;
+    --mouth: #8a3b3f;
+    --grab-x: 1;
+    --grab-y: 0.8;
+    --grab-z: 2.6;
+    --raise-x: -1;
+    --raise-y: -5.6;
+    --side: -0.8;
+    --over: -2;
+}
+
+.mochi-ear {
+    inset: 30% 26% 0;
+    background: #f0a5a5;
+}
+
+/* a pink nose and two whiskers on each side */
+.mochi-whiskers {
+    --hair: linear-gradient(rgba(70, 50, 42, 0.45) 0 0);
+    inset: calc(var(--px) * 2.9) 0 0;
+    background:
+        linear-gradient(#e58a8a 0 0) 50% 0 / calc(var(--px) * 1.1) calc(var(--px) * 0.7) no-repeat,
+        var(--hair) 0 calc(var(--px) * 0.4) / calc(var(--px) * 1.4) 1px no-repeat,
+        var(--hair) 0 calc(var(--px) * 1.2) / calc(var(--px) * 1.2) 1px no-repeat,
+        var(--hair) 100% calc(var(--px) * 0.4) / calc(var(--px) * 1.4) 1px no-repeat,
+        var(--hair) 100% calc(var(--px) * 1.2) / calc(var(--px) * 1.2) 1px no-repeat;
+}
+
+.mochi-tail {
+    transform-origin: calc(var(--px) * 9) calc(var(--px) * 7.6) calc(var(--px) * -3);
+    animation: mochi-tail 3.2s step-end infinite;
+}
+
+.puppet:is([data-act="swish"], [data-act="stalk"], [data-act="bat"], [data-act="smug"], [data-act="held"], [data-job="tools"], [data-job="waiting"]) .mochi-tail {
+    animation-duration: 0.7s;
+}
+
+/* puffed up */
+.puppet:is([data-act="startle"], [data-act="dizzy"]) .mochi-tail {
+    scale: 1.5 1 1.5;
+}
+
+/* ---------- moves ---------- */
+/* a lick, then over the ear */
+.puppet[data-act="groom"] .puppet-arm:nth-child(2) {
+    transition: none;
+    animation: mochi-groom 1.3s step-end 2;
+}
+
+.puppet:is([data-act="groom"], [data-act="loaf"], [data-act="purr"], [data-act="knead"], [data-act="smug"]) .puppet-eye {
+    height: calc(var(--px) * 0.5);
+    margin-top: calc(var(--px) * 0.9);
+    background: var(--ink);
+}
+
+.puppet:is([data-act="knead"], [data-act="bat"]) .puppet-arm {
+    transition: none;
+    animation: mochi-knead 0.6s step-end infinite;
+}
+
+.puppet:is([data-act="knead"], [data-act="bat"]) .puppet-arm:nth-child(2) {
+    animation-delay: -0.3s;
+}
+
+/* no legs, only cat */
+.puppet[data-act="loaf"] :is(.puppet-leg, .puppet-arm) {
+    visibility: hidden;
+}
+
+.puppet[data-act="loaf"] .puppet-top {
+    top: calc(var(--px) * 1.2);
+}
+
+.puppet[data-act="purr"] {
+    --float: var(--art-heart);
+    --float-w: 7;
+    --float-h: 6;
+}
+
+.puppet[data-act="purr"] .puppet-float {
+    animation: puppet-float-up 1.2s ease-out 2;
+}
+
+.puppet[data-act="purr"] .puppet-figure {
+    animation: mochi-purr 0.16s step-end infinite;
+}
+
+.puppet:is([data-act="mew"], [data-act="caught"]) .puppet-face > b:first-child::before {
+    opacity: 1;
+}
+
+.puppet[data-act="mew"] .puppet-top {
+    animation: mochi-mew 1.1s ease-in-out;
+}
+
+/* low, with a wiggle before she goes */
+.puppet[data-act="stalk"] .puppet-top {
+    top: calc(var(--px) * 0.9);
+    animation: mochi-wiggle 0.26s step-end infinite;
+}
+
+.puppet:is([data-act="stalk"], [data-act="spring"], [data-act="dash"], [data-act="bat"]) .puppet-eye {
+    height: calc(var(--px) * 2.4);
+    margin-top: calc(var(--px) * -0.3);
+}
+
+.puppet[data-act="spring"] .puppet-figure {
+    animation: mochi-spring 0.42s ease-in-out infinite;
+}
+
+.puppet:is([data-act="spring"], [data-act="caught"]) .puppet-arm {
+    translate: 0 calc(var(--px) * -1.4) calc(var(--px) * 2.4);
+}
+
+.puppet[data-act="caught"] .puppet-figure {
+    animation: puppet-land 0.45s ease-out 2;
+}
+
+.puppet[data-act="dash"] .puppet-figure {
+    animation: mochi-dash 0.24s ease-in-out infinite;
+}
+
+/* ---------- secrets ---------- */
+.puppet[data-act="shove"] { --turn: -66deg; }
+.puppet[data-act="smug"] { --turn: 14deg; }
+
+.puppet[data-act="shove"] .puppet-stage {
+    overflow: visible;
+}
+
+.puppet[data-act="shove"] .puppet-prop {
+    animation: mochi-shove 3s step-end forwards;
+}
+
+.puppet[data-act="shove"] .puppet-arm:first-child {
+    transition: none;
+    translate: calc(var(--px) * 2.6) calc(var(--px) * 0.6) calc(var(--px) * 2);
+    animation: mochi-shove-arm 3s step-end;
+}
+
+.puppet[data-act="bat"] .puppet-prop {
+    transform-origin: 0 calc(var(--px) * -0.8) calc(var(--px) * 2);
+    animation: mochi-yarn 1.8s ease-in-out 2;
+}
+
+.puppet[data-act="boxed"] .puppet-top {
+    transform-origin: bottom;
+    animation: mochi-peek 6.2s ease-in-out;
+}
+
+.puppet[data-act="boxed"] :is(.puppet-arm, .mochi-tail) {
+    visibility: hidden;
+}
+
+/* ---------- keyframes ---------- */
+@keyframes mochi-tail {
+    0% { rotate: 0deg; }
+    25% { rotate: 9deg; }
+    50% { rotate: 16deg; }
+    75% { rotate: 9deg; }
+}
+
+@keyframes mochi-groom {
+    0%, 30% { translate: calc(var(--px) * -2.8) calc(var(--px) * -0.6) calc(var(--px) * 2.8); }
+    15%, 45% { translate: calc(var(--px) * -2.8) calc(var(--px) * -1.1) calc(var(--px) * 2.8); }
+    60%, 82% { translate: calc(var(--px) * -1.4) calc(var(--px) * -4.4) calc(var(--px) * 2.6); }
+    70%, 92% { translate: calc(var(--px) * -1.2) calc(var(--px) * -2.8) calc(var(--px) * 2.8); }
+}
+
+@keyframes mochi-knead {
+    0% { translate: calc(var(--px) * 0.4) calc(var(--px) * 0.8) calc(var(--px) * 2.6); }
+    50% { translate: calc(var(--px) * 0.4) calc(var(--px) * -0.2) calc(var(--px) * 1.4); }
+}
+
+@keyframes mochi-purr {
+    50% { transform: translateX(1px); }
+}
+
+@keyframes mochi-mew {
+    0%, 100% { rotate: x 0deg; }
+    30%, 70% { rotate: x 16deg; }
+}
+
+@keyframes mochi-wiggle {
+    0% { translate: calc(var(--px) * -0.5) 0; }
+    50% { translate: calc(var(--px) * 0.5) 0; }
+}
+
+@keyframes mochi-spring {
+    0%, 100% { transform: scale(1.05, 0.92); }
+    50% { transform: translateY(calc(var(--px) * -3)) scale(0.97, 1.05); }
+}
+
+@keyframes mochi-dash {
+    0%, 100% { transform: none; }
+    50% { transform: translateY(calc(var(--px) * -1)) scale(1.1, 0.92); }
+}
+
+/* a push, another one, and over the edge */
+@keyframes mochi-shove {
+    0% { translate: 0 0 0; }
+    22% { translate: 0 0 calc(var(--px) * 1); }
+    44% { translate: 0 0 calc(var(--px) * 2); }
+    66% { translate: 0 0 calc(var(--px) * 4); animation-timing-function: ease-in; }
+    82%, 100% { translate: 0 calc(var(--px) * 16) calc(var(--px) * 6); rotate: x -120deg; }
+}
+
+@keyframes mochi-shove-arm {
+    0%, 32%, 54%, 80% { translate: calc(var(--px) * 2.6) calc(var(--px) * 0.6) calc(var(--px) * 1.4); }
+    22% { translate: calc(var(--px) * 2.6) calc(var(--px) * 0.6) calc(var(--px) * 2.4); }
+    44% { translate: calc(var(--px) * 2.6) calc(var(--px) * 0.6) calc(var(--px) * 3.4); }
+    66% { translate: calc(var(--px) * 2.6) calc(var(--px) * 0.6) calc(var(--px) * 5); }
+}
+
+@keyframes mochi-yarn {
+    0%, 100% { translate: calc(var(--px) * -3.4); rotate: -160deg; }
+    50% { translate: calc(var(--px) * 3.4); rotate: 160deg; }
+}
+
+/* only ears, a look around, gone again, and up */
+@keyframes mochi-peek {
+    0%, 10% { translate: 0 calc(var(--px) * 5.6); }
+    18%, 30% { translate: 0 calc(var(--px) * 2.6); }
+    36%, 48% { translate: 0 calc(var(--px) * 5.6); }
+    56%, 92% { translate: 0; }
+    100% { translate: 0 calc(var(--px) * 1); }
+}
