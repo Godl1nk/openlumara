@@ -225,10 +225,9 @@ def main():
         if not safe.lower().endswith(".png"):
             safe = (safe or f"plot_{idx}") + ".png"
         target = out_dir / safe
-        if fig is not None:
-            fig.savefig(target, format="png", dpi=160, bbox_inches="tight", facecolor="#FFFFFF")
-        else:
-            plt.savefig(target, format="png", dpi=160, bbox_inches="tight", facecolor="#FFFFFF")
+        fig = fig or plt.gcf()
+        background = fig.get_facecolor()
+        fig.savefig(target, format="png", dpi=160, bbox_inches="tight", facecolor=background if background[3] else "#FFFFFF")
         saved_plots.append(safe)
         return str(target)
 

@@ -4,11 +4,10 @@
 <template x-if="$store.analyst.outputs(turn).length > 0">
     <div class="anl-output-row" x-data="{ openRuns: false }">
         <template x-for="plot in $store.analyst.plots(turn)" :key="plot.id">
-            <figure class="anl-chat-plot" x-init="$store.analyst.loadPlot(plot)">
-                <div class="anl-chat-plot-wrap">
-                    <img x-show="$store.analyst.plotUrls[plot.id]"
-                         :src="$store.analyst.plotUrls[plot.id] || null" :alt="plot.name" decoding="async">
-                </div>
+            <figure class="anl-chat-plot">
+                <template x-if="!$store.analyst.inReply(turn, plot)">
+                    <img x-image-tool-file="plot.url" alt="" loading="lazy" decoding="async">
+                </template>
                 <figcaption class="anl-chat-plot-bar">
                     <span class="anl-badge" :data-ok="plot._runOk ? 'true' : 'false'">PLOT</span>
                     <span class="anl-chat-meta">

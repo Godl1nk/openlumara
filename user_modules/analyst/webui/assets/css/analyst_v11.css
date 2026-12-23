@@ -40,24 +40,22 @@
     contain: layout style;
     touch-action: pan-y;
 }
-.anl-chat-plot-wrap {
-    background: #fff;
-    padding: 8px;
-    width: 100%;
-    aspect-ratio: 16 / 10;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    overflow: hidden;
-}
-.anl-chat-plot-wrap img {
+.anl-chat-plot img {
     display: block;
     width: 100%;
-    height: 100%;
+    height: auto;
+    max-height: 480px;
+    /* the space it gets until it is loaded */
+    aspect-ratio: auto 16 / 10;
     object-fit: contain;
     user-select: none;
     -webkit-user-drag: none;
+}
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 23:40 +08:00 harness:Claude
+   a plot in the text of a reply, as wide as its card */
+.message.assistant .content img[data-image-tool-view^="/api/ext/analyst/plot"] {
+    max-width: min(640px, 100%);
+    max-height: 480px;
 }
 .anl-chat-plot-bar {
     display: flex;

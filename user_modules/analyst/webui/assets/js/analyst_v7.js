@@ -13,8 +13,6 @@
 
     document.addEventListener("alpine:init", () => {
         Alpine.store("analyst", {
-            plotUrls: {},
-            plotLoading: {},
             expanded: {},
             details: {},
             savedDocs: {},
@@ -75,19 +73,10 @@
                 return { count, errors, allOk: errors === 0, label: parts.join(" · ") };
             },
 
-            async loadPlot(plot) {
-                if (!plot?.id || this.plotUrls[plot.id] || this.plotLoading[plot.id]) return;
-                this.plotLoading[plot.id] = true;
-                try {
-                    const response = await fetch(url("plot", {id: plot.id}));
-                    if (!response.ok) return;
-                    const blob = await response.blob();
-                    this.plotUrls = {...this.plotUrls, [plot.id]: URL.createObjectURL(blob)};
-                } catch {
-                    // ignore transient plot fetch errors
-                } finally {
-                    delete this.plotLoading[plot.id];
-                }
+            // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 23:40 +08:00 harness:Claude
+            // a reply can have the plot in its text already
+            inReply(turn, plot) {
+                return (turn.final_messages ?? []).some(message => message.content?.includes(plot.url));
             },
 
             async toggleInspect(runId) {

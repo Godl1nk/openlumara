@@ -1,6 +1,7 @@
 // -- AI GENERATED CODE (GPT-6) :: 2026-11-21 17:42:04 +08:00 harness:Codex
 // create a temporary div that gets used to syntax highlight
-const _tempHighlightDiv = document.createElement('div');
+// in a document of its own: in this one it would load every picture again for each new word
+const _tempHighlightDiv = document.implementation.createHTMLDocument('').createElement('div');
 
 const _hlCache = new Map();
 let _hlCacheBytes = 0;

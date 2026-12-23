@@ -813,7 +813,11 @@ async function handleWebSocketMessage(data) {
                     foldMsgs.addEventListener('touchstart', cancelFoldPin, { passive: true });
                     const pinBottom = () => {
                         if (foldCancelled || !ui.shouldScroll || stream.generation !== gen) return;
-                        foldMsgs.scrollTo({ top: foldMsgs.scrollHeight - foldMsgs.clientHeight, behavior: 'instant' });
+                        // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 00:40 +08:00 harness:Claude
+                        // still catching up with a quick reply: the pump gets there without a jump
+                        if (ui._pumpRaf === null) {
+                            foldMsgs.scrollTo({ top: foldMsgs.scrollHeight - foldMsgs.clientHeight, behavior: 'instant' });
+                        }
                         if (fold.playState === 'running') requestAnimationFrame(pinBottom);
                     };
                     requestAnimationFrame(pinBottom);

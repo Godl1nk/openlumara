@@ -2,7 +2,7 @@
 // image generation/editing tool cards. markup lives in chat/tool_displays.html,
 // styling in chat/custom_tool_views.css.
 // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-23 21:06 +08:00 harness:Codex
-const IMAGE_TOOL_VIEW_PATHS = ['/api/ext/stable_diffusion/view', '/api/ext/image_tools/view'];
+const IMAGE_TOOL_VIEW_PATHS = ['/api/ext/stable_diffusion/view', '/api/ext/image_tools/view', '/api/ext/analyst/plot'];
 const IMAGE_TOOL_VIEW_SELECTOR = IMAGE_TOOL_VIEW_PATHS.map(path => `img[src*="${path}"]`).join(',');
 
 function isImageToolView(url) {
@@ -15,33 +15,64 @@ function isImageToolView(url) {
     }
 }
 
-// -- AI GENERATED CODE (GPT-6) :: 2026-11-21 18:19:00 +08:00 harness:Codex
+// -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 23:40 +08:00 harness:Claude
+// a finished reply is drawn anew: its pictures stay for a moment, so they are there right away
+const IMAGE_FILE_KEEP_MS = 10000;
+const _imageToolFiles = new Map();  // url -> { objectUrl, ready, users, timer }
+
+async function fetchImageToolFile(url) {
+    const response = await fetch(url, { redirect: 'error' });
+    if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) return null;
+    return URL.createObjectURL(await response.blob());
+}
+
+function borrowImageToolFile(url) {
+    let file = _imageToolFiles.get(url);
+    if (!file) {
+        file = { users: 0 };
+        file.ready = fetchImageToolFile(url).catch(() => null).then(objectUrl => {
+            file.objectUrl = objectUrl;
+            // the next one to ask tries again
+            if (!objectUrl) _imageToolFiles.delete(url);
+        });
+        _imageToolFiles.set(url, file);
+    }
+    file.users++;
+    clearTimeout(file.timer);
+    return file;
+}
+
+function returnImageToolFile(url, file) {
+    if (--file.users) return;
+    file.timer = setTimeout(async () => {
+        _imageToolFiles.delete(url);
+        if (await file.ready) URL.revokeObjectURL(file.objectUrl);
+    }, IMAGE_FILE_KEEP_MS);
+}
+
 function bindImageToolFile(element, attribute, url, download = null) {
-    const request = new AbortController();
-    let objectUrl;
+    let file;
     let observer;
+    let released = false;
     element.removeAttribute(attribute);
     download?.removeAttribute('href');
 
-    async function load() {
-        try {
-            const response = await fetch(url, { signal: request.signal, redirect: 'error' });
-            if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) return;
-            const blob = await response.blob();
-            if (request.signal.aborted) return;
-            objectUrl = URL.createObjectURL(blob);
-            element.setAttribute(attribute, objectUrl);
-            download?.setAttribute('href', objectUrl);
-        } catch {
-            // Keep the image unavailable on network failure or navigation.
-        }
-    }
+    const show = () => {
+        if (released || !file.objectUrl) return;
+        element.setAttribute(attribute, file.objectUrl);
+        download?.setAttribute('href', file.objectUrl);
+    };
+    const load = () => {
+        file = borrowImageToolFile(url);
+        show();
+        if (!file.objectUrl) file.ready.then(show);
+    };
 
-    if (element.loading === 'lazy' && typeof IntersectionObserver !== 'undefined') {
+    if (element.loading === 'lazy' && !_imageToolFiles.has(url)) {
         observer = new IntersectionObserver(entries => {
             if (!entries.some(entry => entry.isIntersecting)) return;
             observer.disconnect();
-            if (!request.signal.aborted) load();
+            load();
         });
         observer.observe(element);
     } else {
@@ -49,9 +80,9 @@ function bindImageToolFile(element, attribute, url, download = null) {
     }
 
     return () => {
+        released = true;
         observer?.disconnect();
-        request.abort();
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        if (file) returnImageToolFile(url, file);
     };
 }
 

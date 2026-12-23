@@ -5,9 +5,11 @@ window.isMobileViewport = () =>
     window.innerWidth <= 768 ||
     (window.matchMedia('(orientation: portrait)').matches && window.innerWidth <= 1024);
 
-// pure JS lerp pump knobs; see directives/autoscroll.js for the full story
-window.AUTOSCROLL_DAMP ??= 0.1;
+// pump throttle; see directives/autoscroll.js for the full story
 window.AUTOSCROLL_PUMP_MS ??= 0;
+
+// how quickly the chat follows a reply: higher is tighter, lower is softer
+const SPRING_RATE = 10;
 
 UI_STORE = {
     scrollThreshold: 50,
@@ -34,6 +36,8 @@ UI_STORE = {
     _pumpLast: 0,
     _pumpPrevTop: 0,
     _pumpPrevHeight: 0,
+    _pumpTop: 0,
+    _pumpSpeed: 0,
     _pumpSettleUntil: 0,
 
     _updateShouldScroll(el) {
@@ -49,9 +53,8 @@ UI_STORE = {
         this._suppressScroll = false;
     },
 
-    // one hop of the lerp pump: close DAMP of the remaining gap, dt-normalized
-    // so frame starvation can't decay the speed. false once at the bottom.
-    _lerpHop(dt) {
+    // one step of the pump. false once at the bottom.
+    _pumpHop(dt) {
         const el = this._pumpEl;
         if (!el) return false;
 
@@ -67,16 +70,25 @@ UI_STORE = {
         }
 
         this._pumpPrevHeight = el.scrollHeight;
-        el.scrollTo({ top: el.scrollTop + remaining * this._lerpDamp(dt), behavior: 'instant' });
+        el.scrollTo({ top: this._springTop(bottom, dt), behavior: 'instant' });
         return true;
     },
 
-    // DAMP is a per-hop fraction at a 60Hz reference; converting by actual
-    // frame time keeps the on-screen speed identical at any refresh rate
-    _lerpDamp(dt) {
-        const base = window.AUTOSCROLL_DAMP;
-        if (base >= 1) return 1;
-        return 1 - Math.pow(1 - base, Math.min(dt, 100) / (1000 / 60));
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 00:25 +08:00 harness:Claude
+    // a spring without a bounce: a new line joins the movement that is already there. Closing a part
+    // of the gap instead starts every line with a jolt, and on a fast screen the last steps round to 0
+    _springTop(bottom, dt) {
+        // the browser moved the chat itself. scrollTop is rounded, so a difference of 1 is normal
+        const actualTop = this._pumpEl.scrollTop;
+        if (Math.abs(actualTop - this._pumpTop) > 1) this._pumpTop = actualTop;
+
+        const seconds = Math.min(dt, 100) / 1000;
+        const fade = Math.exp(-SPRING_RATE * seconds);
+        const offset = this._pumpTop - bottom;
+        const push = (this._pumpSpeed + SPRING_RATE * offset) * seconds;
+        this._pumpSpeed = (this._pumpSpeed - SPRING_RATE * push) * fade;
+        this._pumpTop = bottom + (offset + push) * fade;
+        return this._pumpTop;
     },
 
     _pumpStep(now) {
@@ -84,7 +96,7 @@ UI_STORE = {
         const dt = now - this._pumpLast;
         if (dt >= window.AUTOSCROLL_PUMP_MS) {
             this._pumpLast = now;
-            if (!this._lerpHop(dt)) {
+            if (!this._pumpHop(dt)) {
                 this._pumpRaf = null;
                 return;
             }
@@ -164,6 +176,8 @@ UI_STORE = {
         if (this._pumpRaf === null) {
             // seed with current time: the first hop must see a frame-sized dt
             this._pumpLast = performance.now();
+            this._pumpTop = el.scrollTop;
+            this._pumpSpeed = 0;
             this._pumpRaf = requestAnimationFrame((t) => this._pumpStep(t));
         }
     },

@@ -21,7 +21,7 @@ function markdownRender(el, { expression }, { evaluateLater, effect, cleanup }) 
     let pendingMessage = null;
     let pendingRaw = false;
     let rafId = null;
-    let releaseImages = [];
+    const releaseImages = new Map();
 
     // -- AI GENERATED CODE (Qwen3.8-Flash-Next) :: (2026-09-16) status:reviewed
     // per-token fade via the shared timeline machinery (fade_tail.js)
@@ -57,6 +57,42 @@ function markdownRender(el, { expression }, { evaluateLater, effect, cleanup }) 
         });
     };
 
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 23:40 +08:00 harness:Claude
+    // pictures move along into the new text. new ones would load again for every word, and the
+    // text below would jump each time
+    const imageSource = (img) => img.dataset.imageToolView ?? img.getAttribute('src');
+
+    const replaceHtml = (html) => {
+        const oldImages = [...el.querySelectorAll('img')];
+        if (!oldImages.length && !html.includes('<img')) {
+            el.innerHTML = html;
+            return;
+        }
+
+        const incoming = document.createElement('template');
+        incoming.innerHTML = html;
+        const kept = [];
+        for (const img of incoming.content.querySelectorAll('img')) {
+            const index = oldImages.findIndex(old => imageSource(old) === imageSource(img));
+            if (index < 0) continue;
+            // the template is another document, inside it the old picture would load again too
+            const spot = document.createElement('i');
+            img.replaceWith(spot);
+            kept.push([spot, oldImages.splice(index, 1)[0]]);
+        }
+        el.replaceChildren(incoming.content);
+        kept.forEach(([spot, img]) => spot.replaceWith(img));
+
+        for (const img of oldImages) {
+            releaseImages.get(img)?.();
+            releaseImages.delete(img);
+        }
+        for (const img of el.querySelectorAll('img[data-image-tool-view]')) {
+            const url = img.dataset.imageToolView;
+            if (!releaseImages.has(img) && isImageToolView(url)) releaseImages.set(img, bindImageToolFile(img, 'src', url));
+        }
+    };
+
     const paint = (html, batches, message, live, raw) => {
         const len = message && message.content ? message.content.length : 0;
         if (paintedMessage === message && paintedLive === live && paintedRaw === raw && paintedLen === len) return;
@@ -66,19 +102,9 @@ function markdownRender(el, { expression }, { evaluateLater, effect, cleanup }) 
         paintedRaw = raw;
         paintedLen = len;
 
-        releaseImages.forEach(release => release());
-        releaseImages = [];
-
         Alpine.mutateDom(() => {
             const snaps = snapshotPreScroll();
-            el.innerHTML = html;
-            if (!live && html.includes('data-image-tool-view=')) {
-                for (const img of el.querySelectorAll('img[data-image-tool-view]')) {
-                    if (isImageToolView(img.dataset.imageToolView)) {
-                        releaseImages.push(bindImageToolFile(img, 'src', img.dataset.imageToolView));
-                    }
-                }
-            }
+            replaceHtml(html);
             restorePreScroll(snaps, live);
             // NOTE: [] is truthy, must check length - otherwise a disabled
             // fade still pays for the full subtree walk every frame
