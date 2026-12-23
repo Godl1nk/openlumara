@@ -18,7 +18,8 @@ class Time(core.module.Module):
             "description": "What method to use to make your AI aware of time",
             "options": {
                 "message injection": "Injects timestamps into the messages you send. This will make your AI able to see when any message was sent, and give it a sense of how much time has passed between each message!",
-                "end prompt": "Injects the current time/date at the end of message history, which is a more basic way of making your AI aware of time. It will make your AI only know the current time and have no sense of the passage of time"
+                "end prompt": "Injects the current time/date at the end of message history, which is a more basic way of making your AI aware of time. It will make your AI only know the current time and have no sense of the passage of time",
+                "manual fetch": "Don't make the AI constantly aware of time, and instead, give it a tool that it can use to get the time"
             }
         },
         "add_timezone": {
@@ -51,10 +52,7 @@ class Time(core.module.Module):
 
         return now
 
-    async def on_end_prompt(self):
-        if self.config.get("method") != "end prompt":
-            return None
-
+    def _get_time_str(self):
         now = self._get_current_time()
         time_info = [now.strftime(self.config.get("date_format"))]
 
@@ -62,17 +60,25 @@ class Time(core.module.Module):
             time_info.append(str(now.tzname()))
 
         time_info_str = " ".join(time_info)
-        return f"Current time/date is {time_info_str}"
+        return time_info_str
+
+    async def on_ready(self):
+        if self.config.get("method") != "manual fetch":
+            self.disabled_tools.append("get")
+
+    @core.module.tool
+    async def get(self):
+        """returns the current time/date"""
+        return self.result(self._get_time_str())
+
+    async def on_end_prompt(self):
+        if self.config.get("method") != "end prompt":
+            return None
+
+        return f"Current time/date is {self._get_time_str()}"
 
     async def on_message_inject(self, user_message: str):
         if self.config.get("method") != "message injection":
             return None
 
-        now = self._get_current_time()
-        time_info = [now.strftime(self.config.get("date_format"))]
-
-        if self.config.get("add_timezone"):
-            time_info.append(str(now.tzname()))
-
-        time_info_str = " ".join(time_info)
-        return f"sent on {time_info_str}"
+        return f"sent on {self._get_time_str()}"

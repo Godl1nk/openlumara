@@ -36,6 +36,10 @@ core_settings_schema = {
             "default": True,
             "description": "Whether to automatically resume the last active chat on startup."
         },
+        "enable_channel_prompts": {
+            "default": True,
+            "description": "Each channel has its own system prompt, that tells the AI what features the channel has and how to use them. You may not want this, so you can turn it off here."
+        },
         "enable_concurrency": {
             "default": False,
             "description": "Whether to allow more than one stream at once to run. WARNING: This requires special setup when using local AI. Search the web or ask your AI assistant for how to set this up properly. Lower-end hardware may not be able to run this, or will result in very slow streams. It's off by default because not everyone can run concurrency, and openlumara strives to be usable even on weaker everyday hardware."

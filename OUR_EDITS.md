@@ -7,9 +7,9 @@ Read it before merging upstream, so our edits survive and nothing gets added twi
 
 | | |
 |---|---|
-| Ours | `dev` after `650e1d3a` |
-| Upstream | `upstream/dev` at `e719ce36`, fully merged. This is the branch we merge. `upstream/main` is older and already inside it |
-| Upstream files we changed or added | 156 (+13,460 / −2,307 lines) |
+| Ours | `dev` after `611a018d`, plus the merge of 2026-12-23 |
+| Upstream | `upstream/dev` at `755e74c0`, fully merged. This is the branch we merge. `upstream/main` is older and already inside it |
+| Upstream files we changed or added | 163 (+14,158 / −2,359 lines) |
 | `user_modules/` | All ours. None of it exists upstream |
 
 **Contents**
@@ -120,8 +120,8 @@ Our own old features that must stay gone:
 | `channels/webui/templates/chat/index.html`, `channels/webui/templates/chat/header.html` | Our desktop header, upstream's mobile header. Each is hidden on the other size |
 | `channels/webui/assets/css/sidebar.css` | Keep our tab shrinking for phones and our colours for `.item.active` |
 | `core/api.py` | Mostly rewritten here. Port upstream's fix by hand instead of taking the block |
-| `core/chat.py`, `core/toolcalls.py` | Keep our cancel handling and the `tools=` argument through every stream call |
-| `core/config.py` | Keep the removed global model settings removed |
+| `core/chat.py`, `core/toolcalls.py` | Keep our cancel handling and the `tools=` argument through every stream call. In the error check of `toolcalls.py`, keep our retry without pictures and the saved text around upstream's `throw_stream_error()` |
+| `core/config.py` | Keep the removed global model settings removed. If upstream changes the default of one, change it in `core/context.py` or `core/api.py` and in the placeholder in `settings/api.html` |
 
 If upstream moves an extension slot, move the matching template in our user modules too. This happened once: our output cards moved to `chat/message_timestamp.html`.
 
@@ -209,7 +209,7 @@ Every upstream file we touch. **New** means we added the file.
 | `chats.py` | Checks custom chat IDs. `get_focused()` returns the chat of the running tool |
 | `commands.py` | `/new` stays out of the old chat. `/stop` stops only its own chat. `/prompt` knows its chat. Shell commands pick `shell` over `host_shell` |
 | `config.py` | Provider settings added, global model settings removed. Migrates `image_tools`, `ask_user` and `extra_allowed_origins`, drops `image_edit_model`. Safer comment saving |
-| `context.py` | Limits per model. Repairs unfinished tool calls. Compression can use its own model |
+| `context.py` | Limits per model. The default of 1000 messages is upstream's, theirs is in `config.py`. Repairs unfinished tool calls. Compression can use its own model |
 | `manager.py` | `update_lock`, `run_update_script()`. Removing a module keeps packages others still need |
 | `module.py` | `current_tool_channel` and `current_tool_chat`. Our user modules depend on both |
 | `module_manager.py` | `skills_root()`. `update_entry()` installs packages itself |
@@ -218,7 +218,7 @@ Every upstream file we touch. **New** means we added the file.
 | `storage.py` | Comments only. Take upstream's |
 | `sysprompt.py` | The frozen prompt is only reused for the model it was made for |
 | `tool_loader.py` | `limit_tools()` and `tools_for_request` limit what a request may call |
-| `toolcalls.py` | Rechecks tool permission per call. Closes every pending call on cancel. `_images` results shown to the model once |
+| `toolcalls.py` | Rechecks tool permission per call. Closes every pending call on cancel. A reply that fails after a tool keeps the text it had. `_images` results shown to the model once |
 | `turns.py` | Ignores `queue_flushed` tokens |
 
 ### Channels (`channels/`)

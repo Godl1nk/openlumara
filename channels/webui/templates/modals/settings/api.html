@@ -376,7 +376,7 @@
                                             <span>Message History Limit</span>
                                             <input type="number" min="2" step="1" class="model-advanced-input"
                                                    :value="modelAdvancedNumber(m, 'max_messages')"
-                                                   placeholder="Default (200)"
+                                                   placeholder="Default (1000)"
                                                    @change="updateModelAdvanced(prov, m, 'max_messages', $event.target.value, 'int', $event.target)"/>
                                             <small>Recent messages kept before older messages are dropped. Separate from the context-token limit.</small>
                                         </label>

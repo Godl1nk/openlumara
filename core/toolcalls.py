@@ -433,8 +433,11 @@ class ToolcallManager:
                             retry_without_images = True
                             self.channel.log("toolcall", "Model rejected tool images; retrying turn without vision attachments.")
                             break
-                        yield token
-                        continue
+                        # keep what it wrote so far, like a reply that fails before any tool
+                        if (final_content or final_reasoning) and not had_recursive_call:
+                            await ctx_add(chat._build_final_assistant_message(final_content, final_reasoning))
+                        yield await chat.throw_stream_error(token.get("content"))
+                        return
 
                     cache_sample = chat.extract_cache_sample(token)
                     if cache_sample is not None:

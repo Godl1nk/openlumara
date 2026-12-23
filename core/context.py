@@ -27,9 +27,9 @@ class Context:
         # Configuration
         api = getattr(getattr(self.channel, "manager", None), "API", None)
         try:
-            max_messages = int(api.get_model_option("max_messages", default=200)) if api else int(core.config.get("api").get("max_messages", 200))
+            max_messages = int(api.get_model_option("max_messages", default=1000)) if api else int(core.config.get("api").get("max_messages", 1000))
         except (ValueError, TypeError):
-            max_messages = 200
+            max_messages = 1000
         if max_messages < 2:
             max_messages = 2
         max_tokens = api.get_max_context() if (api and hasattr(api, 'get_max_context')) else int(core.config.get("api", "max_context", default=16768))
