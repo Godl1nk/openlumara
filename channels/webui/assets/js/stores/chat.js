@@ -223,6 +223,7 @@ CHAT_STORE = {
     olderTriggerPx: 300,
     olderPrefetchPx: 600,
     _olderIntersecting: false,
+    _loadingAhead: false,
     _unloadQueued: false,
     _lastUnloadAt: 0,
 
@@ -499,7 +500,6 @@ CHAT_STORE = {
         this.loadingOlder = false;
         this.pinnedTurnIndex = null;
         this.pinnedPromptHeight = 0;
-        this._olderIntersecting = false;
         this._unloadQueued = false;
         this._lastUnloadAt = 0;
     },
@@ -594,7 +594,18 @@ CHAT_STORE = {
 
     loadOlderTurnsFromIntersect() {
         this._olderIntersecting = true;
-        this._fillOlderWhileIntersecting();
+        this.loadOlderAhead();
+    },
+
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 00:40 +08:00 harness:Claude
+    async loadOlderAhead() {
+        if (this._loadingAhead) return;
+        this._loadingAhead = true;
+        try {
+            await this._fillOlderWhileIntersecting();
+        } finally {
+            this._loadingAhead = false;
+        }
     },
 
     olderTurnsLeftIntersect() {
@@ -618,7 +629,10 @@ CHAT_STORE = {
                 continue;
             }
 
+            const startBefore = this.turnStart;
             await this.loadOlderTurns();
+            // no connection: don't ask again on every frame
+            if (this.turnStart === startBefore) await new Promise(resolve => setTimeout(resolve, 1000));
             await Alpine.nextTick();
             for (let frame = 0; frame < 2; frame++) await new Promise(resolve => requestAnimationFrame(resolve));
         }
@@ -769,6 +783,10 @@ CHAT_STORE = {
         } finally {
             el.classList.remove('anchor-hidden');
         }
+
+        // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 00:30 +08:00 harness:Claude
+        // .older-turns stays silent if it was in range in the last chat too
+        this.loadOlderAhead();
     },
 
     async loadChat(chatId) {

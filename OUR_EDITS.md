@@ -67,6 +67,7 @@ Every removed (`-`) line should be explained by this file. Skipping this check o
 - [ ] Phone width: all sidebar tabs fit, back leaves Pi and Monitoring, the sidebar closes after picking a chat
 - [ ] Pi Coder, Documents and Monitoring open and close
 - [ ] iPhone and iPad: open a long chat, wait a second, then swipe up quickly five times. It doesn't stop at "Older messages" (dozens of nonstop swipes can still get there before the next page), and the text never jumps when older messages load
+- [ ] Switch quickly between two long chats, then scroll up: older messages still load
 - [ ] PC: spin the mouse wheel up fast in a long chat. No leaps, and the scrollbar doesn't change size wildly
 - [ ] Phone: drag the chat up slowly while a long reply comes in. The page never pulls back against your finger. Merge `8250428a` silently broke this: upstream took `x-auto-scroll` off `#messages`, and our touch check lived in that directive
 - [ ] Two devices open: pick a model on one, the other shows it at once
@@ -282,7 +283,7 @@ Every upstream file we touch. **New** means we added the file.
 | `services/prompt_forms.js` | Form gets its prompt passed in, so several chats can each have one |
 | `services/websockets.js` | Queue, timings, `pendingPrompts`, safer end of stream. `stream_status` also brings the model |
 | `stores/audio.js` | Whitespace only. Take upstream's |
-| `stores/chat.js` | Ignores late replies from another chat. Uploads and double-send guard in `send()`. Older turns load 30 screens ahead, once the chat is shown, and unload beyond 40 while it is at rest; keep the second number larger, or they undo each other. On iPhone and iPad they also load only at rest. A question that lets go of the top keeps its own height (`releasingPromptHeight`), it took the next one's before |
+| `stores/chat.js` | Ignores late replies from another chat. Uploads and double-send guard in `send()`. Older turns load 30 screens ahead, once the chat is shown, and unload beyond 40 while it is at rest; keep the second number larger, or they undo each other. `anchorToBottom()` starts the loading and `resetWindow()` no longer clears `_olderIntersecting`, else a quick switch between two long chats loads nothing. On iPhone and iPad they also load only at rest. A question that lets go of the top keeps its own height (`releasingPromptHeight`), it took the next one's before |
 | `stores/image_viewer.js` | **New.** Full-screen images |
 | `stores/keyboard.js` | Whitespace only. Take upstream's |
 | `stores/notify.js` | Aegis name |
