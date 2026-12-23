@@ -548,10 +548,15 @@ CHAT_STORE = {
                 return;
             }
 
-            // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 17:30 +08:00 harness:Claude
-            if (!document.querySelector('#messages.anchor-hidden')) {
-                await Alpine.store('ui').chatSettled();
+            // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 22:30 +08:00 harness:Claude
+            const messages = document.getElementById('messages');
+            const ui = Alpine.store('ui');
+            if (!messages.classList.contains('anchor-hidden')) {
+                // iPhone and iPad: moving the page during a swipe makes it jerk and stops the glide
+                if (!ui.browserHoldsPlace) await ui.chatSettled();
                 if (this.selectedChat !== chatId || this.turnStart !== result.start + turns.length) return;
+                // no browser holds your place at the very top
+                if (messages.scrollTop < 1) messages.scrollTo({ top: 1, behavior: 'instant' });
             }
 
             this.turnHistory = turns.concat(this.turnHistory);
@@ -606,8 +611,10 @@ CHAT_STORE = {
                 continue;
             }
 
-            if (this.loadingOlder) {
-                await Alpine.nextTick();
+            // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 23:40 +08:00 harness:Claude
+            // show the chat first, then load ahead
+            if (this.loadingOlder || document.querySelector('#messages.anchor-hidden')) {
+                await new Promise(resolve => requestAnimationFrame(resolve));
                 continue;
             }
 
@@ -632,15 +639,12 @@ CHAT_STORE = {
         if (this.loadingOlder) return;
         if (this.turnHistory.length <= this.turnPageSize) return;
 
-        // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 20:40 +08:00 harness:Claude
-        // while you read back, unloading here only makes the next load come sooner
-        const ui = Alpine.store('ui');
-        if (!ui.browserHoldsPlace && (!ui.shouldScroll || this.turnHistory.length < this.turnPageSize * 6)) return;
-
         const turnEls = [...messages.querySelectorAll('#messages > .turn-block .turn')];
         if (turnEls.length < 2) return;
 
-        const keepAbove = Math.max(this.olderTriggerPx * 2 + 200, 600);
+        // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 22:30 +08:00 harness:Claude
+        // more than the 30 screens .older-turns loads ahead, or the two undo each other
+        const keepAbove = messages.clientHeight * 40;
         const cutLine = messages.getBoundingClientRect().top - keepAbove;
 
         let maxDrop = this.turnHistory.length - this.turnPageSize;

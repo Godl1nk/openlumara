@@ -1,6 +1,10 @@
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 17:30 +08:00 harness:Claude */
 /* iPhone and iPad only. While you scroll there, text shows late in skipped blocks and a blur over it flickers */
 @supports (-webkit-touch-callout: none) {
+    #messages {
+        overflow-anchor: none; /* hold_place.js */
+    }
+
     #messages :is(.turn, .chain-station, .tool-call-card) {
         content-visibility: visible;
     }

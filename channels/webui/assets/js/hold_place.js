@@ -1,13 +1,15 @@
-// -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 18:20 +08:00 harness:Claude
+// -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 22:30 +08:00 harness:Claude
 /*
  * Safari before 27 doesn't hold your place when something above it changes size, so the chat
  * jumped whenever older turns were loaded, unloaded or filled in.
- * this puts it back before the change is painted, like other browsers do by themselves
+ * this puts it back before the change is painted, like other browsers do by themselves.
+ * newer iPhones and iPads use it too (ios_scroll.css turns theirs off), so they all behave the same
  */
 document.addEventListener('alpine:initialized', () => {
     const messages = document.getElementById('messages');
     if (!messages || Alpine.store('ui').browserHoldsPlace) return;
 
+    let turns = [];
     let place = null;
     let placeTop = 0;
     let scrolledTo = 0;
@@ -28,15 +30,18 @@ document.addEventListener('alpine:initialized', () => {
         if (!place?.isConnected || performance.now() - turnsChangedAt > 300) {
             const viewTop = messages.getBoundingClientRect().top;
             // questions get pinned to the top, replies stay where they are
-            place = [...messages.querySelectorAll('.turn:not(:has(> .message-wrapper.user))')]
-                .find(turn => turn.getBoundingClientRect().bottom > viewTop);
+            place = turns.find(turn => turn.getBoundingClientRect().bottom > viewTop
+                && !turn.querySelector(':scope > .message-wrapper.user'));
         }
         placeTop = place ? topInChat(place) : 0;
         scrolledTo = messages.scrollTop;
     };
 
     const sizes = new ResizeObserver(holdPlace);
-    const observeTurns = () => messages.querySelectorAll('.turn, .older-turns').forEach(turn => sizes.observe(turn));
+    const observeTurns = () => {
+        turns = [...messages.querySelectorAll('.turn')];
+        [...turns, ...messages.querySelectorAll('.older-turns')].forEach(turn => sizes.observe(turn));
+    };
 
     new MutationObserver(() => {
         turnsChangedAt = performance.now();

@@ -66,7 +66,8 @@ Every removed (`-`) line should be explained by this file. Skipping this check o
 - [ ] Gallery opens, and an image generates
 - [ ] Phone width: all sidebar tabs fit, back leaves Pi and Monitoring, the sidebar closes after picking a chat
 - [ ] Pi Coder, Documents and Monitoring open and close
-- [ ] iPhone and iPad: scroll a long chat up to its start and back. The text never jumps when older messages load
+- [ ] iPhone and iPad: open a long chat, wait a second, then swipe up quickly five times. It doesn't stop at "Older messages" (dozens of nonstop swipes can still get there before the next page), and the text never jumps when older messages load
+- [ ] PC: spin the mouse wheel up fast in a long chat. No leaps, and the scrollbar doesn't change size wildly
 - [ ] Phone: drag the chat up slowly while a long reply comes in. The page never pulls back against your finger. Merge `8250428a` silently broke this: upstream took `x-auto-scroll` off `#messages`, and our touch check lived in that directive
 - [ ] Two devices open: pick a model on one, the other shows it at once
 - [ ] Type a draft, switch chats and refresh: the draft and the open chat are still there, and a new chat gets a short name after its first reply
@@ -141,7 +142,7 @@ If upstream moves an extension slot, move the matching template in our user modu
 | The AI names new chats | `chat_names.py`, `ws_manager.py`, `channel.py` (`ai_chat_names`) | after `650e1d3a` |
 | Phone chat menu | `components/chat_menu.js`, `chat/chat_menu.css`, `chat/mobile_header.html` | after `650e1d3a` |
 | Phone fixes: sidebar, back button, tabs | `alpine-collapse.min.js`, `init.js`, `sidebar.css` | `88621129` `e1575407` `82fef6fc` |
-| Steady chat scrolling on iPhone and iPad | `hold_place.js`, `base/ios_scroll.css`, `stores/ui.js` (`chatSettled()`, `watchUserScrolling()`), `stores/chat.js`, `chat/index.html` | after `b735edee`, after `87fece51` |
+| Steady chat scrolling | `hold_place.js`, `base/ios_scroll.css`, `base/content_visibility.css`, `stores/ui.js` (`chatSettled()`, `watchUserScrolling()`), `stores/chat.js`, `chat/index.html` | after `b735edee`, `87fece51`, `b96d7ce6` |
 | Every device shows the model in use | `ws_manager.py` (`selected_model()`), `routes/models.py`, `services/websockets.js`, `components/model_switcher.js` (`showSelected()`) | after `b735edee` |
 | Safer updates from Settings | `update.sh`, `update.bat`, `core/manager.py`, `routes/system.py` | |
 | Bug fixes across the fork | API, models, images, Pi Coder, queue | `08e2067e` |
@@ -261,7 +262,7 @@ Every upstream file we touch. **New** means we added the file.
 | File | What we changed |
 |---|---|
 | `chat_session.js` | **New.** Drafts, the last chat, the browser tab. Needs `loadChat()` to set `selectedChat` before its first `await`, `user_input`, `headerTitle()`, `streamingChatIds` and the `chat-deleted` event |
-| `hold_place.js` | **New.** Keeps your place when something above it changes size. Runs only where the browser can't do it itself (`overflow-anchor`, Safari before 27). Delete it once those are gone. Needs `#messages`, `.turn`, `.message-wrapper.user`, `.older-turns` |
+| `hold_place.js` | **New.** Keeps your place when something above it changes size. Runs on every iPhone and iPad, and where the browser can't do it itself (`overflow-anchor`). Needs `#messages`, `.turn`, `.message-wrapper.user`, `.older-turns` and `ui.browserHoldsPlace` |
 | `init.js` | Back-swipe guard acts only on the first history entry. Header height. Registers the image viewer. Calls `resumeChatSession()` right after `chat.load()`; `phone_alerts` relies on that order |
 | `multiline_input.js` | Detects extra lines from the text itself |
 | `components/chat_menu.js` | **New.** Phone chat menu |
@@ -281,7 +282,7 @@ Every upstream file we touch. **New** means we added the file.
 | `services/prompt_forms.js` | Form gets its prompt passed in, so several chats can each have one |
 | `services/websockets.js` | Queue, timings, `pendingPrompts`, safer end of stream. `stream_status` also brings the model |
 | `stores/audio.js` | Whitespace only. Take upstream's |
-| `stores/chat.js` | Ignores late replies from another chat. Uploads and double-send guard in `send()`. Older turns load only after a swipe has ended, and stay loaded in Safari while you read back. A question that lets go of the top keeps its own height (`releasingPromptHeight`), it took the next one's before |
+| `stores/chat.js` | Ignores late replies from another chat. Uploads and double-send guard in `send()`. Older turns load 30 screens ahead, once the chat is shown, and unload beyond 40 while it is at rest; keep the second number larger, or they undo each other. On iPhone and iPad they also load only at rest. A question that lets go of the top keeps its own height (`releasingPromptHeight`), it took the next one's before |
 | `stores/image_viewer.js` | **New.** Full-screen images |
 | `stores/keyboard.js` | Whitespace only. Take upstream's |
 | `stores/notify.js` | Aegis name |
@@ -301,7 +302,8 @@ Every upstream file we touch. **New** means we added the file.
 | `effects.css` | **New.** Animated themes |
 | `login.css` | Uses the saved theme. Logo |
 | `sidebar.css` | Phone tabs shrink from 44px to 28px so all fit. The open chat is mixed from the text colour, so it shows in every theme |
-| `base/ios_scroll.css` | **New.** iPhone and iPad only: solid bars, and no `content-visibility` in the chat |
+| `base/ios_scroll.css` | **New.** iPhone and iPad only: solid bars, and no `content-visibility` or `overflow-anchor` in the chat |
+| `base/content_visibility.css` | `.turn` can't shrink. Skipped turns were squeezed to 0px, so the chat's height changed by thousands of pixels while scrolling. An upstream bug, drop ours once they fix it |
 | `base/responsive.css` | Header spacing and settings toolbar on phones. 16px fields there, so iPhones don't zoom in. On touch screens a pinch or double tap no longer zooms the page (`touch-action` on `*`) |
 | `chat/autocomplete.css` | Whitespace. `--ac-shadow` moved to `input.css` |
 | `chat/chat_menu.css` | **New.** Phone chat menu |
@@ -331,7 +333,7 @@ Every upstream file we touch. **New** means we added the file.
 | `chat/combined_block.html` | Steps with an image stay open |
 | `chat/context_pill.html` | Cache hit rate |
 | `chat/header.html` | **New.** Desktop header with tok/s |
-| `chat/index.html` | Includes the header and queue. The down arrow calls `tapScrollToBottom()`. Uses `releasingPromptHeight` |
+| `chat/index.html` | Includes the header and queue. The down arrow calls `tapScrollToBottom()`. Uses `releasingPromptHeight`. `.older-turns` loads 30 screens ahead, 600px upstream |
 | `chat/input.html` | Model and effort pickers, queue text, send with files only |
 | `chat/message_buttons.html` | Handles a turn with no messages yet |
 | `chat/message_timestamp.html` | Handles a turn with no messages yet |

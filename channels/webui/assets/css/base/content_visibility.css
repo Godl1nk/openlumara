@@ -2,6 +2,8 @@
 .turn:not(.prompt-pinned) {
     content-visibility: auto;
     contain-intrinsic-size: auto 400px;
+    /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 23:00 +08:00 harness:Claude */
+    flex-shrink: 0; /* skipped turns were squeezed to 0px, so the chat jumped while scrolling */
 }
 
 .day-group {
