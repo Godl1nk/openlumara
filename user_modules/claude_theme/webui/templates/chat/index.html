@@ -1,0 +1,16 @@
+{# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 09:20 +08:00 harness:Claude #}
+{% macro below_chat_history() %}
+<div class="claude-working" x-data="claudeWorking" x-show="visible" x-cloak role="status"
+     :class="{ 'is-busy': line.phase && line.phase !== 'waiting' }"
+     :aria-label="line.phase ? 'The AI is working' : line.done">
+    <i class="claude-spark" aria-hidden="true"></i>
+    {# a new element for every word, so each one fades in #}
+    <template x-for="words in [text]" :key="words">
+        <span class="claude-word" aria-hidden="true" x-text="words"></span>
+    </template>
+    <span class="claude-working-bar" aria-hidden="true" x-show="line.phase && progress">
+        <i :style="{ width: progress?.percent_str }"></i>
+    </span>
+    <span class="claude-working-detail" aria-hidden="true" x-show="detail" x-text="detail"></span>
+</div>
+{% endmacro %}
