@@ -88,7 +88,9 @@ We replaced or removed these. A merge can bring upstream's version back beside o
 | `pendingAsk`, `confirmQueue`, `pendingWizard` stored separately in the stream store | One list, `pendingPrompts`, holding prompts for every chat. The old names still work but are read-only, so don't assign to them |
 | `streamFinalizing` in `services/websockets.js` | `finalizingGeneration` |
 | Uploads sent as base64 over the WebSocket | HTTP uploads in `routes/uploads.py`. The message carries `upload_ids` |
-| `queue_ready_signal()` started in `ws_manager.connect()` | Nothing. `connect()` already sends `ready` |
+| `queue_ready_signal()`, `send_ready_signal()` and `webui_ready` in `ws_manager.py` | Nothing. `connect()` already sends `ready` |
+| `command_is_temporary()` in `core/module.py` | `_is_temporary` on the command itself, read in `core/commands.py` |
+| `olderTriggerPx` and `olderPrefetchPx` in `stores/chat.js` | The loading distances on `.older-turns` in `chat/index.html` |
 | Logout code copied into the sidebar and palette | `logoutWebUI()` in `services/api.js` |
 | `.init()` calls on each store in `init.js` | Nothing. Alpine runs `init()` when a store is registered |
 | `_advance_recurring_to_future` in the scheduler | Missed recurring jobs are caught up once |
@@ -101,6 +103,8 @@ Our own old features that must stay gone:
 - **Research, Artifacts and Analyst panels or sidebar buttons:** Documents is the one library for all of them.
 - **Extensions button in Pi's message box:** it lives at the bottom of the project list only.
 - **Floating sidebar button:** upstream's mobile header has a back button.
+- **`image_edit_model` setting:** nothing ever used it. `core/config.py` drops it from old config files, or Settings would show it as a stray field.
+- **`/api/model/toggle`:** models are switched on and off through `/api/provider/model/update`.
 - **`chat_extras` module:** drafts, reopening the last chat, AI chat names and the phone chat menu are part of the WebUI now.
 
 ## 3. Files that conflict most
@@ -204,7 +208,7 @@ Every upstream file we touch. **New** means we added the file.
 | `chat.py` | Cancel of the running turn and tool. One-time tool images. Cache and speed records. User's message shows before the server connects. `tools=` passed through streams. Remembers which model the frozen prompt was made for |
 | `chats.py` | Checks custom chat IDs. `get_focused()` returns the chat of the running tool |
 | `commands.py` | `/new` stays out of the old chat. `/stop` stops only its own chat. `/prompt` knows its chat. Shell commands pick `shell` over `host_shell` |
-| `config.py` | Provider settings added, global model settings removed. Migrates `image_tools`, `ask_user` and `extra_allowed_origins`. Safer comment saving |
+| `config.py` | Provider settings added, global model settings removed. Migrates `image_tools`, `ask_user` and `extra_allowed_origins`, drops `image_edit_model`. Safer comment saving |
 | `context.py` | Limits per model. Repairs unfinished tool calls. Compression can use its own model |
 | `manager.py` | `update_lock`, `run_update_script()`. Removing a module keeps packages others still need |
 | `module.py` | `current_tool_channel` and `current_tool_chat`. Our user modules depend on both |
