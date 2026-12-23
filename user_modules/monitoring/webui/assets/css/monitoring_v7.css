@@ -316,7 +316,11 @@ html[data-theme-mode="light"] .monitor-page { --terminal: color-mix(in srgb, #0a
 .monitor-spark[data-severity="hot"] path { fill: var(--hot); }
 
 /* Segmented terminal LED progress bars */
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 16:20 +08:00 harness:Claude */
+/* painted in segments, not masked: every mask is a layer of its own, and dozens blink while a phone scrolls */
 .monitor-page progress {
+    --track: repeating-linear-gradient(90deg, var(--bar-track) 0 6px, transparent 6px 8px);
+    --lit: repeating-linear-gradient(90deg, currentColor 0 6px, transparent 6px 8px);
     appearance: none;
     -webkit-appearance: none;
     display: block;
@@ -326,14 +330,12 @@ html[data-theme-mode="light"] .monitor-page { --terminal: color-mix(in srgb, #0a
     border: 0;
     border-radius: 0;
     color: var(--terminal);
-    background: var(--bar-track);
-    mask-image: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px);
-    -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px);
+    background: var(--track);
 }
 .monitor-page progress[hidden] { display: none; }
-.monitor-page progress::-webkit-progress-bar { background: var(--bar-track); }
-.monitor-page progress::-webkit-progress-value { background: currentColor; }
-.monitor-page progress::-moz-progress-bar { background: currentColor; }
+.monitor-page progress::-webkit-progress-bar { background: var(--track); }
+.monitor-page progress::-webkit-progress-value { background: var(--lit); }
+.monitor-page progress::-moz-progress-bar { background: var(--lit); }
 .monitor-page progress:last-child { margin-top: auto; }
 .monitor-led-wrap progress { height: 12px; margin-top: 0; }
 
@@ -488,7 +490,7 @@ html[data-theme-mode="light"] .monitor-page { --terminal: color-mix(in srgb, #0a
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.monitor-metrics dt [data-severity="warm"] { color: var(--warn); }
+.monitor-metrics dt [data-severity="warm"] { color: var(--warm); }
 .monitor-metrics dt [data-severity="hot"] { color: var(--hot); }
 
 /* Recent requests & load split */

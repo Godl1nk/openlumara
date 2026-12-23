@@ -94,15 +94,50 @@
     }
 
     const get = id => document.getElementById("monitor-" + id);
-    const put = (id, value) => {
-        const node = get(id);
-        if (node) node.textContent = value;
+    const setText = (node, value) => {
+        if (node && node.textContent !== String(value)) node.textContent = value;
     };
+    const put = (id, value) => setText(get(id), value);
     const create = (tag, value) => {
         const node = document.createElement(tag);
         if (value !== undefined) node.textContent = value;
         return node;
     };
+
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 16:20 +08:00 harness:Claude
+    // changes only what differs: swapping everything in on each update blinks while a phone scrolls
+    function patch(current, next) {
+        if (current.nodeName !== next.nodeName) {
+            current.replaceWith(next);
+            return;
+        }
+        if (current.nodeType === Node.TEXT_NODE) {
+            if (current.data !== next.data) current.data = next.data;
+            return;
+        }
+        for (const { name } of [...current.attributes]) {
+            if (!next.hasAttribute(name)) current.removeAttribute(name);
+        }
+        for (const { name, value } of next.attributes) {
+            if (current.getAttribute(name) !== value) current.setAttribute(name, value);
+        }
+        fill(current, ...next.childNodes);
+    }
+
+    function fill(container, ...nodes) {
+        nodes.forEach((node, index) => {
+            const current = container.childNodes[index];
+            if (current) patch(current, node);
+            else container.append(node);
+        });
+        while (container.childNodes.length > nodes.length) container.lastChild.remove();
+    }
+
+    function fillEmpty(container, message) {
+        const note = create("p", message);
+        note.className = "monitor-empty";
+        fill(container, note);
+    }
 
     function formatUptime(seconds) {
         if (!valid(seconds)) return "N/A";
@@ -228,8 +263,7 @@
         const container = get("gpus");
         if (!gpus.length) {
             put("gpu-summary", "No GPU data");
-            container.replaceChildren(create("p", "GPU telemetry unavailable."));
-            container.firstChild.className = "monitor-empty";
+            fillEmpty(container, "GPU telemetry unavailable.");
             return;
         }
         const totalUsed = gpus.reduce((sum, gpu) => sum + (gpu.used_mib || 0), 0);
@@ -319,7 +353,7 @@
             group.append(header, grid);
             return group;
         });
-        container.replaceChildren(...groups);
+        fill(container, ...groups);
     }
 
     function renderCpu(hardware, history) {
@@ -354,7 +388,7 @@
         const tempBar = get("cpu-temp-bar");
         tempBar.value = valid(pkgTemp) ? Math.min(100, pkgTemp) : 0;
         tempBar.dataset.severity = pkgSeverity;
-        get("cpu-sensors").replaceChildren(...sensors.map(sensor => {
+        fill(get("cpu-sensors"), ...sensors.map(sensor => {
             const tag = create("span", `${sensor.name} · ${format(sensor.temperature, " °C", integer)}`);
             tag.dataset.severity = tempSeverity(sensor.temperature, cpuThresholds);
             return tag;
@@ -379,11 +413,10 @@
 
         const coreGrid = get("cores");
         if (!cores.length) {
-            coreGrid.replaceChildren(create("p", "Per-core telemetry unavailable."));
-            coreGrid.firstChild.className = "monitor-empty";
+            fillEmpty(coreGrid, "Per-core telemetry unavailable.");
             return;
         }
-        coreGrid.replaceChildren(...cores.map(core => {
+        fill(coreGrid, ...cores.map(core => {
             const cell = create("div");
             cell.className = "monitor-core-cell";
 
@@ -445,7 +478,8 @@
 
         put("memory-legend", hardware.ram_spec ? `Memory · ${hardware.ram_spec}` : "Memory");
 
-        get("memory").replaceChildren(
+        fill(
+            get("memory"),
             meter("System RAM", hardware.ram_used_mib, hardware.ram_total_mib),
             meter("Swap", hardware.swap_used_mib, hardware.swap_total_mib, hardware.swap_total_mib === 0 ? "Disabled" : "N/A"),
         );
@@ -457,7 +491,7 @@
             : "N/A";
         const ramTempEl = get("ram-temp");
         if (ramTempEl) {
-            ramTempEl.textContent = ramTempLabel;
+            setText(ramTempEl, ramTempLabel);
             ramTempEl.dataset.severity = ramTempSeverity;
         }
         const ramTempBar = get("ram-temp-bar");
@@ -469,7 +503,7 @@
         const sensorBox = get("ram-sensors");
         if (sensorBox) {
             if (ramSensors.length) {
-                sensorBox.replaceChildren(...ramSensors.map(sensor => {
+                fill(sensorBox, ...ramSensors.map(sensor => {
                     const tag = create("span", `${sensor.name} · ${format(sensor.temperature, " °C", integer)}`);
                     tag.dataset.severity = tempSeverity(sensor.temperature, ramThresholds);
                     return tag;
@@ -477,7 +511,7 @@
             } else {
                 const hint = create("span", "No DIMM thermal sensor exposed");
                 hint.className = "monitor-sensor-muted";
-                sensorBox.replaceChildren(hint);
+                fill(sensorBox, hint);
             }
         }
 
@@ -510,7 +544,7 @@
             const eccSev = ue > 0 ? "hot" : ce > 0 ? "warm" : "";
             detailRows.push(metricRow("ECC errors", `${integer.format(ce)} CE · ${integer.format(ue)} UE`, eccSev));
         }
-        get("ram-details")?.replaceChildren(...detailRows);
+        fill(get("ram-details"), ...detailRows);
         plotSvg("ram", history.map(point => point.ram_pct), { maxVal: 100 });
 
         // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-14 10:10 +08:00 harness:Antigravity
@@ -518,10 +552,10 @@
         const storageMeters = mounts.length
             ? mounts.map(item => meter(item.name === "/" ? "Root /" : item.name, item.used_mib, item.total_mib))
             : [meter("Root /", hardware.root_used_mib, hardware.root_total_mib)];
-        get("storage").replaceChildren(...storageMeters);
+        fill(get("storage"), ...storageMeters);
 
         const disks = hardware.disks || [];
-        get("disks").replaceChildren(...(disks.length ? disks.map(disk => {
+        fill(get("disks"), ...(disks.length ? disks.map(disk => {
             const row = create("div");
             row.className = "monitor-disk-item";
             const top = create("div");
@@ -551,7 +585,7 @@
         }) : [metricRow("Block devices", "N/A")]));
         plotSvg("disk", history.map(point => (point.disk_read_bps || 0) + (point.disk_write_bps || 0)));
 
-        get("network").replaceChildren(...(netLinks.length ? netLinks.map(link =>
+        fill(get("network"), ...(netLinks.length ? netLinks.map(link =>
             metricRow(link.name, `RX ${throughput(link.receive_bps)} · TX ${throughput(link.transmit_bps)}`)
         ) : [metricRow("Interfaces", "N/A")]));
         plotSvg("net", history.map(point => (point.net_rx_bps || 0) + (point.net_tx_bps || 0)));
@@ -642,7 +676,7 @@
         document.querySelectorAll(".monitor-state-states [data-state]").forEach(node => {
             const active = node.dataset.state === state;
             node.dataset.active = String(active);
-            node.textContent = active ? `[${labels[node.dataset.state]}]` : labels[node.dataset.state];
+            setText(node, active ? `[${labels[node.dataset.state]}]` : labels[node.dataset.state]);
         });
 
         const bar = get("state-bar");
@@ -694,7 +728,7 @@
         put("alerts", alertText);
         get("alerts").dataset.severity = data.alerts.length ? "warm" : "";
         const inlineAlerts = get("alerts-inline");
-        inlineAlerts.textContent = data.alerts.length ? "Alert: " + alertText : "";
+        setText(inlineAlerts, data.alerts.length ? "Alert: " + alertText : "");
         inlineAlerts.dataset.severity = data.alerts.length ? "warm" : "";
 
         put("inference-meta", `${data.window_minutes || 15}m window · ${format(data.rpm)} rpm · ${format(data.error_rate, "%")} err`);
@@ -735,7 +769,7 @@
         put("active", format(data.active, "", integer));
         put("rpm", format(data.rpm));
         put("errors", format(data.error_rate, "%"));
-        get("channels").replaceChildren(...Object.entries(data.channels || {}).map(([name, source]) =>
+        fill(get("channels"), ...Object.entries(data.channels || {}).map(([name, source]) =>
             create("p", `${name} · ${format(source.requests, " req", integer)} · ${format(source.input, " in", integer)} / ${format(source.output, " out", integer)}`),
         ));
         put("count", data.request_count > data.requests.length
@@ -753,6 +787,13 @@
         let paused = false;
         let generating = false;
         let windowMinutes = "15";
+        let scrolledAt = -Infinity;
+        pane.addEventListener("scroll", () => { scrolledAt = performance.now(); }, { passive: true });
+
+        // a line that wraps differently would move the page under your finger
+        async function scrollSettled() {
+            while (performance.now() - scrolledAt < 200) await new Promise(resolve => setTimeout(resolve, 100));
+        }
 
         function setView(viewId) {
             const target = VIEWS.find(item => item.id === viewId) || VIEWS[0];
@@ -769,6 +810,7 @@
         async function fetchAndRender(force = false) {
             try {
                 const data = await fetchSnapshot("minutes=" + windowMinutes);
+                await scrollSettled();
                 if ((!force && paused) || pane.hidden) return;
                 render(data);
                 generating = data.active > 0 || Boolean(data.engine?.live);
