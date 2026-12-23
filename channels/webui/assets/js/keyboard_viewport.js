@@ -2,6 +2,9 @@
 // viewport, so dvh alone never shrinks; --app-height holds the usable height.
 const updateAppHeight = () => {
     const vv = window.visualViewport;
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 15:25 +08:00 harness:Claude
+    // zooming shrinks the visual viewport too, that is no keyboard
+    if (vv && Math.abs(vv.scale - 1) > 0.01) return;
 
     let height = window.innerHeight;
     if (vv) {

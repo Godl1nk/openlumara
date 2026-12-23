@@ -105,7 +105,7 @@
                     -webkit-touch-callout: none;
                     -webkit-user-select: none;
                     user-select: none;
-                    touch-action: manipulation;
+                    touch-action: pan-x pan-y;
 
                     .item-actions {
                         display: none;
@@ -183,6 +183,15 @@
 @media (max-width: 768px), (orientation: portrait) and (max-width: 1024px), (hover: none) and (pointer: coarse) {
     :root:not(#any) :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) {
         font-size: 16px !important;
+    }
+}
+
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 15:25 +08:00 harness:Claude */
+/* a pinch or double tap zoomed the whole app out of its frame. Pictures and documents have their own
+   zoom. On every element, because in Safari each scrolling box starts over */
+@media (hover: none) and (pointer: coarse) {
+    * {
+        touch-action: pan-x pan-y;
     }
 }
 

@@ -271,6 +271,25 @@ html:not(.has-bg) body:not(.no-frosted) #chat-window > header > :is(.left, .righ
     flex: 0 0 auto;
 }
 
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 15:25 +08:00 harness:Claude */
+/* the same on phones */
+html:not(.has-bg) body:not(.no-frosted) mobile-header {
+    background: var(--bg-primary);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+html:not(.has-bg) mobile-header::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 100% 0 auto;
+    height: 14px;
+    background: linear-gradient(var(--bg-primary), transparent);
+    pointer-events: none;
+}
+
 #chat-window > header :is(#tok-rate, .monitor-chip) {
     box-sizing: border-box;
     align-items: center;
@@ -839,21 +858,32 @@ html.claude-theme-active .message-wrapper:has(> :is(.typing-indicator, .pp-promp
 }
 
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 08:40 +08:00 harness:Claude */
-/* messages dissolve above the box instead of being cut off by it */
+/* messages dissolve above the box, and don't flash past beside and under it while scrolling */
 html:not(.has-bg) #chat-window #input:not(.docked)::before {
     content: "";
     position: absolute;
-    inset: auto 12px 100% 0;
-    height: 18px;
-    background: linear-gradient(transparent, var(--bg-primary));
+    z-index: -1;
+    inset: -18px 12px 0 0;
+    background: linear-gradient(transparent, var(--bg-primary) 18px);
     pointer-events: none;
+}
+
+@media (hover: none) {
+    html:not(.has-bg) #chat-window #input:not(.docked)::before {
+        right: 0;
+    }
+}
+
+/* all solid here: the blur behind them is only work, and shimmers while a phone scrolls */
+#chat-window :is(#input, #scroll-to-bottom) {
+    --frost-filter: none;
 }
 
 /* trays that open on top of the message box: one card with it, with a real edge */
 body #chat-window #input:not(.docked) :is(.autocomplete-dropdown, .upload-queue, .message-queue) {
     border-color: var(--border-color);
     border-radius: 14px 14px 0 0;
-    background: var(--claude-sheen), color-mix(in srgb, var(--bg-secondary) 96%, transparent);
+    background: var(--claude-sheen), var(--bg-secondary);
     box-shadow: 0 -10px 28px -14px rgba(0, 0, 0, 0.4), var(--claude-lip);
 }
 
@@ -1205,6 +1235,22 @@ html :is(.docs-modal select.docs-input, .modal select) {
 body :is(.modal, .confirm-modal, .cmd-palette, .global-search-modal-content, .category-menu, .filter-menu, .popup-menu, .tag-popup),
 body #scroll-to-bottom {
     border-color: var(--border-color);
+}
+
+body #scroll-to-bottom {
+    background: var(--bg-secondary);
+}
+
+/* a tap leaves :hover behind on a phone */
+@media (hover: none) {
+    body #scroll-to-bottom:hover {
+        color: var(--text-secondary);
+        border-color: var(--border-color);
+    }
+
+    body #scroll-to-bottom:active {
+        background: var(--bg-tertiary);
+    }
 }
 
 :is(.modal, .confirm-modal, .cmd-palette, .global-search-modal-content, .filter-menu, .forge-row) {

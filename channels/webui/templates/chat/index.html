@@ -263,7 +263,8 @@
 </div>
 
 <button id="scroll-to-bottom" type="button" x-show="$store.ui.showScrollButton" x-cloak
-        @click="$store.ui.forceScrollToBottom('messages')"
+        {# touchend too: while the chat still glides, a tap is no click #}
+        @click="$store.ui.tapScrollToBottom()" @touchend.prevent="$store.ui.tapScrollToBottom()"
         title="Scroll to bottom" aria-label="Scroll to bottom">
     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14" />

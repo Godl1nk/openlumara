@@ -576,6 +576,20 @@ UI_STORE = {
         await this._chaseToBottom(el);
     },
 
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 15:40 +08:00 harness:Claude
+    // the down arrow. While a swipe still glides, scrollTo is ignored, and late positions look like
+    // scrolling up, which ends the chase. Only a box that can't scroll stops the glide
+    async tapScrollToBottom() {
+        const messages = document.getElementById('messages');
+        if (messages && window.matchMedia('(pointer: coarse)').matches) {
+            messages.style.overflowY = 'hidden';
+            for (let frame = 0; frame < 2; frame++) await new Promise(resolve => requestAnimationFrame(resolve));
+            messages.style.overflowY = '';
+        }
+
+        await this.forceScrollToBottom();
+    },
+
     async scrollToTurn(turnIndex) {
         if (turnIndex === null || turnIndex === undefined) return;
 

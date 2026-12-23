@@ -264,6 +264,7 @@ Every upstream file we touch. **New** means we added the file.
 | `directives/autoscroll.js` | Follows late growth in the chat unless you are touching it |
 | `directives/markdown.js` | Loads generated images and releases them |
 | `effects/theme_effects.js` | **New.** Animated theme backgrounds |
+| `keyboard_viewport.js` | Ignores page zoom, which it took for the keyboard |
 | `libs/alpine-collapse.min.js` | Patched: `out()` calls its done callback. Without it the phone sidebar stays open. Patch again if upstream updates the library |
 | `renderers/markdown.js` | Marks generated images so they load lazily |
 | `renderers/custom_tool_views/image_tools.js` | **New.** Image card in chat |
@@ -279,7 +280,7 @@ Every upstream file we touch. **New** means we added the file.
 | `stores/stream.js` | Queue, tok/s and its popup, `pendingPrompts` |
 | `stores/system.js` | One update path for the app and modules |
 | `stores/theming.js` | Old theme names, fallback theme, effects |
-| `stores/ui.js` | Scroll-to-bottom rewritten, stops as soon as you scroll |
+| `stores/ui.js` | Scroll-to-bottom rewritten, stops as soon as you scroll. `tapScrollToBottom()` for the down arrow, which also works while an iPhone is still gliding |
 | `stores/upload.js` | HTTP uploads with progress and retry |
 | `utils/command_registry.js` | Model commands from `modelManager`. `/clear` uses your command prefix |
 | `utils/shortcuts.js` | Whitespace only. Take upstream's |
@@ -291,7 +292,7 @@ Every upstream file we touch. **New** means we added the file.
 | `effects.css` | **New.** Animated themes |
 | `login.css` | Uses the saved theme. Logo |
 | `sidebar.css` | Phone tabs shrink from 44px to 28px so all fit. The open chat is mixed from the text colour, so it shows in every theme |
-| `base/responsive.css` | Header spacing and settings toolbar on phones. 16px fields there, so iPhones don't zoom in |
+| `base/responsive.css` | Header spacing and settings toolbar on phones. 16px fields there, so iPhones don't zoom in. On touch screens a pinch or double tap no longer zooms the page (`touch-action` on `*`) |
 | `chat/autocomplete.css` | Whitespace. `--ac-shadow` moved to `input.css` |
 | `chat/chat_menu.css` | **New.** Phone chat menu |
 | `chat/context_pill.css` | Cache hit rate |
@@ -320,7 +321,7 @@ Every upstream file we touch. **New** means we added the file.
 | `chat/combined_block.html` | Steps with an image stay open |
 | `chat/context_pill.html` | Cache hit rate |
 | `chat/header.html` | **New.** Desktop header with tok/s |
-| `chat/index.html` | Includes the header and queue |
+| `chat/index.html` | Includes the header and queue. The down arrow calls `tapScrollToBottom()` |
 | `chat/input.html` | Model and effort pickers, queue text, send with files only |
 | `chat/message_buttons.html` | Handles a turn with no messages yet |
 | `chat/message_timestamp.html` | Handles a turn with no messages yet |
@@ -380,7 +381,7 @@ Upstream never touches this folder, so it won't conflict. It can still break whe
 | `analyst` | Runs Python for the AI in a sandbox | `message_timestamp.html` slot |
 | `artifacts` | HTML, SVG, diagrams. Draws Mermaid in chat | `message_timestamp.html` and `below_page` slots, `htmlPreview` store |
 | `documents` | The library for files, reports and artifacts, with search | Sidebar, `message_timestamp.html` and user message slots, `_images` tool results |
-| `extra_themes` | Seven small themes, and the Claude Desktop theme (`custom-claude.*`, `claude_*.js` and its templates; was its own module `claude_theme` until 2026-12-23): neutral dark greys measured from the Claude Desktop app (page `#181818`, sidebar `#1f1f1f`, message box `#303030`, selected `#404040`), cream light mode, own fonts that switch on with the theme (serif replies, sans for the rest), circling clay dots (a different move for reading, thinking, tools, writing and waiting) with changing words, prompt progress and time while the AI works (instead of core's dots and prompt bar), ring spinners, a plus, an arrow and a clock drawn over core's upload, send, gear and thought icons, hairline edges, styled login page. What moves during a whole reply uses only `transform` and `opacity`, so it costs next to nothing. Selected items are grey; clay is only for actions, links and progress. Its CSS also restyles our Pi, Monitoring and Documents pages | Copies into `user_webui_themes/`, needs `effects.css` themes to work. The Claude theme also needs: `theme-changed` and `theme-effect-changed` events, `select[name="font-family"]`, Google Fonts CSP, `top` slot of the login page, `below_chat_history` slot, core's `spin` keyframes, stream states, `isStreamingChat()` and prompt progress in the `stream` store. It overrides core styles by selector, so look at these after a merge: the floating header and `--frost-drop` (`chat/frosted.css`), `.typing-indicator`, `.pp-prompt`, `.streaming-bubble` (its three `<i>`), `.agent-chain-header`, `.reasoning-wrapper > .header .icon`, `.thinking-label`, `.reasoning-row`, `#upload` and `#send` (their `svg`), `.new-pill`, `.model-tune-btn`, `.thinking-toggle`, `#context-pill`, `.modal .toggle`, `.modal .close`, `.login-card`, `.message.assistant > .segment .content`, `.sidebar-tab`, `#sidebar:not(.collapsed)`, `.time-tabs`, `.autocomplete-dropdown`, `.upload-queue`, `.message-queue`, `.settings-modal .nav`, `.mem-tab`, and the solid pop-ups that use core's `--src-bg-*`. It links `/icon-192.png?v=2`: raise the number there too when that icon changes |
+| `extra_themes` | Seven small themes, and the Claude Desktop theme (`custom-claude.*`, `claude_*.js` and its templates; was its own module `claude_theme` until 2026-12-23): neutral dark greys measured from the Claude Desktop app (page `#181818`, sidebar `#1f1f1f`, message box `#303030`, selected `#404040`), cream light mode, own fonts that switch on with the theme (serif replies, sans for the rest), circling clay dots (a different move for reading, thinking, tools, writing and waiting) with changing words, prompt progress and time while the AI works (instead of core's dots and prompt bar), ring spinners, a plus, an arrow and a clock drawn over core's upload, send, gear and thought icons, hairline edges, styled login page. What moves during a whole reply uses only `transform` and `opacity`, so it costs next to nothing. Selected items are grey; clay is only for actions, links and progress. Its CSS also restyles our Pi, Monitoring and Documents pages | Copies into `user_webui_themes/`, needs `effects.css` themes to work. The Claude theme also needs: `theme-changed` and `theme-effect-changed` events, `select[name="font-family"]`, Google Fonts CSP, `top` slot of the login page, `below_chat_history` slot, core's `spin` keyframes, stream states, `isStreamingChat()` and prompt progress in the `stream` store. It overrides core styles by selector, so look at these after a merge: the floating header, the phone's `mobile-header`, `--frost-filter` and `--frost-drop` (`chat/frosted.css`), the area behind `#input:not(.docked)`, `.typing-indicator`, `.pp-prompt`, `.streaming-bubble` (its three `<i>`), `.agent-chain-header`, `.reasoning-wrapper > .header .icon`, `.thinking-label`, `.reasoning-row`, `#upload` and `#send` (their `svg`), `.new-pill`, `.model-tune-btn`, `.thinking-toggle`, `#context-pill`, `.modal .toggle`, `.modal .close`, `.login-card`, `.message.assistant > .segment .content`, `.sidebar-tab`, `#sidebar:not(.collapsed)`, `.time-tabs`, `.autocomplete-dropdown`, `.upload-queue`, `.message-queue`, `.settings-modal .nav`, `.mem-tab`, and the solid pop-ups that use core's `--src-bg-*`. It links `/icon-192.png?v=2`: raise the number there too when that icon changes |
 | `humanizer` | Rewrites AI-sounding text | `find_provider_for_model()`, sidebar tab bar |
 | `llama_swap` | `/unload` for llama-swap | `get_providers()`, `find_provider_for_model()` |
 | `monitoring` | Speed and hardware page, reads llama-swap logs, tells `phone_alerts` when a GPU is too hot | `current_tool_channel`, `timings` tokens, `#tok-rate`, `#main-wrapper`, sidebar tab bar |
