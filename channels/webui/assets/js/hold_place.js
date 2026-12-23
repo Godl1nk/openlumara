@@ -6,26 +6,31 @@
  */
 document.addEventListener('alpine:initialized', () => {
     const messages = document.getElementById('messages');
-    if (!messages || CSS.supports('overflow-anchor', 'auto')) return;
+    if (!messages || Alpine.store('ui').browserHoldsPlace) return;
 
     let place = null;
     let placeTop = 0;
     let scrolledTo = 0;
+    let turnsChangedAt = -Infinity;
 
     // scrolling doesn't change this, only something above the turn does
     const topInChat = turn => turn.getBoundingClientRect().top + messages.scrollTop;
 
     const holdPlace = () => {
-        const moved = place?.isConnected && !place.matches('.prompt-pinned') ? topInChat(place) - placeTop : 0;
+        const moved = place?.isConnected ? topInChat(place) - placeTop : 0;
         if (Math.abs(moved) >= 1) {
             // at the end the browser has already moved the page itself
             const atEnd = messages.scrollHeight - messages.clientHeight - messages.scrollTop <= 1;
             messages.scrollTo({ top: (atEnd ? scrolledTo : messages.scrollTop) + moved, behavior: 'instant' });
         }
 
-        const viewTop = messages.getBoundingClientRect().top;
-        place = [...messages.querySelectorAll('.turn:not(.prompt-pinned)')]
-            .find(turn => turn.getBoundingClientRect().bottom > viewTop);
+        // loaded turns fill in a moment later, hold on to the old one until then
+        if (!place?.isConnected || performance.now() - turnsChangedAt > 300) {
+            const viewTop = messages.getBoundingClientRect().top;
+            // questions get pinned to the top, replies stay where they are
+            place = [...messages.querySelectorAll('.turn:not(:has(> .message-wrapper.user))')]
+                .find(turn => turn.getBoundingClientRect().bottom > viewTop);
+        }
         placeTop = place ? topInChat(place) : 0;
         scrolledTo = messages.scrollTop;
     };
@@ -33,7 +38,11 @@ document.addEventListener('alpine:initialized', () => {
     const sizes = new ResizeObserver(holdPlace);
     const observeTurns = () => messages.querySelectorAll('.turn, .older-turns').forEach(turn => sizes.observe(turn));
 
-    new MutationObserver(() => { observeTurns(); holdPlace(); }).observe(messages, { childList: true });
+    new MutationObserver(() => {
+        turnsChangedAt = performance.now();
+        observeTurns();
+        holdPlace();
+    }).observe(messages, { childList: true });
     messages.addEventListener('scroll', holdPlace, { passive: true });
     observeTurns();
 });

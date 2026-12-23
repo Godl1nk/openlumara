@@ -67,6 +67,7 @@ Every removed (`-`) line should be explained by this file. Skipping this check o
 - [ ] Phone width: all sidebar tabs fit, back leaves Pi and Monitoring, the sidebar closes after picking a chat
 - [ ] Pi Coder, Documents and Monitoring open and close
 - [ ] iPhone and iPad: scroll a long chat up to its start and back. The text never jumps when older messages load
+- [ ] Phone: drag the chat up slowly while a long reply comes in. The page never pulls back against your finger. Merge `8250428a` silently broke this: upstream took `x-auto-scroll` off `#messages`, and our touch check lived in that directive
 - [ ] Two devices open: pick a model on one, the other shows it at once
 - [ ] Type a draft, switch chats and refresh: the draft and the open chat are still there, and a new chat gets a short name after its first reply
 - [ ] Settings → Phone Alerts opens, **Send a test** arrives, and a reply that finishes while the page is closed sends an alert
@@ -140,7 +141,7 @@ If upstream moves an extension slot, move the matching template in our user modu
 | The AI names new chats | `chat_names.py`, `ws_manager.py`, `channel.py` (`ai_chat_names`) | after `650e1d3a` |
 | Phone chat menu | `components/chat_menu.js`, `chat/chat_menu.css`, `chat/mobile_header.html` | after `650e1d3a` |
 | Phone fixes: sidebar, back button, tabs | `alpine-collapse.min.js`, `init.js`, `sidebar.css` | `88621129` `e1575407` `82fef6fc` |
-| Steady chat scrolling on iPhone and iPad | `hold_place.js`, `base/ios_scroll.css`, `stores/ui.js` (`chatSettled()`), `stores/chat.js` | after `b735edee` |
+| Steady chat scrolling on iPhone and iPad | `hold_place.js`, `base/ios_scroll.css`, `stores/ui.js` (`chatSettled()`, `watchUserScrolling()`), `stores/chat.js`, `chat/index.html` | after `b735edee`, after `87fece51` |
 | Every device shows the model in use | `ws_manager.py` (`selected_model()`), `routes/models.py`, `services/websockets.js`, `components/model_switcher.js` (`showSelected()`) | after `b735edee` |
 | Safer updates from Settings | `update.sh`, `update.bat`, `core/manager.py`, `routes/system.py` | |
 | Bug fixes across the fork | API, models, images, Pi Coder, queue | `08e2067e` |
@@ -260,7 +261,7 @@ Every upstream file we touch. **New** means we added the file.
 | File | What we changed |
 |---|---|
 | `chat_session.js` | **New.** Drafts, the last chat, the browser tab. Needs `loadChat()` to set `selectedChat` before its first `await`, `user_input`, `headerTitle()`, `streamingChatIds` and the `chat-deleted` event |
-| `hold_place.js` | **New.** Keeps your place when something above it changes size. Runs only where the browser can't do it itself (`overflow-anchor`, Safari before 27). Delete it once those are gone. Needs `#messages`, `.turn`, `.prompt-pinned`, `.older-turns` |
+| `hold_place.js` | **New.** Keeps your place when something above it changes size. Runs only where the browser can't do it itself (`overflow-anchor`, Safari before 27). Delete it once those are gone. Needs `#messages`, `.turn`, `.message-wrapper.user`, `.older-turns` |
 | `init.js` | Back-swipe guard acts only on the first history entry. Header height. Registers the image viewer. Calls `resumeChatSession()` right after `chat.load()`; `phone_alerts` relies on that order |
 | `multiline_input.js` | Detects extra lines from the text itself |
 | `components/chat_menu.js` | **New.** Phone chat menu |
@@ -269,7 +270,7 @@ Every upstream file we touch. **New** means we added the file.
 | `components/model_switcher.js` | Rewritten, 47 lines upstream and about 930 here. `modelManager` store and pickers. `showSelected()` shows a switch made on another device |
 | `components/settings.js` | Opens straight to a category. Knows which settings are per model |
 | `components/thinking_toggle.js` | Works on the active model instead of the global setting |
-| `directives/autoscroll.js` | Follows late growth in the chat unless you are touching it. Tells the `ui` store about the touch |
+| `directives/autoscroll.js` | Removes its `load` listener again |
 | `directives/markdown.js` | Loads generated images and releases them |
 | `effects/theme_effects.js` | **New.** Animated theme backgrounds |
 | `keyboard_viewport.js` | Ignores page zoom, which it took for the keyboard |
@@ -280,7 +281,7 @@ Every upstream file we touch. **New** means we added the file.
 | `services/prompt_forms.js` | Form gets its prompt passed in, so several chats can each have one |
 | `services/websockets.js` | Queue, timings, `pendingPrompts`, safer end of stream. `stream_status` also brings the model |
 | `stores/audio.js` | Whitespace only. Take upstream's |
-| `stores/chat.js` | Ignores late replies from another chat. Uploads and double-send guard in `send()`. Older turns load and unload only after a swipe has ended |
+| `stores/chat.js` | Ignores late replies from another chat. Uploads and double-send guard in `send()`. Older turns load only after a swipe has ended, and stay loaded in Safari while you read back. A question that lets go of the top keeps its own height (`releasingPromptHeight`), it took the next one's before |
 | `stores/image_viewer.js` | **New.** Full-screen images |
 | `stores/keyboard.js` | Whitespace only. Take upstream's |
 | `stores/notify.js` | Aegis name |
@@ -288,7 +289,7 @@ Every upstream file we touch. **New** means we added the file.
 | `stores/stream.js` | Queue, tok/s and its popup, `pendingPrompts` |
 | `stores/system.js` | One update path for the app and modules |
 | `stores/theming.js` | Old theme names, fallback theme, effects |
-| `stores/ui.js` | Scroll-to-bottom rewritten, stops as soon as you scroll. `tapScrollToBottom()` for the down arrow, which also works while an iPhone is still gliding. `chatSettled()` waits for a swipe to end |
+| `stores/ui.js` | Scroll-to-bottom rewritten, stops as soon as you scroll. `tapScrollToBottom()` for the down arrow, which also works while an iPhone is still gliding. `watchUserScrolling()` stops following a reply while a finger, a trackpad or a glide moves the chat. `chatSettled()` waits for that to end |
 | `stores/upload.js` | HTTP uploads with progress and retry |
 | `utils/command_registry.js` | Model commands from `modelManager`. `/clear` uses your command prefix |
 | `utils/shortcuts.js` | Whitespace only. Take upstream's |
@@ -330,7 +331,7 @@ Every upstream file we touch. **New** means we added the file.
 | `chat/combined_block.html` | Steps with an image stay open |
 | `chat/context_pill.html` | Cache hit rate |
 | `chat/header.html` | **New.** Desktop header with tok/s |
-| `chat/index.html` | Includes the header and queue. The down arrow calls `tapScrollToBottom()` |
+| `chat/index.html` | Includes the header and queue. The down arrow calls `tapScrollToBottom()`. Uses `releasingPromptHeight` |
 | `chat/input.html` | Model and effort pickers, queue text, send with files only |
 | `chat/message_buttons.html` | Handles a turn with no messages yet |
 | `chat/message_timestamp.html` | Handles a turn with no messages yet |

@@ -12,34 +12,6 @@ window.AUTOSCROLL_DAMP ??= 0.1;
 window.AUTOSCROLL_PUMP_MS ??= 0;
 
 function autoScroll(el) {
-  // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 17:29 +08:00 harness:Antigravity
-  // The chat store already follows streamed tokens. Only follow late DOM growth when not touching.
-  if (el.id === 'messages') {
-    const ui = Alpine.store('ui');
-    let lastHeight = el.scrollHeight;
-    let touching = false;
-    const onTouchStart = () => { touching = ui.chatTouched = true; };
-    const onTouchEnd = () => { touching = ui.chatTouched = false; lastHeight = el.scrollHeight; };
-    el.addEventListener('touchstart', onTouchStart, { passive: true });
-    el.addEventListener('touchend', onTouchEnd, { passive: true });
-    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
-    const observer = new MutationObserver(() => {
-      const height = el.scrollHeight;
-      const grew = height > lastHeight;
-      lastHeight = height;
-      if (grew && !touching && ui.shouldScroll && height - el.clientHeight - el.scrollTop > 1) {
-        ui.scrollToBottom();
-      }
-    });
-    observer.observe(el, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-      el.removeEventListener('touchstart', onTouchStart);
-      el.removeEventListener('touchend', onTouchEnd);
-      el.removeEventListener('touchcancel', onTouchEnd);
-    };
-  }
-
   let isAtBottom = true;
   let pumpRaf = null;
   let pumpLast = 0;

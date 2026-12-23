@@ -61,7 +61,7 @@
                  x-intersect:leave="$store.chat.scheduleUnloadCheck()"
                  x-intersect:enter="$store.chat.scheduleUnloadCheck()"
                  :class="{ 'prompt-pinned': $store.chat.pinnedTurnIndex === turnIndex }"
-                 :style="($store.chat.pinnedTurnIndex === turnIndex || $store.chat.releasingTurnIndex === turnIndex) ? 'min-height: ' + $store.chat.pinnedPromptHeight + 'px' : ''">
+                 :style="$store.chat.pinnedTurnIndex === turnIndex ? 'min-height: ' + $store.chat.pinnedPromptHeight + 'px' : $store.chat.releasingTurnIndex === turnIndex ? 'min-height: ' + $store.chat.releasingPromptHeight + 'px' : ''">
 
             <!-- user turn (always one message) -->
             <template x-if="turn.role === 'user'">

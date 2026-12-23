@@ -233,6 +233,7 @@ CHAT_STORE = {
     pinnedPromptHeight: 0,
 
     releasingTurnIndex: null,
+    releasingPromptHeight: 0,
     _releaseTimer: null,
 
     headerInset(container) {
@@ -298,6 +299,7 @@ CHAT_STORE = {
 
             this.pinnedTurnIndex = null;
             this.releasingTurnIndex = turnIndex;
+            this.releasingPromptHeight = this.pinnedPromptHeight;
 
             clearTimeout(this._releaseTimer);
             this._releaseTimer = setTimeout(() => {
@@ -339,6 +341,7 @@ CHAT_STORE = {
         const releasing = this.pinnedTurnIndex;
         this.pinnedTurnIndex = null;
         this.releasingTurnIndex = releasing;
+        this.releasingPromptHeight = this.pinnedPromptHeight;
 
         clearTimeout(this._releaseTimer);
         this._releaseTimer = setTimeout(() => {
@@ -392,6 +395,7 @@ CHAT_STORE = {
         if (this.pinnedTurnIndex !== null) {
             const releasing = this.pinnedTurnIndex;
             this.releasingTurnIndex = releasing;
+            this.releasingPromptHeight = this.pinnedPromptHeight;
 
             clearTimeout(this._releaseTimer);
             this._releaseTimer = setTimeout(() => {
@@ -547,7 +551,7 @@ CHAT_STORE = {
             // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 17:30 +08:00 harness:Claude
             if (!document.querySelector('#messages.anchor-hidden')) {
                 await Alpine.store('ui').chatSettled();
-                if (this.selectedChat !== chatId) return;
+                if (this.selectedChat !== chatId || this.turnStart !== result.start + turns.length) return;
             }
 
             this.turnHistory = turns.concat(this.turnHistory);
@@ -609,7 +613,7 @@ CHAT_STORE = {
 
             await this.loadOlderTurns();
             await Alpine.nextTick();
-            await new Promise(resolve => requestAnimationFrame(resolve));
+            for (let frame = 0; frame < 2; frame++) await new Promise(resolve => requestAnimationFrame(resolve));
         }
     },
 
@@ -627,6 +631,11 @@ CHAT_STORE = {
         if (!messages || messages.classList.contains('anchor-hidden')) return;
         if (this.loadingOlder) return;
         if (this.turnHistory.length <= this.turnPageSize) return;
+
+        // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 20:40 +08:00 harness:Claude
+        // while you read back, unloading here only makes the next load come sooner
+        const ui = Alpine.store('ui');
+        if (!ui.browserHoldsPlace && (!ui.shouldScroll || this.turnHistory.length < this.turnPageSize * 6)) return;
 
         const turnEls = [...messages.querySelectorAll('#messages > .turn-block .turn')];
         if (turnEls.length < 2) return;

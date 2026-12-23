@@ -145,6 +145,8 @@ UI_STORE = {
     },
 
     _pumpScrollToBottom(el) {
+        if (this.userScrolling) return;
+
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
             this._stopPump();
             // instant: global scroll-behavior:smooth would animate this jump
@@ -412,6 +414,7 @@ UI_STORE = {
         this.observeFloatingInput();
         this.observeBottomAnchor();
         this.observeContentGrowth();
+        this.watchUserScrolling();
         this.armSidebarGuard();
     },
 
@@ -494,12 +497,63 @@ UI_STORE = {
     },
 
     // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 17:30 +08:00 harness:Claude
-    // for hold_place.js: moving the page during a swipe makes it jerk
-    chatTouched: false,
-    _chatScrolledAt: 0,
+    // Safari before 27 doesn't, see hold_place.js. Moving the page there during a swipe makes it jerk
+    browserHoldsPlace: CSS.supports('overflow-anchor', 'auto'),
+    userScrolling: false,
+    chatScrolledAt: 0,
+
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 21:20 +08:00 harness:Claude
+    // following a reply must not pull against a finger, a trackpad or the glide after it
+    watchUserScrolling() {
+        const messages = document.getElementById('messages');
+        if (!messages) return;
+
+        let fingerDown = false;
+        let glideTimer = null;
+        let followedAt = null;
+        const waitForGlide = () => {
+            clearTimeout(glideTimer);
+            glideTimer = setTimeout(() => {
+                this.userScrolling = false;
+                // onScroll() is throttled and can miss the last bit
+                this._updateShouldScroll(messages);
+                // only tapped or held, not scrolled
+                if (followedAt === null || Math.abs(messages.scrollTop - followedAt) >= 1) return;
+                this.shouldScroll = true;
+                this.scrollToBottom();
+            }, 300);
+        };
+        const onTouchEnd = () => { fingerDown = false; waitForGlide(); };
+
+        messages.addEventListener('touchstart', (event) => {
+            clearTimeout(glideTimer);
+            if (!this.userScrolling) {
+                const following = this.shouldScroll && Alpine.store('stream').state !== 'idle';
+                followedAt = following ? messages.scrollTop : null;
+            }
+            fingerDown = this.userScrolling = true;
+            if (this._pumpRaf !== null) this._stopPump();
+            // a reply can replace the text under the finger, then the chat never hears the touch end
+            for (const type of ['touchend', 'touchcancel']) event.target.addEventListener(type, onTouchEnd, { once: true });
+        }, { passive: true });
+
+        messages.addEventListener('wheel', (event) => {
+            if (event.deltaY >= 0) return;
+            followedAt = null;
+            this.userScrolling = true;
+            waitForGlide();
+        }, { passive: true });
+
+        messages.addEventListener('scroll', () => {
+            this.chatScrolledAt = performance.now();
+            if (this.userScrolling && !fingerDown) waitForGlide();
+        }, { passive: true });
+    },
+
     async chatSettled() {
-        if (CSS.supports('overflow-anchor', 'auto')) return;
-        while (this.chatTouched || performance.now() - this._chatScrolledAt < 150) {
+        if (this.browserHoldsPlace) return;
+        // the end of a glide is slow and skips scroll events
+        while (this.userScrolling || performance.now() - this.chatScrolledAt < 300) {
             await new Promise(resolve => setTimeout(resolve, 50));
         }
     },
@@ -508,8 +562,6 @@ UI_STORE = {
     onScroll(containerId = 'messages') {
         const el = document.getElementById(containerId);
         if (!el) return;
-
-        this._chatScrolledAt = performance.now();
 
         if (this._suppressScroll) return;
 
