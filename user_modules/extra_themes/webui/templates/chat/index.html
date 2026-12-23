@@ -3,8 +3,10 @@
 <div class="claude-working" x-data="claudeWorking" x-show="visible" x-cloak role="status"
      :class="{ 'is-busy': line.phase && line.phase !== 'waiting' }"
      :aria-label="line.phase ? 'The AI is working' : line.done">
-    <i class="claude-spark" aria-hidden="true"></i>
-    {# a new element for every word, so each one fades in #}
+    {# new elements for every move and every word, so each one opens or fades in #}
+    <template x-for="move in [line.phase || 'rest']" :key="move">
+        <span class="claude-dots" :data-move="move" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    </template>
     <template x-for="words in [text]" :key="words">
         <span class="claude-word" aria-hidden="true">
             <span x-text="words"></span>

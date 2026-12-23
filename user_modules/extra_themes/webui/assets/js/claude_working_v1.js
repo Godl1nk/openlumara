@@ -1,5 +1,5 @@
 // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 09:20 +08:00 harness:Claude
-/* The line under the chat while the AI works: a spark, a word that keeps changing, and the time.
+/* The line under the chat while the AI works: circling dots, a word that keeps changing, and the time.
  * Drawn by templates/chat/index.html. */
 (() => {
     const PHASES = {
