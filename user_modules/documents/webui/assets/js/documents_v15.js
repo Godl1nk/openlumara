@@ -7,15 +7,21 @@
     const windowSize = 24;
     const textWindowSize = 5000;
     const maxConcurrentPageFetches = 3;
-    const textExtensions = new Set(["txt", "md", "markdown", "csv", "tsv"]);
+    const pagedExtensions = new Set(["pdf", "docx", "xlsx", "pptx"]);
+    const imageExtensions = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp"]);
+    const isPicture = extension => imageExtensions.has(extension);
+    const isText = extension => !pagedExtensions.has(extension) && !isPicture(extension);
+    const sharpFromPixels = 1800;
+    const keptWordPages = 8;
+    const phoneWidth = 720;
     const url = (route, params = {}) => prefix + route + "?" + new URLSearchParams(params);
     const message = error => typeof error === "string" ? error : error?.message || "The document request failed.";
     const typeLabel = extension => ({
         docx: "WORD",
         xlsx: "XLSX",
         pptx: "PPTX",
-        png: "CHART",
         markdown: "MD",
+        jpeg: "JPG",
     }[extension] || String(extension || "FILE").toUpperCase());
     const sizeLabel = size => {
         if (!Number.isFinite(size)) return "";
@@ -54,6 +60,74 @@
         }
         if (!response.ok) throw Error("This document is unavailable.");
         return response.blob();
+    }
+
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 22:40 +08:00 harness:Claude
+    // Pages are pictures. Their words lie on top, unseen, so they can be selected, copied and marked.
+    // Sizes are in cqw, parts of the page's width, so the words follow every zoom by themselves.
+    const measure = document.createElement("canvas").getContext("2d");
+    function fillWords(root, words, ratio) {
+        measure.font = "100px sans-serif";
+        const layer = document.createDocumentFragment();
+        words.forEach(([line, left, top, right, bottom, word], index) => {
+            const next = words[index + 1]?.[0] === line ? words[index + 1] : null;
+            const height = (bottom - top) * ratio;
+            const joined = next && next[1] > left && next[1] - right < height;
+            const span = document.createElement("span");
+            span.textContent = next ? word + " " : word;
+            const width = (joined ? next[1] : right) - left;
+            const natural = measure.measureText(joined ? word + " " : word).width / 100 * height;
+            span.style.cssText = `left:${left / 100}%;top:${top / 100}%;font-size:${height / 100}cqw;` +
+                `transform:scaleX(${natural ? width / natural : 1})`;
+            layer.append(span);
+            if (!next) layer.append(document.createElement("br"));
+        });
+        root.replaceChildren(layer);
+    }
+
+    const place = (element, [left, top, right, bottom]) => {
+        element.style.cssText = `left:${left / 100}%;top:${top / 100}%;width:${(right - left) / 100}%;height:${(bottom - top) / 100}%`;
+        return element;
+    };
+
+    function wordsText(words) {
+        const lines = [];
+        for (const [line, , , , , word] of words) lines[line] = lines[line] ? lines[line] + " " + word : word;
+        return lines.filter(Boolean).join("\n");
+    }
+
+    const literal = term => Array.from(term, letter => {
+        const escaped = letter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return /[\u3040-\u30ff\u3400-\u9fff]/.test(letter) ? escaped + "\\s*" : escaped;
+    }).join("");
+    const wordsPattern = term => term.trim().split(/\s+/).filter(Boolean).map(literal);
+
+    function termRanges(root, term, loose) {
+        const words = wordsPattern(term);
+        if (!words.length) return [];
+        const starts = [];
+        let text = "";
+        for (const span of root.querySelectorAll("span")) {
+            starts.push([text.length, span.firstChild]);
+            text += span.textContent.trimEnd() + " ";
+        }
+        const spot = index => {
+            let low = 0, high = starts.length - 1;
+            while (low < high) {
+                const middle = (low + high + 1) >> 1;
+                if (starts[middle][0] <= index) low = middle;
+                else high = middle - 1;
+            }
+            const [start, node] = starts[low];
+            return [node, Math.min(index - start, node.length)];
+        };
+        const pattern = new RegExp(loose ? words.map(word => `(?<![a-z0-9])${word}`).join("|") : words.join("\\s+"), "gi");
+        return Array.from(text.matchAll(pattern), match => {
+            const range = document.createRange();
+            range.setStart(...spot(match.index));
+            range.setEnd(...spot(match.index + match[0].trimEnd().length));
+            return range;
+        });
     }
 
     // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 12:45 +08:00 harness:Claude
@@ -141,6 +215,7 @@
                     file.published_revision ? "Rev " + file.published_revision : null,
                 ].filter(Boolean).join(" · ");
             },
+            isPicture,
             imageUrls: {},
             // The API needs a header that <img src> cannot send, so images load through fetch.
             imageUrl(file) {
@@ -178,7 +253,9 @@
                             typeof file.name !== "string" || typeof file.extension !== "string") continue;
                         const link = file.link.match(documentLink);
                         if (!link?.[2] || link[1] !== file.id || Number(link[2]) !== file.published_revision) continue;
-                        files.set(file.link, {...file, label: typeLabel(file.extension)});
+                        files.set(file.link, {
+                            ...file, label: name === "documents_chart" ? "CHART" : typeLabel(file.extension),
+                        });
                     }
                 }
                 return [...files.values()];
@@ -258,6 +335,9 @@
             let pageFetchController = new AbortController();
             let pageCacheKey = "";
             const cachedPageUrls = new Map();
+            const sharpPages = new Set();
+            const pageLayers = new Map();
+            const pageMarks = new Map();
             const pendingPages = new Set();
             const loadingPages = new Set();
 
@@ -279,7 +359,11 @@
                 searched: "",
                 nextList: null,
                 needle: "",
+                findOpen: false,
                 matches: null,
+                matchIndex: -1,
+                matchListOpen: true,
+                marked: null,
                 searchTerm: "",
                 searching: false,
                 sourceEdit: null,
@@ -290,10 +374,9 @@
                 draftName: "",
                 draftText: "",
                 pageUrls: {},
+                pageLayersReady: {},
+                pictureRatio: 0,
                 previewWidth: 780,
-                extractOpen: false,
-                loadingPageDetail: false,
-                pdfPageDetail: null,
                 notice: "",
                 failed: false,
                 working: false,
@@ -309,7 +392,6 @@
                 maxBytes: defaultFileLimit,
                 listRequest: 0,
                 viewRequest: 0,
-                detailRequest: 0,
 
                 init() {
                     const configuredMb = Number(this.$el.dataset.maxMb);
@@ -335,7 +417,7 @@
                         this.draftText = draft.text;
                         this.creating = true;
                         Alpine.store("documents").draft = null;
-                    } else if (window.innerWidth > 720) {
+                    } else if (window.innerWidth > phoneWidth) {
                         await listed;
                         const last = readPrefs().last;
                         const idle = !this.view && !this.creating && !this.loadingView && !this.selectMode;
@@ -368,7 +450,6 @@
                     this.disposed = true;
                     this.listRequest++;
                     this.viewRequest++;
-                    this.detailRequest++;
                     this.disconnectObservers();
                     this.clearPageCache();
                     if (window.Alpine?.store("documents")) Alpine.store("documents").requested = null;
@@ -395,6 +476,10 @@
                     pageFetchController = new AbortController();
                     pendingPages.clear();
                     loadingPages.clear();
+                    sharpPages.clear();
+                    pageLayers.clear();
+                    pageMarks.clear();
+                    CSS.highlights?.delete("docs-hit");
                     activePageFetches = 0;
                     pageCacheKey = "";
                     for (const blobUrl of cachedPageUrls.values()) {
@@ -402,6 +487,7 @@
                     }
                     cachedPageUrls.clear();
                     this.pageUrls = {};
+                    this.pageLayersReady = {};
                 },
 
                 get pageSize() {
@@ -525,7 +611,7 @@
                 },
 
                 get isTextFormat() {
-                    return Boolean(this.view && textExtensions.has(this.view.extension));
+                    return Boolean(this.view && isText(this.view.extension));
                 },
 
                 get archived() {
@@ -549,30 +635,43 @@
                     return this.view.pdf_pages || 0;
                 },
 
+                get showingPicture() {
+                    return Boolean(this.view && isPicture(this.view.extension));
+                },
+
+                get canZoom() {
+                    return this.showingPdfPages || this.showingPicture;
+                },
+
+                get previewMode() {
+                    return {md: "markdown", markdown: "markdown", html: "html", htm: "html", csv: "table", tsv: "table"}[this.view?.extension] || "";
+                },
+
+                get showingHtmlPage() {
+                    return this.previewMode === "html" && !this.rawView;
+                },
+
+                // Shown without scripts and without loading anything from the web
+                get htmlPage() {
+                    return '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; ' +
+                        'style-src \'unsafe-inline\'"><base target="_blank"><style>html{color-scheme:light;background:#fff}</style>' + this.plainText;
+                },
+
                 get showingWordPages() {
                     return this.view?.extension === "docx" && this.wordLayout && !(this.view.pdf_pages > 0);
                 },
 
+                get pageMargins() {
+                    return this.previewWidth < phoneWidth ? 16 : 48;
+                },
+
                 get imageZoomStyle() {
-                    const baseWidth = Math.min(860, Math.max(260, (this.previewWidth || 780) - 48));
-                    const widthPx = Math.max(180, Math.round(baseWidth * (this.pdfZoom / 100)));
-                    return `width:${widthPx}px`;
+                    const baseWidth = Math.min(860, Math.max(260, (this.previewWidth || 780) - this.pageMargins));
+                    return `width:${Math.round(baseWidth * (this.pdfZoom / 100))}px`;
                 },
 
                 get plainText() {
                     return (this.view?.units || []).map(unit => unit.text).join("\n");
-                },
-
-                get activePdfText() {
-                    if (this.pdfPageDetail?.page === this.currentPdfPage) return this.pdfPageDetail.text;
-                    if (this.position === this.currentPdfPage) return this.plainText;
-                    return "";
-                },
-
-                get activePdfNotes() {
-                    if (this.pdfPageDetail?.page === this.currentPdfPage) return this.pdfPageDetail.notes || [];
-                    if (this.position === this.currentPdfPage) return this.view?.notes || [];
-                    return [];
                 },
 
                 markdownText() {
@@ -602,33 +701,87 @@
                     if (text && !failed && !text.endsWith("…")) noticeTimer = setTimeout(() => { this.notice = ""; }, 5000);
                 },
 
-                pageSheetStyle(pageNumber) {
-                    const ratios = this.view?.pdf_page_ratios;
-                    const ratio = Array.isArray(ratios) && ratios[pageNumber - 1] > 0 ? ratios[pageNumber - 1] : 1.4142;
-                    const isLandscape = ratio < 0.95;
-                    const maxFit = isLandscape ? 980 : 820;
-                    const available = Math.max(260, (this.previewWidth || 780) - 48);
-                    const baseWidth = Math.min(maxFit, available);
-                    const widthPx = Math.max(160, Math.round(baseWidth * (this.pdfZoom / 100)));
-                    const heightPx = Math.max(120, Math.round(widthPx * ratio));
-                    return `width:${widthPx}px;height:${heightPx}px`;
+                pageRatio(pageNumber) {
+                    const ratio = this.showingPicture ? this.pictureRatio : this.view?.pdf_page_ratios?.[pageNumber - 1];
+                    return ratio > 0 ? ratio : 1.4142;
                 },
 
-                setZoom(nextZoom) {
-                    const clamped = Math.max(50, Math.min(200, Math.round(nextZoom)));
-                    if (clamped === this.pdfZoom) return;
+                pageWidth(pageNumber) {
+                    const maxFit = this.pageRatio(pageNumber) < 0.95 ? 980 : 820;
+                    const available = Math.max(260, (this.previewWidth || 780) - this.pageMargins);
+                    return Math.round(Math.min(maxFit, available) * (this.pdfZoom / 100));
+                },
+
+                pageSheetStyle(pageNumber) {
+                    const width = this.pageWidth(pageNumber);
+                    return `width:${width}px;height:${Math.round(width * this.pageRatio(pageNumber))}px`;
+                },
+
+                // Keeps the spot under the fingers or mouse where it is
+                setZoom(nextZoom, spot = null) {
+                    const clamped = Math.max(50, Math.min(400, nextZoom));
                     const preview = this.$refs.preview;
-                    const scrollRatio = preview && preview.scrollHeight > 0 ? preview.scrollTop / preview.scrollHeight : 0;
+                    if (clamped === this.pdfZoom || !preview) return;
+                    const box = preview.getBoundingClientRect();
+                    const {x, y} = spot || {x: box.left + box.width / 2, y: box.top + box.height / 3};
+                    const sheets = [...preview.querySelectorAll(".docs-pdf-sheet")];
+                    const sheet = sheets.findLast(item => item.getBoundingClientRect().top <= y) || sheets[0];
+                    const before = sheet?.getBoundingClientRect();
                     this.pdfZoom = clamped;
+                    if (!before) return;
                     this.$nextTick(() => {
-                        if (preview && scrollRatio > 0) {
-                            preview.scrollTop = Math.round(scrollRatio * preview.scrollHeight);
-                        }
+                        const after = sheet.getBoundingClientRect();
+                        preview.scrollLeft += after.left + (x - before.left) / before.width * after.width - x;
+                        preview.scrollTop += after.top + (y - before.top) / before.height * after.height - y;
+                        this.queuePageLoad(this.currentPdfPage);
                     });
+                },
+
+                stepZoom(step) {
+                    this.setZoom((step > 0 ? Math.floor(this.pdfZoom / 25) : Math.ceil(this.pdfZoom / 25)) * 25 + step * 25);
+                },
+
+                onWheel(event) {
+                    if (!event.ctrlKey || !this.canZoom) return;
+                    event.preventDefault();
+                    this.setZoom(this.pdfZoom * Math.exp(-Math.max(-60, Math.min(60, event.deltaY)) / 300), {x: event.clientX, y: event.clientY});
+                },
+
+                // The app turns off the browser's own pinch, which would zoom every button too
+                startPinch(event) {
+                    if (event.touches.length !== 2 || !this.canZoom) return;
+                    event.preventDefault();
+                    const preview = this.$refs.preview;
+                    const pages = preview.querySelector(".docs-pdf, .docs-image-viewer");
+                    if (!pages) return;
+                    const [first, second] = event.touches;
+                    const spread = ([one, two]) => Math.hypot(one.clientX - two.clientX, one.clientY - two.clientY);
+                    const spot = {x: (first.clientX + second.clientX) / 2, y: (first.clientY + second.clientY) / 2};
+                    const startSpread = spread(event.touches) || 1;
+                    const startZoom = this.pdfZoom;
+                    const box = pages.getBoundingClientRect();
+                    const listeners = new AbortController();
+                    let zoom = startZoom;
+                    pages.style.transformOrigin = `${spot.x - box.left}px ${spot.y - box.top}px`;
+                    preview.addEventListener("touchmove", move => {
+                        if (move.touches.length !== 2) return;
+                        move.preventDefault();
+                        zoom = Math.max(50, Math.min(400, startZoom * spread(move.touches) / startSpread));
+                        pages.style.transform = `scale(${zoom / startZoom})`;
+                    }, {passive: false, signal: listeners.signal});
+                    const finish = () => {
+                        listeners.abort();
+                        pages.style.transform = pages.style.transformOrigin = "";
+                        this.setZoom(zoom, spot);
+                    };
+                    for (const name of ["touchend", "touchcancel"]) {
+                        preview.addEventListener(name, finish, {signal: listeners.signal});
+                    }
                 },
 
                 setWordLayout(showPages) {
                     this.status();
+                    this.closeMatches();
                     this.wordLayout = showPages;
                     if (showPages) {
                         this.$nextTick(() => this.setupPdfPages(this.currentPdfPage));
@@ -639,7 +792,9 @@
                 },
 
                 setXlsxPages(showPages) {
+                    if (this.xlsxPages === showPages) return;
                     this.status();
+                    this.closeMatches();
                     this.xlsxPages = showPages;
                     if (showPages) {
                         this.$nextTick(() => this.setupPdfPages(this.currentPdfPage));
@@ -675,11 +830,10 @@
                         return;
                     }
                     pageObserver = new IntersectionObserver(entries => {
-                        for (const entry of entries) {
-                            if (entry.isIntersecting) {
-                                const page = Number(entry.target.dataset.pdfPage);
-                                if (page >= 1) this.queuePageLoad(page);
-                            }
+                        for (const {isIntersecting, target} of entries) {
+                            const page = Number(target.dataset.pdfPage);
+                            if (isIntersecting) this.queuePageLoad(page);
+                            else pendingPages.delete(page);
                         }
                     }, {root: preview, rootMargin: "900px 0px"});
                     for (const node of pageNodes) {
@@ -690,8 +844,9 @@
                     // The page slots only take the width set above after this runs, and that moves every page.
                     requestAnimationFrame(() => {
                         if (cacheKey !== pageCacheKey) return;
-                        if (clamped > 1) this.scrollToPage(clamped, "instant");
-                        else preview.scrollTop = 0;
+                        const wanted = this.marked?.scrollTo || clamped;
+                        if (wanted > 1) this.scrollToPage(wanted, "instant");
+                        else if (!this.matches) preview.scrollTop = 0;
                     });
                     this.queuePageLoad(clamped);
                     if (clamped < this.totalPdfPages) this.queuePageLoad(clamped + 1);
@@ -700,9 +855,16 @@
                 queuePageLoad(pageNumber) {
                     if (!this.showingPdfPages || this.disposed) return;
                     if (pageNumber < 1 || pageNumber > this.totalPdfPages) return;
-                    if (cachedPageUrls.has(pageNumber) || loadingPages.has(pageNumber)) return;
+                    if (loadingPages.has(pageNumber)) return;
+                    if (cachedPageUrls.has(pageNumber)) this.loadLayer(pageNumber);
+                    if (cachedPageUrls.has(pageNumber) && (sharpPages.has(pageNumber) || !this.needsSharp(pageNumber))) return;
                     pendingPages.add(pageNumber);
                     this.drainPageQueue();
+                },
+
+                needsSharp(pageNumber) {
+                    return Math.abs(pageNumber - this.currentPdfPage) <= 1 &&
+                        this.pageWidth(pageNumber) * (window.devicePixelRatio || 1) > sharpFromPixels;
                 },
 
                 drainPageQueue() {
@@ -725,17 +887,23 @@
                         pendingPages.delete(nextPage);
                         loadingPages.add(nextPage);
                         activePageFetches += 1;
+                        const sharp = this.needsSharp(nextPage);
 
                         fileResponse("preview", {
                             id,
                             page: nextPage,
                             revision,
                             published_revision: publishedRevision,
+                            ...(sharp && {sharp: 1}),
                         }, signal).then(blob => {
                             if (signal.aborted || snapshotKey !== pageCacheKey || this.disposed) return;
                             const blobUrl = URL.createObjectURL(blob);
+                            const blurry = cachedPageUrls.get(nextPage);
+                            if (blurry) setTimeout(() => URL.revokeObjectURL(blurry), 5000);
+                            if (sharp) sharpPages.add(nextPage);
                             cachedPageUrls.set(nextPage, blobUrl);
                             this.pageUrls = {...this.pageUrls, [nextPage]: blobUrl};
+                            this.loadLayer(nextPage);
                         }).catch(error => {
                             if (!signal.aborted && snapshotKey === pageCacheKey && !this.disposed && nextPage === this.currentPdfPage) {
                                 this.status(message(error), true);
@@ -750,16 +918,99 @@
                     }
                 },
 
+                async loadLayer(pageNumber) {
+                    if (pageLayers.has(pageNumber)) {
+                        if (pageLayers.get(pageNumber)) this.pageLayersReady[pageNumber] = true;
+                        return;
+                    }
+                    const {id, revision, published_revision: publishedRevision = 0} = this.view;
+                    const {signal} = pageFetchController;
+                    pageLayers.set(pageNumber, null);
+                    try {
+                        const layer = await simpleApiFetch(url("layer", {
+                            id, page: pageNumber, revision, published_revision: publishedRevision,
+                        }), signal);
+                        if (signal.aborted || this.disposed) return;
+                        pageLayers.set(pageNumber, layer);
+                        this.pageLayersReady[pageNumber] = true;
+                    } catch {
+                        // The page can still be read as a picture
+                        if (!signal.aborted) pageLayers.delete(pageNumber);
+                    }
+                },
+
+                mountLayer(root, pageNumber) {
+                    const layer = this.pageLayersReady[pageNumber] && pageLayers.get(pageNumber);
+                    const ratio = this.pageRatio(pageNumber);
+                    if (!layer) {
+                        root.replaceChildren();
+                        pageMarks.delete(pageNumber);
+                        return;
+                    }
+                    fillWords(root, layer.words, ratio);
+                    for (const [left, top, right, bottom, target] of layer.links) {
+                        const link = place(document.createElement("a"), [left, top, right, bottom]);
+                        const inside = typeof target === "number";
+                        link.href = inside ? location.hash || "#" : target;
+                        link.title = inside ? "Page " + target : target;
+                        if (inside) {
+                            link.addEventListener("click", event => {
+                                event.preventDefault();
+                                this.scrollToPage(target);
+                            });
+                        } else {
+                            link.target = "_blank";
+                            link.rel = "noopener noreferrer";
+                        }
+                        root.append(link);
+                    }
+                    for (const [left, top, right, bottom, text] of layer.notes) {
+                        const note = place(document.createElement("details"), [left, top, right, bottom]);
+                        const words = document.createElement("p");
+                        const button = document.createElement("summary");
+                        button.ariaLabel = "Note";
+                        words.textContent = text;
+                        note.append(button, words);
+                        root.append(note);
+                    }
+                    this.$nextTick(() => this.markPage(root, pageNumber));
+                },
+
+                markPage(root, pageNumber) {
+                    if (!window.Highlight || !root?.isConnected) return;
+                    const {term, loose, scrollTo} = this.marked || {};
+                    const ranges = term ? termRanges(root, term, loose) : [];
+                    pageMarks.set(pageNumber, ranges);
+                    CSS.highlights.set("docs-hit", new Highlight(...[...pageMarks.values()].flat()));
+                    if (scrollTo !== pageNumber || !root.firstChild) return;
+                    this.marked.scrollTo = 0;
+                    if (ranges.length) this.scrollToRange(ranges[0]);
+                },
+
+                markPages() {
+                    pageMarks.clear();
+                    CSS.highlights?.delete("docs-hit");
+                    for (const root of this.$refs.preview?.querySelectorAll("[data-words]") || []) {
+                        if (root.firstChild) this.markPage(root, Number(root.dataset.words));
+                    }
+                },
+
+                scrollToRange(range) {
+                    const spot = range.getBoundingClientRect();
+                    for (const scroller of [this.$refs.preview, this.$refs.reader]) {
+                        const box = scroller.getBoundingClientRect();
+                        scroller.scrollTop += spot.top - box.top - scroller.clientHeight / 3;
+                        if (spot.left < box.left || spot.right > box.right) scroller.scrollLeft += spot.left - box.left - box.width / 4;
+                    }
+                },
+
                 scrollToPage(pageNumber, behavior = "smooth") {
                     if (!this.showingPdfPages) return;
                     const total = this.totalPdfPages;
                     if (!total) return;
                     const target = Math.max(1, Math.min(total, Math.trunc(pageNumber) || 1));
                     this.currentPdfPage = target;
-                    if (this.view.extension === "pdf") {
-                        this.position = target;
-                        if (this.extractOpen) this.loadPdfPageDetail(target);
-                    }
+                    if (this.view.extension === "pdf") this.position = target;
                     this.queuePageLoad(target);
                     if (target < total) this.queuePageLoad(target + 1);
                     if (target > 1) this.queuePageLoad(target - 1);
@@ -799,46 +1050,21 @@
                         }
                         if (nextPage !== this.currentPdfPage) {
                             this.currentPdfPage = nextPage;
-                            if (this.view.extension === "pdf") {
-                                this.position = nextPage;
-                                if (this.extractOpen) this.loadPdfPageDetail(nextPage);
-                            }
+                            if (this.view.extension === "pdf") this.position = nextPage;
                             this.queuePageLoad(nextPage);
+                            for (const page of Object.keys(this.pageLayersReady)) {
+                                if (Math.abs(page - nextPage) > keptWordPages) delete this.pageLayersReady[page];
+                            }
                         }
                     });
                 },
 
-                async loadPdfPageDetail(pageNumber) {
-                    if (!this.view || this.view.extension !== "pdf" || this.disposed) return;
-                    if (this.pdfPageDetail?.page === pageNumber) return;
-                    const request = ++this.detailRequest;
-                    const {id, published_revision: publishedRevision = 0} = this.view;
-                    this.loadingPageDetail = true;
-                    try {
-                        const result = await simpleApiFetch(url("open", {
-                            id, start: pageNumber, limit: 1, published_revision: publishedRevision,
-                        }));
-                        if (request !== this.detailRequest || this.view?.id !== id) return;
-                        this.pdfPageDetail = {
-                            page: pageNumber,
-                            text: (result.units || []).map(unit => unit.text).join("\n"),
-                            notes: result.notes || [],
-                        };
-                    } catch (error) {
-                        if (request === this.detailRequest) this.status(message(error), true);
-                    } finally {
-                        if (request === this.detailRequest) this.loadingPageDetail = false;
-                    }
-                },
-
                 showLibrary() {
                     this.viewRequest++;
-                    this.detailRequest++;
                     this.disconnectObservers();
                     this.clearPageCache();
-                    this.view = this.matches = this.versionHistory = this.pdfPageDetail = null;
-                    this.sourceEdit = null;
-                    this.extractOpen = false;
+                    this.view = this.versionHistory = this.sourceEdit = null;
+                    this.closeMatches();
                     Alpine.store("documents").requested = null;
                     this.creating = this.loadingView = false;
                 },
@@ -853,8 +1079,7 @@
                     }
                     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && this.view && this.sourceEdit === null) {
                         event.preventDefault();
-                        this.$refs.findInput?.focus();
-                        this.$refs.findInput?.select();
+                        this.openFind();
                         return;
                     }
                     if (typing || !this.view || this.loadingView) return;
@@ -907,7 +1132,10 @@
                         if (result.unindexed) {
                             this.status(`Reading new files, ${result.unindexed} left…`);
                             this.loadLibrary();
-                        } else if (this.notice.startsWith("Reading new files")) {
+                        } else if (result.scans_waiting) {
+                            this.status(`Reading scanned pages, ${result.scans_waiting} left…`);
+                            setTimeout(() => { if (request === this.listRequest) this.loadLibrary(); }, 5000);
+                        } else if (this.notice.startsWith("Reading ")) {
                             this.status();
                         }
                         if (Number.isFinite(result.max_bytes) && result.max_bytes > 0) {
@@ -921,38 +1149,39 @@
                 },
 
                 hitPieces(text) {
-                    const terms = this.searched.split(/\s+/).filter(Boolean).map(term => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+                    const terms = wordsPattern(this.searched);
                     return terms.length ? text.split(new RegExp(`(${terms.join("|")})`, "gi")) : [text];
                 },
 
                 async openHit(file, hit) {
                     if (!this.discardEdit()) return;
                     this.sourceEdit = null;
-                    const paged = file.extension === "docx" || file.extension === "pptx";
-                    const fromTop = paged || (textExtensions.has(file.extension) && hit.location <= textWindowSize);
-                    await this.openDocument(file.id, fromTop ? 1 : hit.location, 0);
+                    const term = this.searched;
+                    const fromTop = !isText(file.extension) || hit.location <= textWindowSize;
+                    await this.openDocument(file.id, fromTop && file.extension !== "xlsx" ? 1 : hit.location, 0);
                     if (this.view?.id !== file.id || this.failed) return;
-                    this.needle = this.searched;
-                    if (paged) await this.openMatch(hit.location);
-                    else if (file.extension === "xlsx") this.setXlsxPages(false);
-                    else if (this.view.rows && hit.location > this.view.rows.length) this.rawView = true;
-                    this.$nextTick(() => this.showPassage(hit.text));
+                    this.needle = term;
+                    if (this.showingPicture) {
+                        this.marked = {term, loose: true, scrollTo: 1};
+                        this.markPages();
+                    } else if (this.showingPdfPages) {
+                        await this.search(1, hit);
+                    } else {
+                        await this.openMatch(hit, term);
+                    }
                 },
 
-                showPassage(passage) {
+                showPassage(passage, term) {
                     const preview = this.$refs.preview;
                     if (this.showingPdfPages || !preview) return;
                     const withoutLinks = passage.replace(/\]\([^)]*\)?/g, "]");
-                    const terms = this.searched.toLowerCase().split(/\s+/);
-                    const pieces = withoutLinks.split(/[^\p{L}\p{N}\s]+/u).filter(piece => terms.some(term => piece.toLowerCase().includes(term)));
+                    const terms = term.toLowerCase().split(/\s+/);
+                    const pieces = withoutLinks.split(/[^\p{L}\p{N}\s]+/u).filter(piece => terms.some(word => piece.toLowerCase().includes(word)));
                     let range = null;
                     for (const wanted of [passage, withoutLinks, ...pieces]) range ??= passageRange(preview, wanted);
                     if (!range) return;
                     if (window.Highlight) CSS.highlights.set("docs-hit", new Highlight(range));
-                    for (const scroller of [preview, this.$refs.reader]) {
-                        const offset = range.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-                        scroller.scrollTop += offset - scroller.clientHeight / 3;
-                    }
+                    this.scrollToRange(range);
                 },
 
                 async fetchArtifacts(offset) {
@@ -980,14 +1209,14 @@
                             result.outline = previousOutline;
                         }
                         if (newSelection) {
-                            this.renaming = false;
-                            this.renameDraft = "";
-                            this.needle = "";
-                            this.matches = this.versionHistory = this.pdfPageDetail = null;
-                            this.sourceEdit = null;
-                            this.extractOpen = false;
-                            this.rawView = /^\s*<(?:!doctype html|html)/i.test(result.units?.[0]?.text || "");
+                            this.renaming = this.findOpen = false;
+                            this.renameDraft = this.needle = "";
+                            this.versionHistory = this.sourceEdit = null;
+                            this.closeMatches();
+                            this.rawView = !["html", "htm"].includes(result.extension) &&
+                                /^\s*<(?:!doctype html|html)/i.test(result.units?.[0]?.text || "");
                             this.xlsxPages = false;
+                            this.pictureRatio = 0;
                             this.pdfZoom = 100;
                             this.currentPdfPage = 1;
                             this.clearPageCache();
@@ -997,19 +1226,18 @@
                         this.view = {...result, openRequest: request};
                         this.creating = false;
                         if (!savedRevision) savePrefs({last: id});
+                        if (result.dropped_revision) {
+                            this.status(`Revision ${result.dropped_revision} is no longer kept. This is the latest one.`);
+                        }
                         if (result.extension === "pdf") {
                             this.currentPdfPage = start;
-                            this.pdfPageDetail = {
-                                page: start,
-                                text: (result.units || []).map(unit => unit.text).join("\n"),
-                                notes: result.notes || [],
-                            };
                         } else if (result.pdf_pages > 0) {
                             this.currentPdfPage = newSelection ? 1 : Math.min(this.currentPdfPage, result.pdf_pages);
                         }
                         this.$nextTick(() => {
-                            if (this.$refs.preview && this.view.extension === "png") {
+                            if (this.$refs.preview && this.showingPicture) {
                                 this.previewWidth = this.$refs.preview.clientWidth || 780;
+                                this.loadLayer(1);
                             }
                             if (this.showingPdfPages) {
                                 this.setupPdfPages(this.currentPdfPage);
@@ -1037,8 +1265,8 @@
                     let saved;
                     const errors = [];
                     try {
-                        for (const file of files) {
-                            this.status("Uploading " + file.name + "…");
+                        for (const [index, file] of files.entries()) {
+                            this.status("Uploading " + (files.length > 1 ? `${index + 1} of ${files.length}: ` : "") + file.name + "…");
                             try {
                                 const limit = this.maxBytes || defaultFileLimit;
                                 if (file.size > limit) {
@@ -1059,6 +1287,7 @@
                             await this.openDocument(saved.id);
                         }
                         if (errors.length) this.status(errors.join(" · "), true);
+                        else if (saved?.converted_from) this.status(`Converted from .${saved.converted_from} so it can be shown and edited.`);
                     } finally {
                         this.working = false;
                     }
@@ -1102,27 +1331,77 @@
                     }, 60);
                 },
 
-                async search(start = 1) {
+                openFind() {
+                    this.findOpen = true;
+                    this.$nextTick(() => {
+                        this.$refs.findInput?.focus();
+                        this.$refs.findInput?.select();
+                    });
+                },
+
+                closeFind() {
+                    this.findOpen = false;
+                    this.closeMatches();
+                },
+
+                closeMatches() {
+                    this.matches = this.marked = null;
+                    this.matchIndex = -1;
+                    this.markPages();
+                },
+
+                // Pressing Enter again goes to the next match. A hit from the file list picks where to start.
+                async search(start = 1, hit = null) {
                     const id = this.view.id;
                     const savedRevision = this.view.published_revision || 0;
                     const term = this.needle.trim();
+                    const inPages = this.showingPdfPages;
                     if (!term || this.searching || this.working) return;
+                    if (start === 1 && !hit && this.matches && term === this.searchTerm) {
+                        this.stepMatch(1);
+                        return;
+                    }
+                    const find = (query, options) => simpleApiFetch(url("open", {
+                        id, query, published_revision: savedRevision, ...(inPages && {in_pages: 1}), ...options,
+                    }));
                     this.searching = true;
                     try {
-                        if (term !== this.searchTerm) start = 1;
-                        const result = await simpleApiFetch(url("open", {
-                            id, start, query: term, limit: 12, published_revision: savedRevision,
-                        }));
+                        const result = await find(term, {start, limit: 200});
+                        let first = hit?.location;
+                        if (hit && this.view?.extension === "docx") {
+                            const passage = hit.text.replace(/^…|…$/g, "").trim();
+                            first = (await find(passage, {start: 1, limit: 1})).units[0]?.location;
+                        }
                         if (this.view?.id !== id || (this.view.published_revision || 0) !== savedRevision ||
-                            this.needle.trim() !== term) return;
+                            this.needle.trim() !== term || inPages !== this.showingPdfPages) return;
                         const previous = start > 1 ? this.matches?.units || [] : [];
-                        this.matches = {next: result.next, units: [...previous, ...result.units]};
+                        this.matches = {...result, inPages, units: [...previous, ...result.units]};
                         this.searchTerm = term;
+                        this.marked = inPages ? {term, loose: Boolean(result.loose), scrollTo: 0} : null;
+                        this.markPages();
+                        if (start === 1) this.matchListOpen = window.innerWidth > phoneWidth;
+                        const index = previous.length || Math.max(0, result.units.findIndex(unit => unit.location === first));
+                        if (result.units.length) await this.showMatch(index);
                     } catch (error) {
                         this.status(message(error), true);
                     } finally {
                         this.searching = false;
                     }
+                },
+
+                async stepMatch(step) {
+                    const {units, next} = this.matches;
+                    if (!units.length) return;
+                    const index = this.matchIndex + step;
+                    if (index >= units.length && next) await this.search(next);
+                    else await this.showMatch((index + units.length) % units.length);
+                },
+
+                async showMatch(index) {
+                    this.matchIndex = index;
+                    if (window.innerWidth <= phoneWidth) this.matchListOpen = false;
+                    this.$nextTick(() => this.$root.querySelector(".docs-match[aria-current]")?.scrollIntoView({block: "nearest"}));
+                    await this.openMatch(this.matches.units[index], this.searchTerm);
                 },
 
                 async startSourceEdit() {
@@ -1153,7 +1432,7 @@
                         });
                         if (this.view?.id === id) {
                             this.sourceEdit = null;
-                            this.matches = null;
+                            this.closeMatches();
                             await this.openDocument(id, 1, 0);
                             if (!this.failed) this.status("Changes saved.");
                         }
@@ -1184,26 +1463,24 @@
                     const plainTitle = title => title.replace(/[*_`~\[\]]|\(https?:[^)]*\)/g, "").trim();
                     const heading = !this.rawView && [...this.$refs.preview.querySelectorAll("article :is(h1, h2, h3, h4, h5, h6)")]
                         .find(node => plainTitle(node.textContent).startsWith(plainTitle(item.title)));
-                    if (heading && textExtensions.has(this.view.extension)) heading.scrollIntoView({block: "start", behavior: "smooth"});
-                    else await this.openMatch(item.location);
+                    if (heading && this.isTextFormat) heading.scrollIntoView({block: "start", behavior: "smooth"});
+                    else await this.openMatch({location: item.location, text: item.title}, item.title);
                 },
 
-                async openMatch(location) {
-                    if (this.view.extension === "pdf") {
-                        this.scrollToPage(location);
+                async openMatch({location, text}, term) {
+                    if (this.showingPdfPages) {
+                        if (this.marked) this.marked.scrollTo = location;
+                        this.scrollToPage(location, "instant");
+                        const root = this.$refs.preview.querySelector(`[data-words="${location}"]`);
+                        if (root?.firstChild) this.markPage(root, location);
                         return;
                     }
-                    if (this.view.extension === "pptx" && this.showingOfficePdf) {
-                        this.scrollToPage(location);
-                        return;
-                    }
-                    if (this.view.extension === "xlsx") {
-                        this.setXlsxPages(false);
-                        await this.openDocument(this.view.id, location);
-                        return;
-                    }
-                    if (this.view.extension === "docx" || this.view.extension === "pptx") this.setWordLayout(false);
-                    await this.openDocument(this.view.id, location);
+                    const shownUntil = this.position + (this.view.units?.length || 0);
+                    const shown = this.view.extension === "xlsx" ? location === this.position
+                        : location >= this.position && location < shownUntil;
+                    if (!shown) await this.openDocument(this.view.id, location);
+                    if (this.showingHtmlPage || (this.previewMode === "table" && location > (this.view.rows?.length || 0))) this.rawView = true;
+                    this.$nextTick(() => this.showPassage(text, term));
                 },
 
                 startRename() {
@@ -1280,9 +1557,15 @@
                 },
 
                 async copyText() {
+                    const onPage = this.showingPdfPages || this.showingPicture;
+                    const text = onPage ? wordsText(pageLayers.get(this.showingPicture ? 1 : this.currentPdfPage)?.words || []) : this.plainText;
+                    if (!text) {
+                        this.status("No readable text here.", true);
+                        return;
+                    }
                     try {
-                        await navigator.clipboard.writeText(this.plainText);
-                        this.status("Text copied.");
+                        await navigator.clipboard.writeText(text);
+                        this.status(this.showingPdfPages ? `Text of page ${this.currentPdfPage} copied.` : "Text copied.");
                     } catch {
                         this.status("The browser blocked copying.", true);
                     }
@@ -1373,8 +1656,8 @@
                     this.working = true;
                     try {
                         await simpleApiPost(prefix + "restore", {id, revision, target_revision: targetRevision});
-                        this.versionHistory = this.matches = this.pdfPageDetail = null;
-                        this.sourceEdit = null;
+                        this.versionHistory = this.sourceEdit = null;
+                        this.closeMatches();
                         this.clearPageCache();
                         await this.openDocument(id, 1, 0);
                         await this.loadLibrary();

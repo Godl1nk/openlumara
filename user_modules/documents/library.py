@@ -6,18 +6,24 @@ import hashlib
 import io
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 import zipfile
-from contextlib import closing
+from collections import OrderedDict
+from contextlib import closing, contextmanager, suppress
 from pathlib import Path
 from uuid import uuid4
 
-from . import charts, formats, office, search
+from . import charts, convert, formats, office, scans, search
 from .formats import DocumentError
 
 FIELDS = "id, name, extension, revision, modified, length(content) AS size"
 MAX_REVISIONS_PER_DOC = 10
+MAX_HISTORY_BYTES = 100 * 1024 * 1024
+MAX_PREVIEWS = 64
+MAX_PREVIEW_BYTES = 256 * 1024 * 1024
+SCAN_READING_SECONDS = 25
 MAX_TEXT_LINES = 5000
 # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 12:30 +08:00 harness:Claude
 KINDS = {
@@ -25,8 +31,8 @@ KINDS = {
     "word": ("docx",),
     "sheet": ("xlsx", "csv", "tsv"),
     "slides": ("pptx",),
-    "text": ("txt", "md", "markdown"),
-    "image": ("png",),
+    "text": tuple(sorted(formats.TEXT_FORMATS - {"csv", "tsv"})),
+    "image": tuple(formats.IMAGE_TYPES),
 }
 SORTS = {"newest": "modified DESC", "oldest": "modified", "name": "name COLLATE NOCASE", "largest": "length(content) DESC"}
 
@@ -37,8 +43,10 @@ def filename(raw):
     name = raw.replace("\\", "/").rsplit("/", 1)[-1].strip()
     name = "".join(char for char in name if unicodedata.category(char) not in {"Cc", "Cf", "Cs"})
     extension = Path(name).suffix.lower().removeprefix(".")
-    if not name or len(name) > 180 or extension not in formats.MIME_TYPES:
-        raise DocumentError("Use a PDF, DOCX, XLSX, PPTX, TXT, Markdown, CSV, TSV or PNG filename.")
+    if not name or len(name) > 180 or not extension:
+        raise DocumentError("Enter a filename with an extension.")
+    if extension not in formats.MIME_TYPES:
+        raise DocumentError(f"Documents cannot open .{extension[:20]} files.")
     return name, extension
 
 
@@ -113,9 +121,39 @@ class Library:
                 )
             """)
             connection.executescript(search.SCHEMA)
+            self._upgrade(connection)
+        self.office_lock = threading.Lock()
+        self.preview_texts = OrderedDict()
+        self.indexer = search.Indexer(self)
+
+    @staticmethod
+    def _upgrade(connection):
+        if connection.execute("PRAGMA user_version").fetchone()[0] >= 1:
+            return
+        with connection:
+            # read every file again, now with its scanned pages
+            connection.execute("DELETE FROM text_index")
+            # chat cards used to keep their own copy, although the file or its history has the same one
+            connection.execute(
+                "DELETE FROM published_documents AS card WHERE EXISTS ("
+                "SELECT 1 FROM documents WHERE id = card.document_id AND revision = card.revision "
+                "AND content = card.content) OR EXISTS ("
+                "SELECT 1 FROM document_revisions AS kept WHERE kept.document_id = card.document_id "
+                "AND kept.revision = card.revision AND kept.content = card.content)"
+            )
+        connection.execute("PRAGMA user_version = 1")
+        with suppress(sqlite3.Error):
+            connection.execute("VACUUM")
+
+    @contextmanager
+    def writing(self):
+        with closing(self.connect()) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            yield connection
+        self.indexer.wake()
 
     def connect(self):
-        connection = sqlite3.connect(self.path, timeout=5)
+        connection = sqlite3.connect(self.path, timeout=20)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
@@ -145,13 +183,14 @@ class Library:
         query = text_value(query, "search text", 350)
         offset = integer(offset, "offset")
         kind_filter, extensions = self._kind_filter(kind)
+        self.indexer.catch_up()
         with closing(self.connect()) as connection:
-            unindexed = search.update_index(connection, self.max_bytes)
+            waiting = search.waiting(connection)
             rows = {row["id"]: row for row in connection.execute(
                 f"SELECT {FIELDS} FROM documents {kind_filter}", extensions,
             )}
             ranked = search.find(connection, query, {document_id: row["name"] for document_id, row in rows.items()})
-        result = {
+        return {
             "documents": [
                 {**document_info(rows[document_id]), "hits": hits,
                  "location_name": formats.LOCATIONS.get(rows[document_id]["extension"], "line")}
@@ -159,15 +198,16 @@ class Library:
             ],
             "next": offset + limit if len(ranked) > offset + limit else None,
             "max_bytes": self.max_bytes,
+            **waiting,
         }
-        if unindexed:
-            result["unindexed"] = unindexed
-        return result
 
-    def _validate_file(self, extension, content):
+    def _check_size(self, content):
         if len(content) > self.max_bytes:
             limit_mb = max(1, round(self.max_bytes / (1024 * 1024)))
             raise DocumentError(f"Documents can be up to {limit_mb} MiB.")
+
+    def _validate_file(self, extension, content):
+        self._check_size(content)
         if extension == "xlsx":
             office.open_xlsx(content, max_bytes=self.max_bytes, read_only=True).close()
         elif extension == "pptx":
@@ -175,26 +215,23 @@ class Library:
         else:
             formats.validate_content(extension, content, max_bytes=self.max_bytes)
 
-    def _resolve_image(self, document_id):
-        return self._resolve_document(document_id, expected_extension="png", limit_bytes=16 * 1024 * 1024)
-
-    def _resolve_document(self, document_id, expected_extension=None, limit_bytes=None):
+    def _resolve_document(self, document_id, extensions):
         if not isinstance(document_id, str) or not re.fullmatch(r"[a-f0-9]{32}", document_id):
-            return None
-        cap = limit_bytes or self.max_bytes
+            return None, None
         with closing(self.connect()) as connection:
-            if expected_extension:
-                row = connection.execute(
-                    "SELECT content FROM documents WHERE id = ? AND extension = ? LIMIT 1",
-                    (document_id, expected_extension),
-                ).fetchone()
-            else:
-                row = connection.execute(
-                    "SELECT content FROM documents WHERE id = ? LIMIT 1", (document_id,)
-                ).fetchone()
-        if row is None or len(row["content"]) > cap:
-            return None
-        return bytes(row["content"])
+            row = connection.execute(
+                "SELECT extension, content FROM documents WHERE id = ?", (document_id,)
+            ).fetchone()
+        return (row["extension"], row["content"]) if row and row["extension"] in extensions else (None, None)
+
+    def _resolve_image(self, document_id):
+        extension, content = self._resolve_document(document_id, formats.IMAGE_TYPES)
+        if not content or extension == "png":
+            return content
+        return formats.render_image_vision(content, max_side=2000, quality=90)[0]
+
+    def _resolve_pdf(self, document_id):
+        return self._resolve_document(document_id, {"pdf"})[1]
 
     def _audit_output(self, extension, content):
         try:
@@ -206,12 +243,19 @@ class Library:
             return []
         return []
 
+    def upload(self, raw_name, content):
+        self._check_size(content)
+        name, content = convert.incoming(raw_name, content)
+        info = self.add(name, content)
+        if name != raw_name:
+            info["converted_from"] = str(raw_name).rsplit(".", 1)[-1].lower()
+        return info
+
     def add(self, raw_name, content, publish=False):
         name, extension = filename(raw_name)
         self._validate_file(extension, content)
         digest = hashlib.sha256(content).hexdigest()
-        with closing(self.connect()) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with self.writing() as connection:
             duplicate = connection.execute(
                 "SELECT id FROM documents WHERE name = ? AND digest = ? LIMIT 1", (name, digest)
             ).fetchone()
@@ -260,10 +304,6 @@ class Library:
             f"SELECT {FIELDS} FROM documents WHERE id = ?", (document_id,),
         ).fetchone())
         if publish:
-            connection.execute(
-                "INSERT OR IGNORE INTO published_documents (document_id, revision, modified, content) "
-                "SELECT id, revision, modified, content FROM documents WHERE id = ?", (document_id,),
-            )
             info["published_revision"] = info["revision"]
             info["link"] += f"/{info['revision']}"
         return info
@@ -275,63 +315,125 @@ class Library:
         )
         connection.execute(
             "DELETE FROM document_revisions WHERE document_id = ? AND revision NOT IN ("
-            "SELECT revision FROM document_revisions WHERE document_id = ? ORDER BY revision DESC LIMIT ?)",
-            (document_id, document_id, MAX_REVISIONS_PER_DOC),
+            "SELECT revision FROM (SELECT revision, row_number() OVER newest AS place, "
+            "sum(length(content)) OVER newest AS kept FROM document_revisions WHERE document_id = ? "
+            "WINDOW newest AS (ORDER BY revision DESC)) WHERE place = 1 OR (place <= ? AND kept <= ?))",
+            (document_id, document_id, MAX_REVISIONS_PER_DOC, MAX_HISTORY_BYTES),
         )
 
-    def lookup(self, connection, document_id, original=False, published_revision=0):
+    def lookup(self, connection, document_id, original=False, published_revision=0, or_latest=False):
         if not isinstance(document_id, str) or not re.fullmatch(r"[a-f0-9]{32}", document_id):
             raise DocumentError("Use a document ID from the library.")
         if published_revision:
             row = connection.execute(
                 "SELECT doc.id, doc.name, doc.extension, saved.revision, saved.modified, "
                 "length(saved.content) AS size, saved.content AS payload, doc.revision AS latest_revision "
-                "FROM published_documents AS saved JOIN documents AS doc ON doc.id = saved.document_id "
-                "WHERE doc.id = ? AND saved.revision = ?", (document_id, published_revision),
+                "FROM documents AS doc JOIN ("
+                "SELECT id AS document_id, revision, modified, content FROM documents "
+                "UNION ALL SELECT document_id, revision, modified, content FROM document_revisions "
+                "UNION ALL SELECT document_id, revision, modified, content FROM published_documents"
+                ") AS saved ON saved.document_id = doc.id WHERE doc.id = ? AND saved.revision = ? LIMIT 1",
+                (document_id, published_revision),
             ).fetchone()
+            if row is None and or_latest:
+                return self.lookup(connection, document_id)
         else:
             blob = "coalesce(original, content)" if original else "content"
             row = connection.execute(
                 f"SELECT {FIELDS}, {blob} AS payload FROM documents WHERE id = ?", (document_id,)
             ).fetchone()
         if row is None:
-            raise DocumentError("This saved revision is unavailable." if published_revision else "Document not found.")
+            raise DocumentError("This version is no longer kept. Open the file for the latest one."
+                                if published_revision else "Document not found.")
         return row
 
-    def _office_pdf_preview(self, extension, content):
+    def _pages_pdf(self, row):
+        """The file as PDF pages. None when it has no pages, or LibreOffice is missing."""
+        extension, content = row["extension"], row["payload"]
+        if extension == "pdf":
+            return content
         if extension not in formats.OFFICE_PDF_FORMATS or not formats.libreoffice_executable():
             return None
         digest = hashlib.sha256(content).hexdigest()
-        with closing(self.connect()) as connection:
-            cached = connection.execute("SELECT pdf FROM preview_cache WHERE digest = ?", (digest,)).fetchone()
-            if cached:
-                return cached["pdf"]
-        pdf_bytes = formats.office_to_pdf(content, f".{extension}")
-        if not pdf_bytes:
-            return None
-        with closing(self.connect()) as connection, connection:
-            connection.execute(
-                "INSERT OR REPLACE INTO preview_cache (digest, modified, pdf) VALUES (?, ?, ?)",
-                (digest, time.time(), pdf_bytes),
-            )
-            connection.execute(
-                "DELETE FROM preview_cache WHERE digest NOT IN ("
-                "SELECT digest FROM preview_cache ORDER BY modified DESC LIMIT 64)"
-            )
+        with self.office_lock:
+            with closing(self.connect()) as connection:
+                cached = connection.execute("SELECT pdf FROM preview_cache WHERE digest = ?", (digest,)).fetchone()
+                if cached:
+                    return cached["pdf"]
+            pdf_bytes = formats.libreoffice_convert(content, f".{extension}")
+            if not pdf_bytes or not pdf_bytes.startswith(b"%PDF-"):
+                return None
+            with closing(self.connect()) as connection, connection:
+                connection.execute(
+                    "INSERT OR REPLACE INTO preview_cache (digest, modified, pdf) VALUES (?, ?, ?)",
+                    (digest, time.time(), pdf_bytes),
+                )
+                connection.execute(
+                    "DELETE FROM preview_cache WHERE digest NOT IN ("
+                    "SELECT digest FROM (SELECT digest, row_number() OVER newest AS place, "
+                    "sum(length(pdf)) OVER newest AS kept FROM preview_cache "
+                    "WINDOW newest AS (ORDER BY modified DESC)) WHERE place = 1 OR (place <= ? AND kept <= ?))",
+                    (MAX_PREVIEWS, MAX_PREVIEW_BYTES),
+                )
         return pdf_bytes
 
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 21:50 +08:00 harness:Claude
+    def _find_in_pages(self, row, query, start, limit):
+        latest = "latest_revision" not in row.keys() or row["latest_revision"] == row["revision"]
+        if row["extension"] == "pdf" and latest:
+            with closing(self.connect()) as connection:
+                sections, scans_waiting = search.read_pages(connection, row["id"], self.max_bytes)
+            with formats.open_pdf(row["payload"]) as pdf:
+                total = len(pdf)
+        else:
+            pdf_bytes, scans_waiting = self._pages_pdf(row), 0
+            if not pdf_bytes:
+                raise DocumentError("Page rendering is unavailable for this document.")
+            digest = hashlib.sha256(pdf_bytes).digest()
+            texts = self.preview_texts.pop(digest, None) or [search.single_line(text) for text in formats.page_texts(pdf_bytes)]
+            self.preview_texts[digest] = texts
+            if len(self.preview_texts) > 8:
+                self.preview_texts.popitem(last=False)
+            sections, total = list(enumerate(texts, 1)), len(texts)
+        found = search.find_in_pages(sections, query, start, limit)
+        if scans_waiting:
+            found["scans_waiting"] = scans_waiting
+        return {**found, "total": total, "location_name": "page"}
+
+    def _scanned_words(self, row, location, read_now=False):
+        with closing(self.connect()) as connection:
+            saved = search.saved_scan(connection, row["id"], row["revision"], location)
+            if saved is None and read_now and scans.reader_command():
+                saved = scans.read_words(formats.scan_picture(row["extension"], row["payload"], location))
+                search.save_scan(connection, row["id"], row["revision"], location, saved)
+        return saved
+
+    def _add_scanned_text(self, row, preview, read_now):
+        deadline = time.monotonic() + SCAN_READING_SECONDS
+        scanned = preview.pop("scans", [])
+        for index, unit in enumerate(preview["units"]):
+            if unit["location"] not in scanned:
+                continue
+            if index and time.monotonic() > deadline:
+                preview["next"] = unit["location"]
+                del preview["units"][index:]
+                break
+            words = self._scanned_words(row, unit["location"], read_now)
+            unit["text"] = "[OCR]\n" + scans.words_text(words)[:6000] if words else \
+                "[Scanned or image-only: use documents_view to inspect visually]"
+
     def read(self, document_id, start=1, limit=4, query="", offset=0, rich=False, published_revision=0, tables=False,
-             ocr=True):
+             ocr=True, in_pages=False):
         start = integer(start, "page, paragraph or line", minimum=1)
         limit = integer(limit, "result limit", minimum=1)
         offset = integer(offset, "text offset")
-        query = text_value(query, "search text", 350)
+        query = text_value(query, "search text", 350).strip()
         saved = integer(published_revision, "saved revision")
         with closing(self.connect()) as connection:
-            row = self.lookup(connection, document_id, published_revision=saved)
+            row = self.lookup(connection, document_id, published_revision=saved, or_latest=rich)
         extension = row["extension"]
         if query:
-            max_limit = 30
+            max_limit = 200 if in_pages else 30
         elif rich and extension in formats.TEXT_FORMATS:
             max_limit = MAX_TEXT_LINES
         elif rich or extension in {"docx", "pptx"}:
@@ -339,17 +441,23 @@ class Library:
         else:
             max_limit = 12
         limit = min(limit, max_limit)
-        if rich and extension == "pdf" and not query:
-            limit = 1
-        if extension == "xlsx":
+        if rich and extension == "pdf":
+            limit = limit if query else 1
+        if query and (extension == "pdf" or in_pages):
+            preview = self._find_in_pages(row, query, start, limit)
+        elif extension == "xlsx":
             preview = office.read_xlsx(row["payload"], start, limit, query, offset, rich, max_bytes=self.max_bytes)
         elif extension == "pptx":
             preview = office.read_pptx(row["payload"], start, limit, query, offset, rich, max_bytes=self.max_bytes)
         else:
             preview = formats.read_document(extension, row["payload"], start, limit, query, offset, rich,
-                                            max_bytes=self.max_bytes, tables=bool(tables), ocr=bool(ocr))
+                                            max_bytes=self.max_bytes, tables=bool(tables))
+            if rich:
+                preview.pop("scans", None)
+            else:
+                self._add_scanned_text(row, preview, read_now=bool(ocr))
         if rich and not query and extension in formats.OFFICE_PDF_FORMATS:
-            pdf_bytes = self._office_pdf_preview(extension, row["payload"])
+            pdf_bytes = self._pages_pdf(row)
             if pdf_bytes:
                 outline_arg = preview.get("outline") if extension == "docx" else None
                 pdf_meta = formats.pdf_page_metadata(pdf_bytes, outline_arg)
@@ -358,16 +466,18 @@ class Library:
                 if extension == "docx" and pdf_meta["outline"] and start == 1:
                     preview["outline"] = pdf_meta["outline"]
         info = document_info(row)
-        if saved:
+        if saved and row["revision"] == saved:
             info.update(published_revision=saved, latest_revision=row["latest_revision"])
             info["link"] += f"/{saved}"
+        elif saved:
+            info["dropped_revision"] = saved
         return {**info, **preview}
 
     def source(self, document_id):
         with closing(self.connect()) as connection:
             row = self.lookup(connection, document_id)
         if row["extension"] not in formats.TEXT_FORMATS:
-            raise DocumentError("Direct source editing is only available for text, Markdown, CSV and TSV files.")
+            raise DocumentError("Only text files can be edited as text.")
         text = formats.decode_text(row["payload"])
         if len(text) > 120000:
             raise DocumentError("This file exceeds the 120,000-character source editor limit. Use Find & Replace instead.")
@@ -390,17 +500,27 @@ class Library:
             "revisions": [dict(item) for item in history],
         }
 
-    def preview_page(self, document_id, page, revision, published_revision=0):
+    def _open_version(self, document_id, revision, published_revision):
         with closing(self.connect()) as connection:
             row = self.lookup(connection, document_id, published_revision=integer(published_revision, "saved revision"))
         self.check_revision(row, revision)
-        if row["extension"] == "pdf":
-            return formats.render_pdf(row["payload"], integer(page, "page", minimum=1))
-        if row["extension"] in formats.OFFICE_PDF_FORMATS:
-            pdf_bytes = self._office_pdf_preview(row["extension"], row["payload"])
-            if pdf_bytes:
-                return formats.render_pdf(pdf_bytes, integer(page, "page", minimum=1))
-        raise DocumentError("Page rendering is unavailable for this document.")
+        return row
+
+    def preview_page(self, document_id, page, revision, published_revision=0, sharp=False):
+        pdf_bytes = self._pages_pdf(self._open_version(document_id, revision, published_revision))
+        if not pdf_bytes:
+            raise DocumentError("Page rendering is unavailable for this document.")
+        return formats.render_pdf(pdf_bytes, integer(page, "page", minimum=1), sharp)
+
+    def page_layer(self, document_id, page, revision, published_revision=0):
+        """What can be selected, clicked and marked on top of a page picture."""
+        row = self._open_version(document_id, revision, published_revision)
+        page = integer(page, "page", minimum=1)
+        pdf_bytes = self._pages_pdf(row)
+        layer = formats.page_layer(pdf_bytes, page) if pdf_bytes else {"words": [], "links": [], "notes": []}
+        if not layer["words"]:
+            layer["words"] = self._scanned_words(row, page) or []
+        return layer
 
     # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:30 +08:00 harness:Antigravity
     def inspect_pdf(self, document_id):
@@ -429,7 +549,7 @@ class Library:
         info = document_info(row)
         extension = row["extension"]
 
-        if extension == "png":
+        if extension in formats.IMAGE_TYPES:
             jpeg_bytes, width, height = formats.render_image_vision(row["payload"], max_side=max_side, quality=quality)
             data_url = "data:image/jpeg;base64," + base64.b64encode(jpeg_bytes).decode("ascii")
             return {
@@ -441,14 +561,11 @@ class Library:
                 "_images": [data_url],
             }
 
-        if extension == "pdf":
-            pdf_bytes = row["payload"]
-        elif extension in formats.OFFICE_PDF_FORMATS:
-            pdf_bytes = self._office_pdf_preview(extension, row["payload"])
-            if not pdf_bytes:
-                raise DocumentError(f"Visual rendering of .{extension} requires LibreOffice on the host.")
-        else:
-            raise DocumentError("Visual page viewing supports PDF, DOCX, PPTX, XLSX and PNG documents.")
+        pdf_bytes = self._pages_pdf(row)
+        if not pdf_bytes:
+            raise DocumentError(f"Visual rendering of .{extension} requires LibreOffice on the host."
+                                if extension in formats.OFFICE_PDF_FORMATS else
+                                "Visual page viewing supports PDF, DOCX, PPTX, XLSX and pictures.")
 
         total, rendered, next_page = formats.render_pdf_vision_pages(
             pdf_bytes, start=start, limit=limit, max_side=max_side, quality=quality
@@ -485,24 +602,24 @@ class Library:
         location = integer(location, "page, paragraph or line", minimum=0)
         find = text_value(find, "text to find", 12000)
         text = text_value(text, "edit text", 120000)
-        with closing(self.connect()) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with closing(self.connect()) as connection:
             row = self.lookup(connection, document_id)
-            self.check_revision(row, revision)
-            if row["extension"] == "xlsx":
-                content = office.edit_xlsx(row["payload"], action, location, find, text, max_bytes=self.max_bytes)
-            elif row["extension"] == "pptx":
-                content = office.edit_pptx(row["payload"], action, location, find, text,
-                                           max_bytes=self.max_bytes, image_resolver=self._resolve_image)
-            elif row["extension"] == "png":
-                raise DocumentError("Generate a new chart instead of editing a PNG image directly.")
-            else:
-                content = formats.edit_content(row["extension"], row["payload"], action, location, find, text,
-                                               max_bytes=self.max_bytes, image_resolver=self._resolve_image,
-                                               doc_resolver=self._resolve_document)
-            if len(content) > self.max_bytes:
-                limit_mb = max(1, round(self.max_bytes / (1024 * 1024)))
-                raise DocumentError(f"The edited file exceeds the {limit_mb} MiB limit.")
+        self.check_revision(row, revision)
+        if row["extension"] == "xlsx":
+            content = office.edit_xlsx(row["payload"], action, location, find, text, max_bytes=self.max_bytes)
+        elif row["extension"] == "pptx":
+            content = office.edit_pptx(row["payload"], action, location, find, text,
+                                       max_bytes=self.max_bytes, image_resolver=self._resolve_image)
+        elif row["extension"] in formats.IMAGE_TYPES:
+            raise DocumentError("Pictures cannot be edited. Make a new chart or picture instead.")
+        else:
+            content = formats.edit_content(row["extension"], row["payload"], action, location, find, text,
+                                           max_bytes=self.max_bytes, image_resolver=self._resolve_image,
+                                           pdf_resolver=self._resolve_pdf)
+        if len(content) > self.max_bytes:
+            limit_mb = max(1, round(self.max_bytes / (1024 * 1024)))
+            raise DocumentError(f"The edited file exceeds the {limit_mb} MiB limit.")
+        with self.writing() as connection:
             self._snapshot_previous(connection, document_id)
             changed = connection.execute(
                 "UPDATE documents SET original = coalesce(original, content), content = ?, digest = ?, "
@@ -512,14 +629,13 @@ class Library:
             if changed.rowcount != 1:
                 raise DocumentError("The document has changed. Open the latest revision before editing.")
             info = self.finish_write(connection, document_id, publish)
-            warnings = self._audit_output(row["extension"], content)
-            if warnings:
-                info["warnings"] = warnings
-            return info
+        warnings = self._audit_output(row["extension"], content)
+        if warnings:
+            info["warnings"] = warnings
+        return info
 
     def rename(self, document_id, revision, raw_name):
-        with closing(self.connect()) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with self.writing() as connection:
             row = self.lookup(connection, document_id)
             self.check_revision(row, revision)
             candidate = str(raw_name or "").strip()
@@ -536,8 +652,7 @@ class Library:
 
     def restore(self, document_id, revision, target_revision=0):
         target = integer(target_revision, "target revision", minimum=0)
-        with closing(self.connect()) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with self.writing() as connection:
             row = self.lookup(connection, document_id)
             self.check_revision(row, revision)
             if target == 0:
@@ -564,7 +679,7 @@ class Library:
             return self.finish_write(connection, document_id, publish=False)
 
     def remove(self, document_id, revision):
-        with closing(self.connect()) as connection, connection:
+        with self.writing() as connection:
             row = self.lookup(connection, document_id)
             self.check_revision(row, revision)
             if connection.execute("DELETE FROM documents WHERE id = ? AND revision = ?",
@@ -590,8 +705,7 @@ class Library:
     def remove_batch(self, document_ids):
         ids = self._clean_batch_ids(document_ids)
         placeholders = ",".join("?" for _ in ids)
-        with closing(self.connect()) as connection, connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with self.writing() as connection:
             rows = connection.execute(f"SELECT id FROM documents WHERE id IN ({placeholders})", ids).fetchall()
             existing = [row["id"] for row in rows]
             if not existing:

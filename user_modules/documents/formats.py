@@ -11,6 +11,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import cache
 from html import escape
@@ -20,29 +23,46 @@ from zipfile import BadZipFile, ZipFile
 import pymupdf
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from lxml.etree import XMLSyntaxError
+from PIL import Image, ImageOps
 
 DEFAULT_MAX_MB = 32
 MAX_BYTES = DEFAULT_MAX_MB * 1024 * 1024
-TEXT_FORMATS = {"txt", "md", "markdown", "csv", "tsv"}
+TEXT_FORMATS = {
+    "txt", "md", "markdown", "csv", "tsv", "html", "htm", "json", "jsonl", "xml", "yaml", "yml", "toml", "ini", "log",
+    "srt", "vtt", "tex", "eml", "ics", "sql", "css", "js", "ts", "jsx", "tsx", "py", "java", "kt", "swift", "c", "h",
+    "cpp", "hpp", "cs", "go", "rs", "rb", "php", "lua", "r", "sh", "bat", "ps1",
+}
+IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif",
+               "bmp": "image/bmp"}
 MIME_TYPES = {
     **dict.fromkeys(TEXT_FORMATS, "text/plain; charset=utf-8"),
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    "png": "image/png",
+    **IMAGE_TYPES,
 }
-UPLOAD_FORMATS = set(MIME_TYPES) - {"png"}
 OFFICE_PDF_FORMATS = {"docx", "xlsx", "pptx"}
-LOCATIONS = {"pdf": "page", "docx": "paragraph", "xlsx": "sheet", "pptx": "slide", "png": "image"}
+LOCATIONS = {"pdf": "page", "docx": "paragraph", "xlsx": "sheet", "pptx": "slide", **dict.fromkeys(IMAGE_TYPES, "image")}
+PDF_LOCK = threading.RLock()  # PyMuPDF may only run in one thread at a time
+PAGE_UNITS = 10000
+MAX_PAGE_WORDS = 6000
+SCAN_SIDE = 3000
 
-INLINE_PATTERN = re.compile(r"(`[^`\n]+`|\*\*[^*\n]+?\*\*|~~[^~\n]+?~~|\*[^*\n]+?\*)")
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 21:10 +08:00 harness:Claude
+LINK = r"\[(?:[^\[\]\n]+)\]\((?:https?://|mailto:)[^\s()]*(?:\([^\s()]*\)[^\s()]*)*\)"
+BARE_LINK = r"https?://[^\s<>()\[\]\"'`]*[^\s<>()\[\]\"'`.,;:!?*~_，。；：！？、）】》]"
+INLINE_PATTERN = re.compile(
+    rf"(`[^`\n]+`|{LINK}|\*\*[^*\n]+?\*\*|~~[^~\n]+?~~|\*[^*\n]+?\*|{BARE_LINK})")
+INLINE_LINKS = re.compile(rf"\]\(doc:|{LINK}|{BARE_LINK}")
+LINK_PATTERN = re.compile(r"\[([^\[\]\n]+)\]\((.+)\)")
 TABLE_SEPARATOR = re.compile(r"^\s*\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$")
 DOC_IMAGE_PATTERN = re.compile(r"^!\[([^\]]*)\]\(doc:([a-f0-9]{32})\)$")
 FRONTMATTER_KEY = re.compile(r"^([a-z_][a-z0-9_]*)\s*:\s*(.*)$", re.IGNORECASE)
@@ -62,7 +82,8 @@ li { margin: 0.22em 0; }
 blockquote { margin: 0.55em 0; padding: 6pt 10pt; border-left: 3pt solid #2563eb; color: #334155; background: #f8fafc; break-inside: avoid; }
 pre { font-family: monospace; font-size: 8.8pt; background: #f1f5f9; border: 0.5pt solid #cbd5e1; padding: 7pt 9pt; margin: 0.55em 0; white-space: pre-wrap; break-inside: avoid; }
 code { font-family: monospace; font-size: 9pt; background: #f1f5f9; padding: 1pt 3pt; }
-pre code { background: none; padding: 0; }
+a[href] { color: #1d4ed8; }
+th a[href] { color: #ffffff; }
 table { width: 100%; border-collapse: collapse; margin: 0.65em 0; font-size: 9.2pt; break-inside: avoid; }
 th, td { border: 0.5pt solid #cbd5e1; padding: 5pt 7pt; text-align: left; vertical-align: top; }
 th { background: #1e3a5f; font-weight: bold; color: #ffffff; }
@@ -103,45 +124,15 @@ def libreoffice_executable():
     return shutil.which("soffice") or shutil.which("libreoffice")
 
 
-@cache
-def tesseract_executable():
-    return shutil.which("tesseract")
-
-
-def _ocr_pdf_page(page):
-    executable = tesseract_executable()
-    if not executable:
-        return ""
-    longest = max(page.rect.width, page.rect.height)
-    if not math.isfinite(longest) or longest <= 0:
-        return ""
-    scale = min(2.8, 2200 / longest)
-    png_bytes = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False).tobytes("png")
-    try:
-        proc = subprocess.run(
-            [executable, "stdin", "stdout", "--psm", "6"],
-            input=png_bytes,
-            capture_output=True,
-            timeout=15,
-            check=True,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        return proc.stdout.decode("utf-8", errors="ignore").strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
-
-
-def office_to_pdf(content, suffix=".docx"):
+def libreoffice_convert(content, suffix, target="pdf"):
     executable = libreoffice_executable()
     if not executable:
         return None
     with tempfile.TemporaryDirectory(prefix="openlumara-doc-") as tmp_dir:
         tmp_path = Path(tmp_dir)
-        profile_dir = tmp_path / "profile"
         input_path = tmp_path / f"input{suffix}"
         input_path.write_bytes(content)
         try:
-            env = {**os.environ, "HOME": str(tmp_path)}
             subprocess.run(
                 [
                     executable,
@@ -149,27 +140,22 @@ def office_to_pdf(content, suffix=".docx"):
                     "--norestore",
                     "--nolockcheck",
                     "--nofirststartwizard",
-                    f"-env:UserInstallation={profile_dir.as_uri()}",
+                    f"-env:UserInstallation={(tmp_path / 'profile').as_uri()}",
                     "--convert-to",
-                    "pdf",
+                    target,
                     "--outdir",
-                    str(tmp_path),
+                    str(tmp_path / "converted"),
                     str(input_path),
                 ],
                 capture_output=True,
                 timeout=60,
                 check=True,
-                env=env,
+                env={**os.environ, "HOME": str(tmp_path)},
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            pdf_path = tmp_path / "input.pdf"
-            if pdf_path.is_file():
-                pdf_bytes = pdf_path.read_bytes()
-                if pdf_bytes.startswith(b"%PDF-"):
-                    return pdf_bytes
+            return (tmp_path / "converted" / f"input.{target}").read_bytes()
         except (OSError, subprocess.SubprocessError):
             return None
-    return None
 
 
 def _normalize_heading(text):
@@ -200,7 +186,7 @@ def pdf_page_metadata(content, outline=None):
             def find_in_pages(needle, start_index):
                 for page_index in (*range(start_index, len(pdf)), *range(0, start_index)):
                     if page_texts[page_index] is None:
-                        page_texts[page_index] = _normalize_heading(pdf[page_index].get_text())
+                        page_texts[page_index] = _normalize_heading(page_text(pdf[page_index]))
                     if needle in page_texts[page_index]:
                         return page_index + 1
                 return None
@@ -230,15 +216,24 @@ def pdf_page_metadata(content, outline=None):
         return {"count": len(pdf), "ratios": ratios, "outline": mapped_outline}
 
 
+@contextmanager
 def open_pdf(content):
-    try:
-        pdf = pymupdf.open(stream=content, filetype="pdf")
-    except (pymupdf.FileDataError, RuntimeError, ValueError) as error:
-        raise DocumentError("This PDF could not be opened.") from error
-    if pdf.needs_pass or not pdf.page_count:
-        pdf.close()
-        raise DocumentError("Provide an unlocked PDF with at least one page.")
-    return pdf
+    with PDF_LOCK:
+        try:
+            pdf = pymupdf.open(stream=content, filetype="pdf")
+        except (pymupdf.FileDataError, RuntimeError, ValueError) as error:
+            raise DocumentError("This PDF could not be opened.") from error
+        with pdf:
+            if pdf.needs_pass or not pdf.page_count:
+                raise DocumentError("Provide an unlocked PDF with at least one page.")
+            yield pdf
+
+
+def pause_between_pages():
+    """Long jobs call this inside open_pdf, so other requests get their turn."""
+    PDF_LOCK.release()
+    time.sleep(0.001)
+    PDF_LOCK.acquire()
 
 
 def open_word(content, max_bytes=MAX_BYTES):
@@ -274,9 +269,8 @@ def validate_content(extension, content, max_bytes=MAX_BYTES):
             pass
     elif extension == "docx":
         open_word(content, max_bytes=max_bytes)
-    elif extension == "png":
-        if not content.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise DocumentError("This file is not a valid PNG image.")
+    elif extension in IMAGE_TYPES:
+        open_image(content)
     else:
         decode_text(content)
 
@@ -449,15 +443,13 @@ def word_outline(paragraphs):
     return headings
 
 
-def _pdf_page_text(page, ocr=True):
-    text = page.get_text(sort=True)
-    if not text.strip() and page.get_images():
-        if ocr:
-            ocr_text = _ocr_pdf_page(page)
-            if ocr_text:
-                return f"[OCR]\n{ocr_text}"
-        return "[Scanned/image-only page — use documents_view to inspect visually]"
-    return text
+def page_text(page, kind="text", sort=False):
+    """What a page says, with joined letters like ﬁ written out so they can be found."""
+    return page.get_text(kind, sort=sort, flags=pymupdf.TEXTFLAGS_TEXT & ~pymupdf.TEXT_PRESERVE_LIGATURES)
+
+
+def is_scan(page):
+    return not page.get_text().strip() and bool(page.get_images())
 
 
 def inspect_pdf_pages(content):
@@ -474,6 +466,7 @@ def inspect_pdf_pages(content):
                 scanned_pages.append(page_index)
             elif has_images:
                 figure_pages.append(page_index)
+            pause_between_pages()
         return {
             "total": len(pdf),
             "scanned_pages": scanned_pages[:30],
@@ -490,7 +483,7 @@ def _pdf_page_tables(page):
     except Exception:
         extracted_tables = []
     if not extracted_tables:
-        return _pdf_page_text(page)
+        return page_text(page, sort=True)
     sections = []
     for table_index, table in enumerate(extracted_tables, 1):
         rows = table.extract() or []
@@ -511,7 +504,7 @@ def _pdf_page_tables(page):
             for row in cleaned_rows
         ]
         sections.append(f"[Table {table_index} · {len(formatted_rows)} rows]\n" + "\n".join(formatted_rows))
-    return "\n\n".join(sections) if sections else _pdf_page_text(page)
+    return "\n\n".join(sections) if sections else page_text(page, sort=True)
 
 
 def _pdf_form_fields(pdf):
@@ -533,18 +526,19 @@ def _pdf_form_fields(pdf):
 
 
 def read_document(extension, content, start=1, limit=4, query="", offset=0, rich=False, max_bytes=MAX_BYTES,
-                  tables=False, ocr=True):
+                  tables=False):
     if extension == "pdf":
         with open_pdf(content) as pdf:
-            page_reader = (lambda index: _pdf_page_tables(pdf[index])) if (tables and not rich) else (
-                lambda index: _pdf_page_text(pdf[index], ocr=ocr)
-            )
+            def unit_text(index):
+                pause_between_pages()
+                return _pdf_page_tables(pdf[index]) if tables and not rich else page_text(pdf[index], sort=True)
+
             result = read_units(
-                len(pdf), page_reader, start, limit, query, offset, rich,
-                whole_document_search=bool(query and len(pdf) <= 200),
+                len(pdf), unit_text, start, limit, "", offset, rich,
                 max_unit_chars=6000 if (rich or tables) else 3500,
             )
-            if not query and start == 1:
+            result["scans"] = [unit["location"] for unit in result["units"] if is_scan(pdf[unit["location"] - 1])]
+            if start == 1:
                 toc = pdf.get_toc(simple=True)
                 if toc:
                     result["outline"] = [
@@ -554,14 +548,8 @@ def read_document(extension, content, start=1, limit=4, query="", offset=0, rich
                 form_fields = _pdf_form_fields(pdf)
                 if form_fields:
                     result["form_fields"] = form_fields
-            if rich and not query:
+            if rich:
                 result["pdf_page_ratios"] = pdf_page_ratios(pdf)
-                if 1 <= start <= len(pdf):
-                    page = pdf[start - 1]
-                    result["notes"] = [
-                        (annot.info.get("content") or "")[:2000]
-                        for annot in page.annots(types=(pymupdf.PDF_ANNOT_TEXT,))
-                    ][:30]
     elif extension == "docx":
         word = open_word(content, max_bytes=max_bytes)
         paragraphs = []
@@ -586,12 +574,13 @@ def read_document(extension, content, start=1, limit=4, query="", offset=0, rich
         if rich and not query:
             locations = {unit["location"] for unit in result["units"]}
             result["html"] = word_html(tree, paragraphs, locations, [1024 * 1024])
-    elif extension == "png":
-        result = {"units": [{"location": 1, "text": "[PNG chart / image]"}], "total": 1, "next": None}
+    elif extension in IMAGE_TYPES:
+        result = {"units": [{"location": 1, "text": ""}], "total": 1, "next": None, "scans": [1]}
     else:
         raw_text = decode_text(content)
         lines = raw_text.splitlines()
-        result = read_units(len(lines), lines.__getitem__, start, limit, query, offset, rich)
+        result = read_units(len(lines), lines.__getitem__, start, limit, query, offset, rich,
+                            max_unit_chars=100_000 if rich else None)
         if not query and start == 1 and extension in {"md", "markdown"}:
             outline = []
             for index, line in enumerate(lines, 1):
@@ -614,14 +603,69 @@ def get_pdf_page(pdf, location):
     return pdf[location - 1]
 
 
-def render_pdf(content, location):
+def render_page(page, longest_side, max_scale, **options):
+    longest = max(page.rect.width, page.rect.height)
+    if not math.isfinite(longest) or longest <= 0:
+        raise DocumentError("This PDF page has invalid dimensions.")
+    scale = min(max_scale, longest_side / longest)
+    return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False, **options)
+
+
+def render_pdf(content, location, sharp=False):
+    with open_pdf(content) as pdf:
+        longest_side, max_scale = (3400, 4) if sharp else (1900, 2.25)
+        return render_page(get_pdf_page(pdf, location), longest_side, max_scale).tobytes("png")
+
+
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 21:20 +08:00 harness:Claude
+def scan_picture(extension, content, location):
+    """A grey picture of a page or photo, large enough to read its words."""
+    if extension in IMAGE_TYPES:
+        output = io.BytesIO()
+        open_image(content, SCAN_SIDE).convert("L").save(output, format="PNG", compress_level=1)
+        return output.getvalue()
+    with open_pdf(content) as pdf:
+        return render_page(get_pdf_page(pdf, location), SCAN_SIDE, 4, colorspace=pymupdf.csGRAY).tobytes("png")
+
+
+def page_layer(content, location):
+    """The words, links and notes of a PDF page, placed in 1/10000 of its width and height."""
     with open_pdf(content) as pdf:
         page = get_pdf_page(pdf, location)
-        longest_side = max(page.rect.width, page.rect.height)
-        if not math.isfinite(longest_side) or longest_side <= 0:
-            raise DocumentError("This PDF page has invalid dimensions.")
-        scale = min(2.25, 1900 / longest_side)
-        return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False).tobytes("png")
+        size = page.rect
+
+        def place(box):
+            box = pymupdf.Rect(box) & size
+            return [round((box.x0 - size.x0) / size.width * PAGE_UNITS), round((box.y0 - size.y0) / size.height * PAGE_UNITS),
+                    round((box.x1 - size.x0) / size.width * PAGE_UNITS), round((box.y1 - size.y0) / size.height * PAGE_UNITS)]
+
+        lines = {}
+        words = []
+        for x0, y0, x1, y1, word, block, line, _ in page_text(page, "words")[:MAX_PAGE_WORDS]:
+            box = pymupdf.Rect(x0, y0, x1, y1) * page.rotation_matrix
+            words.append([lines.setdefault((block, line), len(lines)), *place(box), word])
+        links = []
+        for link in page.get_links():
+            address = link.get("uri") or ""
+            if link["kind"] == pymupdf.LINK_URI and re.match(r"(?:https?://|mailto:)", address, re.IGNORECASE):
+                links.append([*place(link["from"]), address])
+            elif link["kind"] == pymupdf.LINK_GOTO and 0 <= link["page"] < len(pdf):
+                links.append([*place(link["from"]), link["page"] + 1])
+        notes = [
+            [*place(note.rect), (note.info.get("content") or "")[:2000]]
+            for note in page.annots(types=(pymupdf.PDF_ANNOT_TEXT,)) or []
+        ][:30]
+        return {"words": words, "links": links, "notes": notes}
+
+
+def page_texts(content):
+    """The text of every page. Sorting it by position would take 25 times longer."""
+    texts = []
+    with open_pdf(content) as pdf:
+        for page in pdf:
+            texts.append(page_text(page))
+            pause_between_pages()
+    return texts
 
 
 # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:30 +08:00 harness:Antigravity
@@ -634,12 +678,7 @@ def render_pdf_vision_pages(content, start=1, limit=2, max_side=1280, quality=82
         end = min(total, start + max(1, limit) - 1)
         rendered = []
         for page_num in range(start, end + 1):
-            page = pdf[page_num - 1]
-            longest_side = max(page.rect.width, page.rect.height)
-            if not math.isfinite(longest_side) or longest_side <= 0:
-                raise DocumentError("This PDF page has invalid dimensions.")
-            scale = min(2.5, max_side / longest_side)
-            pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+            pixmap = render_page(pdf[page_num - 1], max_side, 2.5)
             jpeg_bytes = pixmap.tobytes("jpeg", jpg_quality=quality)
             rendered.append({
                 "page": page_num,
@@ -651,30 +690,30 @@ def render_pdf_vision_pages(content, start=1, limit=2, max_side=1280, quality=82
         return total, rendered, next_page
 
 
-def render_image_vision(content, max_side=1280, quality=82):
-    """Normalize an image document to compact RGB JPEG bytes for vision models."""
+def open_image(content, max_side=0):
+    """Open a picture upright and, when max_side is set, shrunk onto a white page."""
     try:
-        pixmap = pymupdf.Pixmap(content)
-    except Exception as error:
-        raise DocumentError("This image could not be decoded.") from error
-    if pixmap.n - pixmap.alpha > 3:
-        pixmap = pymupdf.Pixmap(pymupdf.csRGB, pixmap)
-    if pixmap.alpha:
-        bg = pymupdf.Pixmap(pymupdf.csRGB, pixmap.irect, False)
-        bg.clear_with(255)
-        bg.copy(pixmap, pixmap.irect)
-        pixmap = bg
-    longest = max(pixmap.width, pixmap.height)
-    if longest > max_side and longest > 0:
-        scale = max_side / longest
-        doc = pymupdf.open()
-        try:
-            page = doc.new_page(width=pixmap.width * scale, height=pixmap.height * scale)
-            page.insert_image(page.rect, pixmap=pixmap)
-            pixmap = page.get_pixmap(alpha=False)
-        finally:
-            doc.close()
-    return pixmap.tobytes("jpeg", jpg_quality=quality), pixmap.width, pixmap.height
+        picture = Image.open(io.BytesIO(content))
+        if max_side:
+            picture.draft("RGB", (max_side, max_side))
+        picture = ImageOps.exif_transpose(picture)
+        picture.load()
+    except Exception as error:  # Pillow raises many kinds for broken or oversized pictures
+        raise DocumentError("This picture could not be opened.") from error
+    if not max_side:
+        return picture
+    picture = picture.convert("RGBA")
+    picture.thumbnail((max_side, max_side))
+    page = Image.new("RGB", picture.size, "white")
+    page.paste(picture, mask=picture)
+    return page
+
+
+def render_image_vision(content, max_side=1280, quality=82):
+    picture = open_image(content, max_side)
+    output = io.BytesIO()
+    picture.save(output, format="JPEG", quality=quality)
+    return output.getvalue(), *picture.size
 
 
 def unique_position(text, find):
@@ -784,7 +823,7 @@ def replace_pdf_on_page(page, find, replacement, *, allow_multiple=False):
     if page.rotation:
         raise DocumentError("Rotate the page upright before replacing PDF text.")
     matches = []
-    flags = pymupdf.TEXTFLAGS_RAWDICT & ~pymupdf.TEXT_PRESERVE_IMAGES
+    flags = pymupdf.TEXTFLAGS_RAWDICT & ~pymupdf.TEXT_PRESERVE_IMAGES & ~pymupdf.TEXT_PRESERVE_LIGATURES
     for block in page.get_text("rawdict", flags=flags)["blocks"]:
         for line in block.get("lines", []):
             chars = [(char, span) for span in line["spans"] for char in span["chars"]]
@@ -1009,55 +1048,67 @@ def parse_markdown_blocks(text):
 
 
 def parse_inline_runs(text):
+    """Split a line of Markdown into (kind, text, link) pieces."""
     spans = []
     last = 0
     for match in INLINE_PATTERN.finditer(text):
         if match.start() > last:
-            spans.append(("plain", text[last:match.start()]))
+            spans.append(("plain", text[last:match.start()], ""))
         token = match.group(0)
+        link = LINK_PATTERN.fullmatch(token.strip("*"))
         if token.startswith("`"):
-            spans.append(("code", token[1:-1]))
+            spans.append(("code", token[1:-1], ""))
+        elif link:
+            spans.append(("link", link[1].strip("*_`"), link[2]))
+        elif token.startswith("http"):
+            spans.append(("link", token, token))
         elif token.startswith("**"):
-            spans.append(("bold", token[2:-2]))
+            spans.append(("bold", token[2:-2], ""))
         elif token.startswith("~~"):
-            spans.append(("strike", token[2:-2]))
-        elif token.startswith("*"):
-            spans.append(("italic", token[1:-1]))
+            spans.append(("strike", token[2:-2], ""))
+        else:
+            spans.append(("italic", token[1:-1], ""))
         last = match.end()
     if last < len(text):
-        spans.append(("plain", text[last:]))
-    return spans or [("plain", text)]
+        spans.append(("plain", text[last:], ""))
+    return spans or [("plain", text, "")]
+
+
+INLINE_TAGS = {"bold": "strong", "italic": "em", "code": "code", "strike": "del"}
 
 
 def inline_to_html(text):
     parts = []
-    for kind, value in parse_inline_runs(text):
+    for kind, value, link in parse_inline_runs(text):
         safe = escape(value)
-        if kind == "bold":
-            parts.append(f"<strong>{safe}</strong>")
-        elif kind == "italic":
-            parts.append(f"<em>{safe}</em>")
-        elif kind == "code":
-            parts.append(f"<code>{safe}</code>")
-        elif kind == "strike":
-            parts.append(f"<del>{safe}</del>")
+        if kind == "link":
+            parts.append(f'<a href="{escape(link)}">{safe}</a>')
+        elif kind in INLINE_TAGS:
+            parts.append(f"<{INLINE_TAGS[kind]}>{safe}</{INLINE_TAGS[kind]}>")
         else:
             parts.append(safe)
     return "".join(parts)
 
 
-def add_inline_runs_word(paragraph, text):
-    for kind, value in parse_inline_runs(text):
+def add_inline_runs_word(paragraph, text, bold=False, italic=False, color=None):
+    for kind, value, link in parse_inline_runs(text):
         run = paragraph.add_run(value)
-        if kind == "bold":
-            run.bold = True
-        elif kind == "italic":
-            run.italic = True
-        elif kind == "strike":
+        run.bold = bold or kind == "bold" or None
+        run.italic = italic or kind == "italic" or None
+        if color:
+            run.font.color.rgb = color
+        if kind == "strike":
             run.font.strike = True
         elif kind == "code":
             run.font.name = "Consolas"
             run.font.size = Pt(9.5)
+        elif kind == "link":
+            run.font.underline = True
+            run.font.color.rgb = color or RGBColor(0x1D, 0x4E, 0xD8)
+            holder = OxmlElement("w:hyperlink")
+            holder.set(qn("r:id"), paragraph.part.relate_to(link, RELATIONSHIP_TYPE.HYPERLINK, is_external=True))
+            run._r.addprevious(holder)
+            holder.append(run._r)
 
 
 def set_xml_shading(element, fill_hex):
@@ -1143,9 +1194,7 @@ def append_word(word, text, insert_before_element=None, image_resolver=None):
                     cell_para = cell.paragraphs[0]
                     if row_index == 0:
                         set_xml_shading(cell._tc, "1E3A5F")
-                        run = cell_para.add_run(cell_text)
-                        run.bold = True
-                        run.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+                        add_inline_runs_word(cell_para, cell_text, bold=True, color=RGBColor(0xFF, 0xFF, 0xFF))
                     else:
                         if row_index % 2 == 0:
                             set_xml_shading(cell._tc, "F8FAFC")
@@ -1170,9 +1219,7 @@ def append_word(word, text, insert_before_element=None, image_resolver=None):
             left_edge.set(qn("w:color"), "2563EB")
             p_bdr.append(left_edge)
             p_pr.append(p_bdr)
-            run = paragraph.add_run(payload)
-            run.italic = True
-            run.font.color.rgb = RGBColor(0x33, 0x41, 0x55)
+            add_inline_runs_word(paragraph, payload, italic=True, color=RGBColor(0x33, 0x41, 0x55))
         elif kind == "rule":
             paragraph = add_para()
             p_pr = paragraph._p.get_or_add_pPr()
@@ -1272,7 +1319,20 @@ def create_word(text, image_resolver=None):
     return write_word(word)
 
 
+def _stamp(page, position, text, color):
+    left, baseline = position
+    for piece in re.findall(r"[ -\xff]+|[^ -\xff]+", text):
+        font = "helv" if piece[0] <= "\xff" else "china-s"
+        page.insert_text((left, baseline), piece, fontname=font, fontsize=8.5, color=color)
+        left += pymupdf.get_text_length(piece, font, 8.5)
+
+
 def create_pdf(text, image_resolver=None):
+    with PDF_LOCK:
+        return _create_pdf(text, image_resolver)
+
+
+def _create_pdf(text, image_resolver):
     meta, body = parse_frontmatter(text)
     if not body.strip() and not meta.get("title"):
         raise DocumentError("Enter some text for the PDF.")
@@ -1303,7 +1363,7 @@ def create_pdf(text, image_resolver=None):
             ) + "</tbody>"
             html_parts.append(f"<table>{head}{body_html}</table>")
         elif kind == "code":
-            html_parts.append(f"<pre><code>{escape(payload)}</code></pre>")
+            html_parts.append(f"<pre>{escape(payload)}</pre>")
         elif kind == "quote":
             html_parts.append(f"<blockquote>{inline_to_html(payload)}</blockquote>")
         elif kind == "rule":
@@ -1317,10 +1377,22 @@ def create_pdf(text, image_resolver=None):
     if meta.get("orientation", "").lower() == "landscape":
         paper_name += "-l"
     page_rect = pymupdf.paper_rect(paper_name)
+    links = []
+
+    def note_link(position):
+        if not (position.open_close & 1 and position.href):
+            return
+        box = pymupdf.Rect(position.rect)
+        if links and links[-1][0] == position.page and links[-1][2] == position.href and abs(links[-1][1].y0 - box.y0) < 2:
+            links[-1][1].include_rect(box)  # the next word of the same link
+        else:
+            links.append((position.page, box, position.href))
+
     with pymupdf.DocumentWriter(output, options="compress") as writer:
-        for _ in range(160):
+        for page_index in range(160):
             device = writer.begin_page(page_rect)
             more, _ = story.place(page_rect + (48, 52, -48, -52))
+            story.element_positions(note_link, {"page": page_index})
             story.draw(device)
             writer.end_page()
             if not more:
@@ -1332,21 +1404,24 @@ def create_pdf(text, image_resolver=None):
     show_pages = meta.get("page_numbers", "true").lower() not in {"false", "0", "no"}
     header_text = meta.get("header") or meta.get("title") or ""
     footer_text = meta.get("footer") or ""
-    if not (show_pages or header_text or footer_text):
+    if not (show_pages or header_text or footer_text or links):
         return raw_bytes
 
     with open_pdf(raw_bytes) as pdf:
         total = len(pdf)
         muted = (0.42, 0.48, 0.56)
+        for page_index, box, address in links:
+            pdf[page_index].insert_link({"kind": pymupdf.LINK_URI, "from": box, "uri": address})
         for index, page in enumerate(pdf, 1):
             rect = page.rect
             if header_text and (index > 1 or not meta.get("title")):
-                page.insert_text((48, 30), header_text[:90], fontname="helv", fontsize=8.5, color=muted)
+                _stamp(page, (48, 30), header_text[:90], muted)
             if footer_text:
-                page.insert_text((48, rect.height - 26), footer_text[:90], fontname="helv", fontsize=8.5, color=muted)
+                _stamp(page, (48, rect.height - 26), footer_text[:90], muted)
             if show_pages:
                 label = f"Page {index} / {total}"
-                page.insert_text((rect.width - 48 - len(label) * 4.6, rect.height - 26), label, fontname="helv", fontsize=8.5, color=muted)
+                _stamp(page, (rect.width - 48 - len(label) * 4.6, rect.height - 26), label, muted)
+        pdf.subset_fonts()
         return pdf.tobytes(garbage=3, deflate=True)
 
 
@@ -1361,7 +1436,7 @@ def create_content(extension, text, image_resolver=None):
 
 
 def edit_content(extension, content, action, location, find, text, max_bytes=MAX_BYTES,
-                 image_resolver=None, doc_resolver=None):
+                 image_resolver=None, pdf_resolver=None):
     if action in {"replace", "replace_all", "track_replace"} and not find:
         raise DocumentError("Enter the exact text to replace.")
     if action == "rewrite":
@@ -1382,7 +1457,7 @@ def edit_content(extension, content, action, location, find, text, max_bytes=MAX
                 return pdf.tobytes(garbage=3, deflate=True)
             if action == "merge":
                 other_id = (text or find).strip().removeprefix("doc:")
-                other_bytes = doc_resolver(other_id, "pdf") if doc_resolver else None
+                other_bytes = pdf_resolver(other_id) if pdf_resolver else None
                 if not other_bytes:
                     raise DocumentError("Provide a valid PDF document_id in text to merge.")
                 with open_pdf(other_bytes) as other_pdf:
@@ -1409,7 +1484,7 @@ def edit_content(extension, content, action, location, find, text, max_bytes=MAX
                     page = get_pdf_page(pdf, location)
                     if replace_pdf_on_page(page, find, text) == 1:
                         return pdf.tobytes(garbage=3, deflate=True)
-                matching_pages = [page for page in pdf if find in page.get_text(sort=True)]
+                matching_pages = [page for page in pdf if find in page_text(page, sort=True)]
                 if len(matching_pages) != 1:
                     raise DocumentError("Select a page with one exact match on a single line.")
                 if replace_pdf_on_page(matching_pages[0], find, text) != 1:
@@ -1438,16 +1513,14 @@ def edit_content(extension, content, action, location, find, text, max_bytes=MAX
 
         if action == "append" and text.strip():
             append_word(word, text, image_resolver=image_resolver)
-            if "](doc:" in text:
-                force_full_save = True
+            force_full_save = bool(INLINE_LINKS.search(text))
         elif action == "insert_after" and text.strip():
             if not 1 <= location <= len(paragraphs):
                 raise DocumentError("Choose a Word paragraph to insert after.")
             target = paragraphs[location - 1]
             next_sibling = target._p.getnext()
             append_word(word, text, insert_before_element=next_sibling, image_resolver=image_resolver)
-            if "](doc:" in text:
-                force_full_save = True
+            force_full_save = bool(INLINE_LINKS.search(text))
         elif action == "delete":
             if not 1 <= location <= len(paragraphs):
                 raise DocumentError("Choose a Word paragraph to delete.")
@@ -1481,6 +1554,7 @@ def edit_content(extension, content, action, location, find, text, max_bytes=MAX
             cell = tbl.cell(r_idx - 1, c_idx - 1)
             cell.text = ""
             add_inline_runs_word(cell.paragraphs[0], str(spec.get("text", "")))
+            force_full_save = bool(INLINE_LINKS.search(text))
         elif action == "track_replace" and not any(char in find + text for char in "\r\n\t"):
             target = None
             if 1 <= location <= len(paragraphs) and find in paragraphs[location - 1].text:

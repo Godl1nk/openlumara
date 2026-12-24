@@ -16,16 +16,21 @@ import channels.webui.api as webui
 import channels.webui.utils as webui_utils
 import core
 
-from . import charts, formats, library, office, search
+from . import charts, convert, formats, library, office, scans, search
 
 formats = reload(formats)
 charts = reload(charts)
+convert = reload(convert)
 office = reload(office)
+scans = reload(scans)
 search = reload(search)
 library = reload(library)
 
 DEFAULT_MAX_MB = getattr(formats, "DEFAULT_MAX_MB", 32)
 DEFAULT_MAX_BYTES = DEFAULT_MAX_MB * 1024 * 1024
+WORKERS = 4
+# pictures and code attached to a chat go straight to the model instead
+CHAT_FORMATS = {"pdf", "docx", "xlsx", "pptx", "txt", "md", "markdown", "csv", "tsv", "epub", "mobi", "fb2", "xps"}
 
 # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 12:40 +08:00 harness:Claude
 # the original OpenLumara wraps every answer in JSON: let whole responses, such as files, through as they are
@@ -61,6 +66,10 @@ class Documents(core.module.Module):
             "default": 32,
             "description": "Maximum document upload and save size in MiB (1–256).",
         },
+        "read_scanned_pages": {
+            "default": True,
+            "description": "Read the words in scanned pages and pictures in the background, so search finds them. Needs Tesseract on the server.",
+        },
     }
 
     def _max_bytes(self):
@@ -78,17 +87,28 @@ class Documents(core.module.Module):
         if getattr(self, "_worker", None):
             if getattr(self, "library", None):
                 self.library.max_bytes = max_bytes
+                self._start_reader()
             return
-        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="documents")
+        self._worker = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="documents")
         try:
             self.library = await self._run(library.Library, core.get_data_path("documents"), max_bytes)
         except BaseException:
             await self.on_shutdown()
             raise
+        self._start_reader()
+
+    def _start_reader(self):
+        reader = self.library.indexer
+        reader.read_scans = bool(self.config.get("read_scanned_pages", True))
+        if not reader.is_alive():
+            reader.start()
+        reader.wake()
 
     async def on_shutdown(self):
         worker = getattr(self, "_worker", None)
         self._worker = None
+        if getattr(self, "library", None):
+            self.library.indexer.stop()
         if worker:
             await asyncio.to_thread(worker.shutdown, cancel_futures=True)
 
@@ -138,7 +158,7 @@ class Documents(core.module.Module):
 
     @core.module.tool
     async def view(self, document_id: str, start: int = 1, limit: int = 2, detail: str = "medium"):
-        """Visually inspect rendered pages of PDF/DOCX/PPTX/XLSX/PNG with vision. Use for scanned PDFs, diagrams, charts, P&IDs, or QAing created slides/docs. detail: low(896px), medium(1280px), high(1920px, max 2 pages)."""
+        """Visually inspect rendered pages of PDF/DOCX/PPTX/XLSX or pictures with vision. Use for photos, scanned PDFs, diagrams, charts, P&IDs, or QAing created slides/docs. detail: low(896px), medium(1280px), high(1920px, max 2 pages)."""
         return await self._result(self.library.view_pages, document_id, start, limit, detail)
 
     @core.module.tool
@@ -160,11 +180,12 @@ class Documents(core.module.Module):
 
     async def on_upload(self, filename, file_data):
         extension = PurePosixPath(str(filename or "").replace("\\", "/")).suffix.lower().removeprefix(".")
-        if extension not in formats.UPLOAD_FORMATS:
+        convertible = extension in convert.OFFICE and formats.libreoffice_executable()
+        if extension not in CHAT_FORMATS and not convertible:
             return None
         self.library.max_bytes = self._max_bytes()
         try:
-            saved = await self._run(self.library.add, filename, file_data)
+            saved = await self._run(self.library.upload, filename, file_data)
             preview = await self._run(self.library.read, saved["id"], limit=4, ocr=False)
             pdf_visuals = await self._run(self.library.inspect_pdf, saved["id"]) if saved["extension"] == "pdf" else None
         except formats.DocumentError as error:
@@ -184,7 +205,7 @@ class Documents(core.module.Module):
                     "Visual/scanned pages (no selectable text): "
                     + ", ".join(str(p) for p in scanned[:15])
                     + ("..." if len(scanned) > 15 else "")
-                    + " — use documents_view to inspect visually."
+                    + " — documents_read reads their words, documents_view shows them."
                 )
             if figures:
                 visual_hints.append(
@@ -216,7 +237,14 @@ class Documents(core.module.Module):
         query = query or {}
         return await self._result(self.library.read, query.get("id"), query.get("start", 1),
                                   query.get("limit", 120), query.get("query", ""), query.get("offset", 0),
-                                  rich=True, published_revision=query.get("published_revision", 0))
+                                  rich=True, published_revision=query.get("published_revision", 0),
+                                  in_pages=query.get("in_pages") == "1")
+
+    @webui.route("layer", admin_only=True)
+    async def _route_layer(self, body=None, query=None):
+        query = query or {}
+        return await self._result(self.library.page_layer, query.get("id"), query.get("page"),
+                                  query.get("revision"), query.get("published_revision", 0))
 
     @webui.route("source", admin_only=True)
     async def _route_source(self, body=None, query=None):
@@ -238,7 +266,7 @@ class Documents(core.module.Module):
             content = await self._run(decode_upload, body.get("content"), max_bytes)
         except formats.DocumentError as error:
             return self.result(str(error), success=False)
-        return await self._result(self.library.add, body.get("name"), content)
+        return await self._result(self.library.upload, body.get("name"), content)
 
     @webui.route("create", method="POST", admin_only=True)
     async def _route_create(self, body=None, query=None):
@@ -289,7 +317,8 @@ class Documents(core.module.Module):
         query = query or {}
         try:
             image = await self._run(self.library.preview_page, query.get("id"), query.get("page"),
-                                    query.get("revision"), query.get("published_revision", 0))
+                                    query.get("revision"), query.get("published_revision", 0),
+                                    sharp=query.get("sharp") == "1")
         except formats.DocumentError as error:
             return self.result(str(error), success=False)
         return Response(image, media_type="image/png", headers={
@@ -306,7 +335,7 @@ class Documents(core.module.Module):
             )
         except formats.DocumentError as error:
             return self.result(str(error), success=False)
-        disposition = "inline" if query.get("inline") == "1" and media_type == "image/png" else "attachment"
+        disposition = "inline" if query.get("inline") == "1" and media_type.startswith("image/") else "attachment"
         return Response(content, media_type=media_type, headers={
             "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
             "Content-Disposition": f"{disposition}; filename*=utf-8''" + quote(name, safe=""),

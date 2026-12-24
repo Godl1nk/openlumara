@@ -1417,6 +1417,8 @@ def _parse_pptx_slides(text):
                     slide["subtitle"] = payload
                 else:
                     slide["paragraphs"].append(payload)
+        if slide["bullets"] or slide["table"] or slide["image_id"]:
+            slide.pop("layout", None)  # a cover only has room for a title and subtitle
         if not slide["title"] and slide["paragraphs"]:
             slide["title"] = slide["paragraphs"].pop(0)[:100]
         if slide["title"] or slide["bullets"] or slide["paragraphs"] or slide["table"] or slide["image_id"]:
@@ -1439,13 +1441,20 @@ def _add_pptx_runs(paragraph, text, font_name, font_size, color_rgb, accent_rgb=
         lead.text = "•  "
         lead.font.bold = True
         lead.font.color.rgb = accent_rgb or color_rgb
-    for kind, val in formats.parse_inline_runs(str(text)):
+    for kind, val, link in formats.parse_inline_runs(str(text)):
         run = paragraph.add_run()
         run.text = val
+        if link:
+            run.hyperlink.address = link
         if kind == "bold":
             run.font.bold = True
         elif kind == "italic":
             run.font.italic = True
+
+
+def _add_pptx_lines(frame, text, *style):
+    for index, line in enumerate(str(text).split("\n")):
+        _add_pptx_runs(frame.add_paragraph() if index else frame.paragraphs[0], line, *style)
 
 
 def _add_pptx_native_chart(slide, spec, left, top, width, height, theme):
@@ -1561,11 +1570,7 @@ def _add_styled_slide(prs, slide_spec, slide_number, image_resolver=None, theme_
             sub_box = slide.shapes.add_textbox(x(0.85), y(4.45), x(11.2), y(1.4))
             sub_frame = sub_box.text_frame
             sub_frame.word_wrap = True
-            sub_para = sub_frame.paragraphs[0]
-            sub_para.text = subtitle
-            sub_para.font.name = font_name
-            sub_para.font.size = PptxPt(19)
-            sub_para.font.color.rgb = _pptx_rgb(theme["cover_sub"])
+            _add_pptx_lines(sub_frame, subtitle, font_name, 19, _pptx_rgb(theme["cover_sub"]))
 
         if slide_spec.get("footer"):
             fbox = slide.shapes.add_textbox(x(0.85), y(6.75), x(11.2), y(0.4))
@@ -1738,21 +1743,16 @@ def _add_styled_slide(prs, slide_spec, slide_number, image_resolver=None, theme_
                     row_data = table_rows[r_idx]
                     for c_idx in range(col_count):
                         cell = table.cell(r_idx, c_idx)
-                        cell.text = str(row_data[c_idx]) if c_idx < len(row_data) else ""
+                        cell_text = row_data[c_idx] if c_idx < len(row_data) else ""
                         cell.fill.solid()
                         if r_idx == 0:
                             cell.fill.fore_color.rgb = _pptx_rgb(theme["cover"])
+                            _add_pptx_lines(cell.text_frame, cell_text, font_name, 13, _pptx_rgb(theme["cover_text"]))
                             for p in cell.text_frame.paragraphs:
-                                p.font.name = font_name
                                 p.font.bold = True
-                                p.font.size = PptxPt(13)
-                                p.font.color.rgb = _pptx_rgb(theme["cover_text"])
                         else:
                             cell.fill.fore_color.rgb = _pptx_rgb(theme["card"] if r_idx % 2 == 0 else theme["bg"])
-                            for p in cell.text_frame.paragraphs:
-                                p.font.name = font_name
-                                p.font.size = PptxPt(12)
-                                p.font.color.rgb = _pptx_rgb(theme["body"])
+                            _add_pptx_lines(cell.text_frame, cell_text, font_name, 12, _pptx_rgb(theme["body"]))
 
             if chart_spec:
                 left = x(6.7) if (has_text or table_rows) else x(1.1)

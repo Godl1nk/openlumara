@@ -12,7 +12,7 @@
              @dragleave.prevent="onDragLeave($event)"
              @drop.prevent="onDrop($event)">
         <div class="docs-drop-banner" x-show="dragging" x-cloak aria-hidden="true">
-            <span>Drop PDF, Word, Excel, PowerPoint, Markdown, CSV, text or PNG files to add to Documents</span>
+            <span>Drop files to add them to Documents</span>
         </div>
         <div class="docs-header">
             <h2 id="docs-title">Documents</h2>
@@ -27,7 +27,7 @@
                 <div class="docs-library-tools">
                     <label class="docs-button docs-primary">
                         Upload
-                        <input type="file" accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.markdown,.csv,.tsv,.png" multiple
+                        <input type="file" multiple
                                :disabled="working" @change="upload($event.target)" aria-label="Upload documents">
                     </label>
                     <button type="button" class="docs-button" :disabled="working" @click="startCreate()">New</button>
@@ -45,7 +45,7 @@
                         <option value="sheet">Spreadsheets</option>
                         <option value="slides">Slides</option>
                         <option value="text">Text &amp; reports</option>
-                        <option value="image">Images</option>
+                        <option value="image">Pictures</option>
                         <template x-if="$store.artifacts"><option value="artifacts">Artifacts</option></template>
                     </select>
                     <select class="docs-input" x-model="sort" @change="changeSort()" x-show="!showingArtifacts && !filter.trim()" aria-label="Sort by">
@@ -105,7 +105,7 @@
                 </div>
             </aside>
             <div class="docs-reader" x-ref="reader">
-                <button type="button" class="docs-button docs-back" x-show="view || creating" @click="discardEdit() && showLibrary()">← Files</button>
+                <button type="button" class="docs-button docs-back" x-show="creating" @click="showLibrary()">← Files</button>
                 <template x-if="creating">
                     <form class="docs-form docs-create" @submit.prevent="createDocument()">
                         <h3>New document</h3>
@@ -125,6 +125,8 @@
                 <template x-if="view && !creating">
                     <div class="docs-document">
                         <div class="docs-reader-bar">
+                            <button type="button" class="docs-button docs-phone" aria-label="Back to files"
+                                    @click="discardEdit() && showLibrary()">←</button>
                             <div class="docs-reader-title">
                                 <template x-if="!renaming">
                                     <h3 x-text="view.name" @dblclick="!archived && startRename()" :title="view.name + ' (double-click to rename)'"></h3>
@@ -144,31 +146,36 @@
                             </div>
                             <div class="docs-actions">
                                 <button type="button" class="docs-button docs-primary" @click="askAi()">Ask AI</button>
-                                <button type="button" class="docs-button" x-show="!archived && isTextFormat"
+                                <button type="button" class="docs-button docs-wide" x-show="!archived && isTextFormat"
                                         :aria-expanded="Boolean(sourceEdit !== null)"
                                         @click="sourceEdit === null ? startSourceEdit() : discardEdit() && (sourceEdit = null)">Edit</button>
                                 <button type="button" class="docs-button" x-show="archived"
                                         @click="openDocument(view.id, 1, 0)">Open latest</button>
-                                <button type="button" class="docs-button" @click="download()">Download</button>
+                                <button type="button" class="docs-button docs-wide" @click="download()">Download</button>
                                 <details class="docs-more" @click.outside="$el.open = false">
                                     <summary class="docs-button" title="More actions" aria-label="More document actions">&hellip;</summary>
-                                    <div class="docs-more-menu">
+                                    <div class="docs-more-menu" @click="$event.target.closest('button') && ($el.parentElement.open = false)">
+                                        <button type="button" class="docs-button docs-phone" x-show="!archived && isTextFormat && sourceEdit === null"
+                                                @click="startSourceEdit()">Edit</button>
+                                        <button type="button" class="docs-button docs-phone" @click="download()">Download</button>
                                         <button type="button" class="docs-button" x-show="!archived" :disabled="working"
-                                                @click="$el.closest('details').open = false; startRename()">Rename</button>
-                                        <button type="button" class="docs-button" x-show="isTextFormat && !view.next && position === 1"
-                                                @click="$el.closest('details').open = false; copyText()">Copy text</button>
-                                        <button type="button" class="docs-button" @click="$el.closest('details').open = false; openDocument(view.id, position)">Reload</button>
+                                                @click="startRename()">Rename</button>
+                                        <button type="button" class="docs-button" x-show="canZoom || (isTextFormat && !view.next && position === 1)"
+                                                @click="copyText()" x-text="showingPdfPages && totalPdfPages > 1 ? 'Copy page text' : 'Copy text'"></button>
+                                        <button type="button" class="docs-button" @click="openDocument(view.id, position)">Reload</button>
                                         <button type="button" class="docs-button" x-show="!archived && view.revision > 1"
-                                                @click="$el.closest('details').open = false; toggleHistory()">Version history</button>
+                                                @click="toggleHistory()">Version history</button>
                                         <button type="button" class="docs-button" x-show="view.revision > 1"
-                                                @click="$el.closest('details').open = false; download(true)">Download original</button>
+                                                @click="download(true)">Download original</button>
                                         <button type="button" class="docs-button docs-danger" x-show="!archived" :disabled="working"
-                                                @click="$el.closest('details').open = false; removeFile(view)">Delete</button>
+                                                @click="removeFile(view)">Delete</button>
                                     </div>
                                 </details>
+                                <button type="button" class="docs-button docs-phone" aria-label="Close Documents"
+                                        @click="$store.ui.closeModal()">✕</button>
                             </div>
                         </div>
-                        <div class="docs-tools">
+                        <div class="docs-tools" :class="{ 'docs-finding': findOpen, 'docs-wide': showingPicture && pdfZoom === 100 }">
                             <div class="docs-navigation" x-show="showingPdfPages && totalPdfPages > 1 && sourceEdit === null">
                                 <button type="button" class="docs-button" aria-label="Previous page"
                                         :disabled="currentPdfPage <= 1"
@@ -198,13 +205,13 @@
                                 <button type="button" class="docs-button" aria-label="Next section" :disabled="!view.next || loadingView"
                                         @click="openDocument(view.id, view.next)">›</button>
                             </div>
-                            <div class="docs-view-switch" x-show="(showingPdfPages || view.extension === 'png') && sourceEdit === null" role="group" aria-label="Zoom">
-                                <button type="button" class="docs-button" title="Zoom out" aria-label="Zoom out"
-                                        :disabled="pdfZoom <= 50" @click="setZoom(pdfZoom - 25)">−</button>
-                                <button type="button" class="docs-button" title="Reset zoom"
-                                        @click="setZoom(100)" x-text="pdfZoom + '%'"></button>
-                                <button type="button" class="docs-button" title="Zoom in" aria-label="Zoom in"
-                                        :disabled="pdfZoom >= 200" @click="setZoom(pdfZoom + 25)">+</button>
+                            <div class="docs-view-switch" x-show="canZoom && sourceEdit === null" role="group" aria-label="Zoom">
+                                <button type="button" class="docs-button docs-wide" title="Zoom out" aria-label="Zoom out"
+                                        :disabled="pdfZoom <= 50" @click="stepZoom(-1)">−</button>
+                                <button type="button" class="docs-button" title="Reset zoom" :class="{ 'docs-wide': pdfZoom === 100 }"
+                                        @click="setZoom(100)" x-text="Math.round(pdfZoom) + '%'"></button>
+                                <button type="button" class="docs-button docs-wide" title="Zoom in" aria-label="Zoom in"
+                                        :disabled="pdfZoom >= 400" @click="stepZoom(1)">+</button>
                             </div>
                             <div class="docs-view-switch" x-show="view.extension === 'docx'" role="group" aria-label="Word view">
                                 <button type="button" class="docs-button" :aria-pressed="wordLayout"
@@ -224,11 +231,11 @@
                                 <button type="button" class="docs-button" :aria-pressed="xlsxPages"
                                         @click="setXlsxPages(true)">Pages</button>
                             </div>
-                            <div class="docs-view-switch" x-show="['md', 'markdown'].includes(view.extension) && sourceEdit === null" role="group" aria-label="Markdown view">
+                            <div class="docs-view-switch" x-show="['markdown', 'html'].includes(previewMode) && sourceEdit === null" role="group" aria-label="File view">
                                 <button type="button" class="docs-button" :aria-pressed="!rawView" @click="rawView = false">Preview</button>
                                 <button type="button" class="docs-button" :aria-pressed="rawView" @click="rawView = true">Raw</button>
                             </div>
-                            <div class="docs-view-switch" x-show="['csv', 'tsv'].includes(view.extension) && sourceEdit === null" role="group" aria-label="Table view">
+                            <div class="docs-view-switch" x-show="previewMode === 'table' && sourceEdit === null" role="group" aria-label="Table view">
                                 <button type="button" class="docs-button" :aria-pressed="!rawView" @click="rawView = false">Table</button>
                                 <button type="button" class="docs-button" :aria-pressed="rawView" @click="rawView = true">Raw</button>
                             </div>
@@ -239,7 +246,10 @@
                                     <option :value="index" x-text="item.title"></option>
                                 </template>
                             </select>
-                            <form class="docs-search" x-show="sourceEdit === null && view.extension !== 'png'" @submit.prevent="search()">
+                            <button type="button" class="docs-button docs-phone docs-find-toggle" x-show="sourceEdit === null && !showingPicture"
+                                    :aria-label="findOpen ? 'Close search' : 'Find in document'"
+                                    @click="findOpen ? closeFind() : openFind()" x-text="findOpen ? '✕' : 'Find'"></button>
+                            <form class="docs-search" x-show="sourceEdit === null && !showingPicture" @submit.prevent="search()">
                                 <input class="docs-input" x-ref="findInput" type="search" x-model="needle" maxlength="350"
                                        placeholder="Find in document" aria-label="Find in document">
                                 <button type="submit" class="docs-button" :disabled="!needle.trim() || searching || working">Find</button>
@@ -265,18 +275,28 @@
                         </template>
                         <template x-if="matches">
                             <section class="docs-matches" aria-label="Search results">
-                                <div class="docs-actions">
-                                    <span x-text="matches.units.length + ' matching sections'"></span>
-                                    <button type="button" class="docs-button" @click="matches = null">Hide results</button>
+                                <div class="docs-actions docs-match-bar">
+                                    <button type="button" class="docs-button" aria-label="Previous match" x-show="matches.units.length > 1" @click="stepMatch(-1)">‹</button>
+                                    <button type="button" class="docs-button" aria-label="Next match" x-show="matches.units.length > 1" @click="stepMatch(1)">›</button>
+                                    <span role="status" x-text="matches.units.length
+                                        ? `${matches.location_name} ${matches.units[matchIndex]?.location ?? ''} · ${matchIndex + 1} of ${matches.units.length}${matches.next ? '+' : ''}`
+                                        : 'No matches'"></span>
+                                    <small class="docs-muted" x-show="matches.scans_waiting"
+                                           x-text="(matches.scans_waiting || 0) + ' scanned pages are still being read'"></small>
+                                    <button type="button" class="docs-button" x-show="matches.units.length > 1" :aria-expanded="String(matchListOpen)"
+                                            @click="matchListOpen = !matchListOpen" x-text="matchListOpen ? 'Hide list' : 'List'"></button>
+                                    <button type="button" class="docs-button" aria-label="Close search results" @click="closeMatches()">✕</button>
                                 </div>
-                                <template x-for="match in matches.units" :key="match.location">
-                                    <button type="button" class="docs-match" @click="openMatch(match.location)">
-                                        <strong x-text="view.location_name + ' ' + match.location"></strong>
-                                        <span x-text="match.text"></span>
-                                    </button>
-                                </template>
-                                <button type="button" class="docs-button" x-show="matches.next" :disabled="searching || working"
-                                        @click="search(matches.next)">Continue search</button>
+                                <div class="docs-match-list" x-show="matchListOpen && matches.units.length">
+                                    <template x-for="(match, index) in matches.units" :key="match.location">
+                                        <button type="button" class="docs-match" :aria-current="index === matchIndex ? 'true' : null" @click="showMatch(index)">
+                                            <strong x-text="matches.location_name + ' ' + match.location"></strong>
+                                            <span x-text="match.text"></span>
+                                        </button>
+                                    </template>
+                                    <button type="button" class="docs-button" x-show="matches.next" :disabled="searching || working"
+                                            @click="search(matches.next)">Show more</button>
+                                </div>
                             </section>
                         </template>
                         <template x-if="sourceEdit !== null">
@@ -290,21 +310,10 @@
                             </form>
                         </template>
                         <div class="docs-preview" x-ref="preview" x-show="sourceEdit === null" :aria-busy="loadingView"
-                             :class="{'docs-preview-pages': showingWordPages, 'docs-preview-pdf': showingPdfPages || view.extension === 'png'}"
-                             @scroll.passive="onPreviewScroll()">
+                             :class="{'docs-preview-pages': showingWordPages || showingHtmlPage, 'docs-preview-pdf': canZoom}"
+                             @scroll.passive="onPreviewScroll()" @touchstart="startPinch($event)" @wheel="onWheel($event)">
                             <template x-if="showingPdfPages">
                                 <div class="docs-pdf">
-                                    <template x-if="view.extension === 'pdf'">
-                                        <details class="docs-extract" @toggle="extractOpen = $event.target.open; if (extractOpen) loadPdfPageDetail(currentPdfPage)">
-                                            <summary x-text="'Page ' + currentPdfPage + ' text and notes' + (activePdfNotes.length ? ' (' + activePdfNotes.length + ')' : '')"></summary>
-                                            <pre x-text="loadingPageDetail ? 'Loading page text…' : (activePdfText || 'This page has no selectable text.')"></pre>
-                                            <ul x-show="activePdfNotes.length">
-                                                <template x-for="(note, index) in activePdfNotes" :key="index">
-                                                    <li x-text="note"></li>
-                                                </template>
-                                            </ul>
-                                        </details>
-                                    </template>
                                     <div class="docs-pdf-stack" x-init="$nextTick(() => setupPdfPages(currentPdfPage))">
                                         <template x-for="pageNumber in totalPdfPages" :key="view.id + ':' + view.revision + ':' + pageNumber">
                                             <figure class="docs-pdf-page" :data-pdf-page="pageNumber">
@@ -314,6 +323,7 @@
                                                          :alt="view.name + ', ' + (view.extension === 'pptx' ? 'slide ' : 'page ') + pageNumber">
                                                     <span class="docs-pdf-loading" x-show="!pageUrls[pageNumber]"
                                                           x-text="'Loading ' + (view.extension === 'pptx' ? 'slide ' : 'page ') + pageNumber + '…'"></span>
+                                                    <div class="docs-pdf-words" :data-words="pageNumber" x-effect="mountLayer($el, pageNumber)"></div>
                                                 </div>
                                                 <figcaption class="docs-pdf-caption" x-text="(view.extension === 'pptx' ? 'Slide ' : 'Page ') + pageNumber + ' of ' + totalPdfPages"></figcaption>
                                             </figure>
@@ -321,9 +331,18 @@
                                     </div>
                                 </div>
                             </template>
-                            <template x-if="view.extension === 'png'">
+                            <template x-if="showingPicture">
                                 <div class="docs-image-viewer">
-                                    <img class="docs-chart-img" :src="$store.documents.imageUrl(view)" :style="imageZoomStyle" :alt="view.name">
+                                    <div class="docs-pdf-sheet docs-picture" :style="imageZoomStyle">
+                                        <img :src="$store.documents.imageUrl(view)" :alt="view.name"
+                                             @load="pictureRatio = $el.naturalHeight / $el.naturalWidth">
+                                        <div class="docs-pdf-words" data-words="1" x-effect="mountLayer($el, 1)"></div>
+                                    </div>
+                                </div>
+                            </template>
+                            <template x-if="showingHtmlPage">
+                                <div class="docs-page-layout">
+                                    <iframe class="docs-word-frame" title="HTML page" sandbox="" :srcdoc="htmlPage"></iframe>
                                 </div>
                             </template>
                             <template x-if="view.extension === 'xlsx' && !xlsxPages">
@@ -385,10 +404,10 @@
                             <template x-if="(view.extension === 'docx' && !showingWordPages && !showingOfficePdf) || (view.extension === 'pptx' && !showingOfficePdf)">
                                 <article class="docs-word" x-html="view.html || '<p>This section has no text or images.</p>'"></article>
                             </template>
-                            <template x-if="['md', 'markdown'].includes(view.extension) && !rawView">
+                            <template x-if="previewMode === 'markdown' && !rawView">
                                 <article class="docs-word" x-html="markdownText()"></article>
                             </template>
-                            <template x-if="['csv', 'tsv'].includes(view.extension) && !rawView && view.rows?.length">
+                            <template x-if="previewMode === 'table' && !rawView && view.rows?.length">
                                 <div class="docs-table-wrap">
                                     <table class="docs-grid-table">
                                         <thead>
@@ -410,7 +429,7 @@
                                     </table>
                                 </div>
                             </template>
-                            <template x-if="['txt'].includes(view.extension) || (['md', 'markdown', 'csv', 'tsv'].includes(view.extension) && (rawView || (['csv', 'tsv'].includes(view.extension) && !view.rows?.length)))">
+                            <template x-if="isTextFormat && (!previewMode || rawView || (previewMode === 'table' && !view.rows?.length))">
                                 <pre class="docs-text" x-text="plainText"></pre>
                             </template>
                         </div>

@@ -3,13 +3,20 @@
 
 import io
 import json
+import logging
 import math
+from functools import cache
+from pathlib import Path
+
+import pymupdf
 
 from .formats import DocumentError
 
 try:
+    import matplotlib
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
+    from matplotlib.font_manager import fontManager
     HAS_MATPLOTLIB = True
 except ImportError:
     HAS_MATPLOTLIB = False
@@ -24,6 +31,19 @@ PALETTE = [
     "#EC4899",
     "#84CC16",
 ]
+
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 21:30 +08:00 harness:Claude
+@cache
+def add_chinese_font():
+    """matplotlib brings no Chinese, Japanese or Korean letters. PyMuPDF has a font with them."""
+    path = Path(matplotlib.get_cachedir()) / "documents-cjk.ttf"
+    if not path.exists():
+        path.write_bytes(pymupdf.Font("cjk").buffer)
+    fontManager.addfont(path)
+    logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)  # it reports the missing bold for each chart
+    name = fontManager.ttflist[-1].name
+    matplotlib.rcParams["font.family"] = [*matplotlib.rcParams["font.family"], name]
+
 
 CHART_TYPES = {"bar", "hbar", "stacked_bar", "line", "area", "scatter", "pie", "donut", "hist"}
 
@@ -123,6 +143,7 @@ def render_chart(title, chart_type="bar", data="", x_label="", y_label=""):
     show_values = payload.get("show_values")
     subtitle = str(payload.get("subtitle") or "").strip()[:160]
 
+    add_chinese_font()
     figure = Figure(figsize=(width, height), dpi=180, facecolor="#FFFFFF")
     FigureCanvasAgg(figure)
     axis = figure.add_subplot(111)

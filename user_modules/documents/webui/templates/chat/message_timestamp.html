@@ -3,8 +3,8 @@
 {% if ctx.config.get("enable_admin_settings", true) %}
 <template x-for="file in $store.documents.outputs(turn)" :key="file.link">
     <div class="docs-output-row">
-        <template x-if="file.extension === 'png'">
-            <figure class="docs-chat-chart" data-doc-ext="png">
+        <template x-if="$store.documents.isPicture(file.extension)">
+            <figure class="docs-chat-chart" :data-doc-ext="file.extension">
                 <a class="docs-chat-chart-link" :href="file.link" :aria-label="'Open ' + file.name"
                    @click.prevent="$store.documents.open(file.id, file.published_revision)">
                     <img :src="$store.documents.imageUrl(file)" :alt="file.name" decoding="async">
@@ -20,7 +20,7 @@
                 </figcaption>
             </figure>
         </template>
-        <template x-if="file.extension !== 'png'">
+        <template x-if="!$store.documents.isPicture(file.extension)">
             <div class="docs-chat-output" :data-doc-ext="file.extension">
                 <a class="docs-output-open" :href="file.link" :aria-label="'Open ' + file.name"
                    @click.prevent="$store.documents.open(file.id, file.published_revision)">
