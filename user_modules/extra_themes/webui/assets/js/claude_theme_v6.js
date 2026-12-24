@@ -1,39 +1,45 @@
 // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-22 21:02 +08:00 harness:Antigravity
-/* Claude Desktop theme runtime: loads its fonts, sets the greeting and the phone's top bar, and tells
- * claude_working_v1.js when the theme is on ("claude-theme"). */
+/* Runtime of the Claude Desktop theme and of Aegis, which is built on it: loads the fonts, sets the greeting
+ * and the phone's top bar, and tells claude_working_v2.js which of them is on ("claude-theme"). */
 (() => {
-    const THEME_FAMILY = "custom-claude";
-    const THEME_EFFECT = "claude";
+    // greetings: night, morning, afternoon, evening
+    const THEMES = {
+        "custom-claude": {
+            effect: "claude",
+            fonts: "family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700" +
+                "&family=Plus+Jakarta+Sans:wght@400;500;600;700",
+            greetings: [["Late night session"], ["Good morning"], ["Good afternoon"], ["Good evening"]],
+        },
+        "custom-aegis": {
+            effect: "aegis",
+            fonts: "family=Cinzel:wght@400..700&family=Marcellus&family=Commissioner:wght@400..700",
+            greetings: [["The night watch", "Hold the night"], ["Good morning", "Rise, warrior"], ["Good afternoon", "Shields up"],
+                ["Good evening", "By the campfire"]],
+        },
+    };
     const PICKED_FONT_KEY = "claudeThemeFontPicked";
-    const FONT_LINK_ID = "claude-theme-google-fonts";
-    const FONT_HREF =
-        "https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700" +
-        "&family=Plus+Jakarta+Sans:wght@400;500;600;700" +
-        "&family=JetBrains+Mono:wght@400;500&display=swap";
 
-    let active = false;
+    let active = null;
     let originalTopBar = null;
     let welcomeObserver = null;
     let originalWelcomeTitle = null;
 
-    function isClaudeThemeActive(detail) {
-        if (detail && typeof detail.family === "string") {
-            return detail.family === THEME_FAMILY;
-        }
-        const root = document.documentElement;
-        if (root.dataset.themeEffect === THEME_EFFECT) return true;
-        const themeCss = document.getElementById("theme-css");
-        if (themeCss?.dataset.themeFamily === THEME_FAMILY) return true;
-        return window.Alpine?.store?.("theme")?.family === THEME_FAMILY;
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 20:30 +08:00 harness:Claude
+    function currentTheme(detail) {
+        if (typeof detail?.family === "string") return detail.family in THEMES ? detail.family : null;
+        const effect = document.documentElement.dataset.themeEffect;
+        const family = document.getElementById("theme-css")?.dataset.themeFamily ?? window.Alpine?.store?.("theme")?.family;
+        return Object.keys(THEMES).find(name => name === family || THEMES[name].effect === effect) ?? null;
     }
 
     function ensureFontsLoaded() {
-        if (document.getElementById(FONT_LINK_ID)) return;
-        const link = document.createElement("link");
-        link.id = FONT_LINK_ID;
-        link.rel = "stylesheet";
-        link.href = FONT_HREF;
-        document.head.appendChild(link);
+        const id = `${active}-google-fonts`;
+        if (document.getElementById(id)) return;
+        document.head.append(Object.assign(document.createElement("link"), {
+            id,
+            rel: "stylesheet",
+            href: `https://fonts.googleapis.com/css2?${THEMES[active].fonts}&family=JetBrains+Mono:wght@400;500&display=swap`,
+        }));
     }
 
     // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 23:20 +08:00 harness:Claude
@@ -61,10 +67,8 @@
 
     function timeGreeting() {
         const hour = new Date().getHours();
-        if (hour < 5) return "Late night session";
-        if (hour < 12) return "Good morning";
-        if (hour < 18) return "Good afternoon";
-        return "Good evening";
+        const choices = THEMES[active].greetings[hour < 5 ? 0 : hour < 12 ? 1 : hour < 18 ? 2 : 3];
+        return choices[Math.floor(Math.random() * choices.length)];
     }
 
     function updateWelcomeGreeting() {
@@ -105,12 +109,13 @@
     }
 
     function tellWorkingLine() {
-        document.documentElement.classList.toggle("claude-theme-active", active);
-        window.dispatchEvent(new CustomEvent("claude-theme", { detail: { active } }));
+        document.documentElement.classList.toggle("claude-theme-active", Boolean(active));
+        window.dispatchEvent(new CustomEvent("claude-theme", { detail: { family: active } }));
     }
 
-    function activate() {
-        active = true;
+    function activate(family) {
+        if (active && active !== family) deactivate();
+        active = family;
         ensureFontsLoaded();
         paintTopBar();
         startDomSync();
@@ -119,7 +124,7 @@
 
     function deactivate() {
         if (!active) return;
-        active = false;
+        active = null;
         stopDomSync();
         tellWorkingLine();
         restoreWelcomeGreeting();
@@ -128,7 +133,8 @@
     }
 
     function handleThemeChange(detail) {
-        if (isClaudeThemeActive(detail)) activate();
+        const family = currentTheme(detail);
+        if (family) activate(family);
         else deactivate();
     }
 
@@ -139,8 +145,9 @@
 
     window.addEventListener("theme-changed", event => handleThemeChange(event.detail));
     window.addEventListener("theme-effect-changed", event => {
-        if (event.detail?.type === THEME_EFFECT) activate();
-        else if (!isClaudeThemeActive()) deactivate();
+        const family = Object.keys(THEMES).find(name => THEMES[name].effect === event.detail?.type);
+        if (family) activate(family);
+        else if (!currentTheme()) deactivate();
     });
 
     document.addEventListener("alpine:initialized", () => handleThemeChange(), { once: true });

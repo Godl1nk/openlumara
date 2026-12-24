@@ -1,5 +1,5 @@
 // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 09:20 +08:00 harness:Claude
-/* The line under the chat while the AI works: circling dots, a word that keeps changing, and the time.
+/* The line under the chat while the AI works: a small animation, a word that keeps changing, and the time.
  * Drawn by templates/chat/index.html. */
 (() => {
     const PHASES = {
@@ -8,19 +8,29 @@
         calling_tools: "tools", processing_tools: "tools",
         streaming: "writing",
     };
-    const WORDS = {
+    const CLAUDE_WORDS = {
         reading: ["Reading", "Settling in", "Warming up", "Gathering thoughts", "Finding the page"],
         thinking: ["Thinking", "Pondering", "Musing", "Noodling", "Mulling it over", "Percolating", "Puzzling",
             "Ruminating", "Cogitating", "Contemplating", "Marinating", "Connecting dots"],
         tools: ["Tinkering", "Rummaging", "Hammering away", "Assembling", "Wrangling", "Sleuthing", "Digging in"],
         writing: ["Writing", "Composing", "Scribbling", "Drafting", "Wordsmithing", "Penning"],
         waiting: ["Waiting for you"],
+        done: ["Baked", "Brewed", "Cooked", "Churned", "Crunched", "Simmered", "Worked"],
     };
-    const DONE_WORDS = ["Baked", "Brewed", "Cooked", "Churned", "Crunched", "Simmered", "Worked"];
+    const WARRIOR_WORDS = {
+        reading: ["Reading", "Scouting ahead", "Unrolling the scroll", "Gathering the legion", "Reading the omens"],
+        thinking: ["Thinking", "Sharpening the axes", "Consulting the oracle", "Planning the battle", "Holding council",
+            "Polishing the shield", "Weighing the omens", "Drawing up the lines", "Studying the map", "Asking Athena"],
+        tools: ["Forging", "Hammering away", "Raising the shields", "Sending scouts", "Storming the gates", "Breaking the siege"],
+        writing: ["Writing", "Carving in stone", "Sealing the scroll", "Sounding the horn", "Dictating to the scribe"],
+        waiting: ["Awaiting your orders"],
+        done: ["Fought", "Marched", "Forged", "Battled", "Held the line", "Stood guard"],
+    };
     const WORD_MS = 7000;
     const SHORTEST_PHASE_MS = 700;
 
     const line = { on: false, phase: null, word: "", seconds: 0, done: "" };
+    let words = CLAUDE_WORDS;
     let shown = line;  // what the page shows; Alpine makes it reactive
     let phase = null;
     let phaseSince = 0;
@@ -36,9 +46,9 @@
     const duration = seconds => seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
 
     function newWord(opening) {
-        const others = WORDS[phase].filter(word => word !== line.word);
+        const others = words[phase].filter(word => word !== line.word);
         // the plain word first, so it is clear what is going on
-        shown.word = opening || !others.length ? WORDS[phase][0] : pick(others);
+        shown.word = opening || !others.length ? words[phase][0] : pick(others);
         wordSince = Date.now();
     }
 
@@ -74,7 +84,7 @@
     function stop(finished) {
         clearInterval(secondsTimer);
         secondsTimer = 0;
-        if (finished && phase) shown.done = `${pick(DONE_WORDS)} for ${duration(Math.max(1, secondsSince(startedAt[openChat])))}`;
+        if (finished && phase) shown.done = `${pick(words.done)} for ${duration(Math.max(1, secondsSince(startedAt[openChat])))}`;
         if (finished) delete startedAt[openChat];
         setPhase(null);
     }
@@ -126,6 +136,9 @@
         }));
     });
 
-    window.addEventListener("claude-theme", event => { shown.on = event.detail.active; });
+    window.addEventListener("claude-theme", event => {
+        shown.on = Boolean(event.detail.family);
+        words = event.detail.family === "custom-aegis" ? WARRIOR_WORDS : CLAUDE_WORDS;
+    });
     document.addEventListener("alpine:initialized", () => Alpine.effect(follow), { once: true });
 })();

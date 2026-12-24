@@ -29,7 +29,7 @@
 }
 
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude */
-/* beats the fonts core writes inline on <html>; claude_theme_v5.js sets the class when
+/* beats the fonts core writes inline on <html>; claude_theme_v6.js sets the class when
    a font is picked in Settings while this theme is on */
 :root {
     --font-display: var(--claude-serif) !important;
@@ -1409,7 +1409,7 @@ html[data-theme-mode="light"] #chat-window :is(.ask-prompt, .ask-confirm) {
 
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude */
 /* ==========================================================================
- *  Login page (claude_theme_v5.js is loaded there for the fonts)
+ *  Login page (claude_theme_v6.js is loaded there for the fonts)
  *  ========================================================================== */
 .login-wrapper {
     font-family: var(--font-primary);

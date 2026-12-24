@@ -66,7 +66,7 @@ def sync_themes(source_dir: Path, target_dir: Path, manifest_path: Path) -> dict
 
 
 class ExtraThemes(core.module.Module):
-    """Extra WebUI themes, including Claude Desktop with its own fonts and thinking animation."""
+    """Extra WebUI themes, including Aegis and Claude Desktop with their own fonts and thinking animations."""
 
     category = "utilities"
     dependencies = []

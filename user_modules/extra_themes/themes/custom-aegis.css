@@ -1,0 +1,952 @@
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 21:10 +08:00 harness:Claude */
+/* Aegis: cracked stone with gold in the cracks, thin gold line drawings, a Spartan warrior.
+ * Built on the Claude theme, so only what differs is here. aegis_art_v1.js draws the cracks, the emblem
+ * and the spear; claude_working_v2.js has the words of the working line. */
+@import url("custom-claude.css");
+
+:root {
+    --claude-serif: 'Marcellus', 'Palatino Linotype', Palatino, Georgia, serif;
+    --claude-sans: 'Commissioner', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --aegis-capitals: 'Cinzel', 'Trajan Pro', 'Palatino Linotype', Palatino, Georgia, serif;
+    --claude-clay: #ebcf92;
+    --claude-clay-soft: rgba(236, 208, 146, 0.14);
+    --claude-selected: rgba(236, 208, 146, 0.1);
+    --claude-field: #292724;
+    --claude-sheen: linear-gradient(transparent, transparent);
+    --claude-lip: inset 0 1px 0 rgba(255, 246, 224, 0.04);
+    --claude-depth: linear-gradient(rgba(255, 255, 255, 0.12), transparent 55%, rgba(60, 36, 0, 0.14));
+    --claude-icon-clock: var(--aegis-icon-hourglass);
+    --claude-icon-clock-hand: var(--aegis-icon-hourglass);
+    --claude-icon-send: var(--aegis-icon-send);
+    --aegis-line: rgba(236, 208, 146, 0.34);
+    --aegis-crack: #000000;
+    --aegis-crack-edge: #4a4540;
+    --aegis-tone-1: #fff6de;
+    --aegis-tone-2: #e2c27a;
+    --aegis-tone-3: #fbf0d2;
+    --aegis-foil: linear-gradient(100deg, #d8b56a, #fff3cf 32%, #fffaf0 48%, #ecd092 68%, #d0a657);
+    --aegis-gleam: #fffaf0;
+    --aegis-orb: radial-gradient(circle at 36% 28%, #f6f2ea, #d9d3c7 46%, #a19a8c);
+    --aegis-wall: url("/ext-assets/extra_themes/img/aegis_wall_dark_v1.webp");
+    /* how much plain colour lies over the wall: start page, chat, sidebar */
+    --aegis-veil-start: 18%;
+    --aegis-veil-chat: 58%;
+    --aegis-veil-side: 56%;
+    --aegis-veil-page: 72%;
+    --aegis-icon-helmet: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4.200c-4 0-6.500 2.800-6.500 7v3.400c0 2.300.9 4.400 2.700 6.200l2.300-1.700v-4.300l-2.700-1.700c1-1 2.700-1.100 3.500-.3l.7 1 .7-1c.8-.8 2.500-.7 3.500.3l-2.700 1.700v4.300l2.300 1.700c1.800-1.800 2.700-3.900 2.700-6.200v-3.400c0-4.200-2.500-7-6.500-7Z'/%3E%3Cpath d='M5.200 6.600C6.500 3.600 9 1.900 12 1.900s5.500 1.700 6.800 4.700M12 4.200v5.600'/%3E%3C/svg%3E");
+    --aegis-icon-calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.500 5.500 5h13L20 6.500v12L18.500 20h-13L4 18.500ZM4 9.500h16M8.500 3v3.500M15.500 3v3.500M12 12l2.500 2.800-2.500 2.800-2.500-2.800Z'/%3E%3C/svg%3E");
+    --aegis-icon-scroll: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3.500h11a2 2 0 0 1 2 2V7.500h-3.800M7 3.500a2 2 0 0 0-2 2v11M16.200 5.500a2 2 0 0 1 1.800-2M16.200 5.500v13a2 2 0 0 1-2 2h-8.400a2 2 0 0 1-2-2v-2h8.400v2a2 2 0 0 0 2 2M8.300 8h4.700M8.300 11.700h4.700'/%3E%3C/svg%3E");
+    --aegis-icon-laurel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.500 20.500C6 19 3.800 15.500 4 11.500c.1-2.600 1-4.800 2.700-6.700M13.500 20.500c4.500-1.500 6.700-5 6.500-9-.1-2.600-1-4.800-2.700-6.700M10.500 20.500l3 0'/%3E%3Cpath d='M6.700 4.800C8.700 5 9.400 6.300 9 8.200 7.200 8 6.300 6.800 6.700 4.800ZM4.300 9.700c2-.3 3.300.6 3.500 2.600-1.900.4-3.200-.6-3.500-2.600ZM5.300 15.300c1.800-.9 3.300-.4 4.100 1.400-1.700 1-3.300.5-4.100-1.400ZM17.300 4.800C15.300 5 14.600 6.300 15 8.200c1.800-.2 2.700-1.400 2.300-3.400ZM19.700 9.700c-2-.3-3.300.6-3.500 2.600 1.900.4 3.200-.6 3.500-2.600ZM18.700 15.300c-1.800-.9-3.300-.4-4.100 1.400 1.700 1 3.300.5 4.100-1.400Z'/%3E%3C/svg%3E");
+    --aegis-icon-hourglass: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12M6 21h12M7.800 3v3.300c0 2.500 4.200 3.900 4.200 5.700s-4.200 3.200-4.200 5.700V21M16.200 3v3.300c0 2.500-4.200 3.900-4.200 5.700s4.200 3.200 4.200 5.700V21M10 18.300h4M12 12v3'/%3E%3C/svg%3E");
+    --aegis-icon-axes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='translate(12 13) rotate(38) scale(1 1)'%3E%3Cpath d='M0 9.500V-9M0-8.200C1.800-8.200 3.800-9.400 5.200-10.600 7-8 7-4.600 5.200-2 3.800-3.200 1.800-4.400 0-4.400'/%3E%3C/g%3E%3Cg transform='translate(12 13) rotate(-38) scale(-1 1)'%3E%3Cpath d='M0 9.500V-9M0-8.200C1.800-8.200 3.800-9.400 5.200-10.600 7-8 7-4.600 5.200-2 3.800-3.200 1.800-4.400 0-4.400'/%3E%3C/g%3E%3C/svg%3E");
+    --aegis-icon-watch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3.200 12.500H8l1.800-4 3.200 7.500 1.900-3.500h5.900'/%3E%3C/svg%3E");
+    --aegis-icon-tablets: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.500 5.500 11 4v15l-7.500 1.500ZM20.500 5.500 13 4v15l7.500 1.500ZM11 7h2M11 16h2M6 9.300l2.700-.5M6 12.600l2.700-.5M18 9.300l-2.700-.5M18 12.600l-2.700-.5'/%3E%3C/svg%3E");
+    --aegis-icon-shield: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M17.2 12L21 12M15.7 15.7L18.4 18.4M12 17.2L12 21M8.3 15.7L5.6 18.4M6.8 12L3 12M8.3 8.3L5.6 5.6M12 6.8L12 3M15.7 8.3L18.4 5.6'/%3E%3C/svg%3E");
+    --aegis-icon-quill: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.500 3.500C12.500 3.500 7.500 8.300 6.700 15.700L3.800 20.500M6.700 15.700C13 16.300 19 12.500 20.500 3.500M9.500 12.800h5.200M11.800 9.700h6'/%3E%3C/svg%3E");
+    --aegis-icon-terminal: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.500 6 5 4.500h14L20.500 6v12L19 19.500H5L3.500 18ZM7 9.200 10 12 7 14.800M12.200 15H17'/%3E%3C/svg%3E");
+    --aegis-icon-gallery: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.500 4.500h17v15h-17ZM6 7h12v10H6ZM10.400 8.800h3.200M10.900 8.800c0 1.200-1.900 1.800-1.900 3.700 0 1.600 1.400 2.700 3 2.700s3-1.100 3-2.700c0-1.900-1.900-2.500-1.900-3.700M9 12h6'/%3E%3C/svg%3E");
+    --aegis-icon-orb: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44' fill='none' stroke='%23000' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M0 27 6 24.500 9.500 18.500 15 16.500 17 10.500 22.500 7 23 0M44 15 38.500 18.500 37 24.500 31.500 27 30.500 33.500 25 37 25.500 44M9.500 18.500 6.500 13 2 11.500M31.500 27 26.500 24.500M37 24.500 41 28 44 27.500'/%3E%3C/svg%3E");
+    --aegis-icon-send: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2.200C14.600 5 16 7.800 16.300 10.800L13.200 13.500H10.800L7.700 10.800C8 7.800 9.400 5 12 2.200ZM12 5.500V21.800M9.600 15.800h4.800'/%3E%3C/svg%3E");
+    --aegis-icon-axe: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='translate(12 12.500)'%3E%3Cpath d='M0 10.500V-9M0-8.200C1.800-8.200 3.800-9.400 5.200-10.600 7-8 7-4.600 5.200-2 3.800-3.200 1.800-4.400 0-4.400'/%3E%3C/g%3E%3C/svg%3E");
+    --aegis-icon-spark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 1.500V6M12 18v4.500M1.500 12H6M18 12h4.500M4.600 4.600 7.800 7.800M16.200 16.200l3.200 3.200M19.400 4.600 16.200 7.800M7.800 16.200 4.600 19.400'/%3E%3C/svg%3E");
+    --aegis-spear-tip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 34' fill='none' stroke='%23000' stroke-width='1' stroke-linejoin='round'%3E%3Cpath d='M6 1C8.800 6 10.500 11 10.500 16L7.500 22H4.500L1.500 16C1.500 11 3.200 6 6 1ZM6 6V22M3.500 25H8.500M3.500 27.500H8.500M4.500 22V34M7.500 22V34'/%3E%3C/svg%3E");
+    --aegis-spear-end: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 20' fill='none' stroke='%23000' stroke-width='1' stroke-linejoin='round'%3E%3Cpath d='M4.500 0V6M7.500 0V6M3.500 6H8.500L6 19Z'/%3E%3C/svg%3E");
+    --aegis-rule-axes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 26' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 13H122M280 13H178M20 13 9 9.600 1 13 9 16.400ZM24 10.500V15.500M280 13 291 9.600 299 13 291 16.400ZM276 10.500V15.500'/%3E%3Cg transform='translate(137 0) scale(1.08)' stroke-width='1.100'%3E%3Cg transform='translate(12 13) rotate(38) scale(1 1)'%3E%3Cpath d='M0 9.500V-9M0-8.200C1.800-8.200 3.800-9.400 5.200-10.600 7-8 7-4.600 5.200-2 3.800-3.200 1.800-4.400 0-4.400'/%3E%3C/g%3E%3Cg transform='translate(12 13) rotate(-38) scale(-1 1)'%3E%3Cpath d='M0 9.500V-9M0-8.200C1.800-8.200 3.800-9.400 5.200-10.600 7-8 7-4.600 5.200-2 3.800-3.200 1.800-4.400 0-4.400'/%3E%3C/g%3E%3C/g%3E%3Cpath d='M125 13 128.500 10 132 13 128.500 16ZM175 13 171.500 10 168 13 171.500 16Z' fill='%23000' stroke='none'/%3E%3C/svg%3E");
+    --aegis-rule-shield: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 26' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 13H122M280 13H178M20 13 9 9.600 1 13 9 16.400ZM24 10.500V15.500M280 13 291 9.600 299 13 291 16.400ZM276 10.500V15.500'/%3E%3Cg transform='translate(138 1) scale(1)' stroke-width='1.100'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M17.2 12L21 12M15.7 15.7L18.4 18.4M12 17.2L12 21M8.3 15.7L5.6 18.4M6.8 12L3 12M8.3 8.3L5.6 5.6M12 6.8L12 3M15.7 8.3L18.4 5.6'/%3E%3C/g%3E%3Cpath d='M125 13 128.500 10 132 13 128.500 16ZM175 13 171.500 10 168 13 171.500 16Z' fill='%23000' stroke='none'/%3E%3C/svg%3E");
+    --aegis-rule-laurel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 26' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 13H122M280 13H178M20 13 9 9.600 1 13 9 16.400ZM24 10.500V15.500M280 13 291 9.600 299 13 291 16.400ZM276 10.500V15.500'/%3E%3Cg transform='translate(137 0) scale(1.08)' stroke-width='1.100'%3E%3Cpath d='M10.500 20.500C6 19 3.800 15.500 4 11.500c.1-2.600 1-4.800 2.700-6.700M13.500 20.500c4.500-1.500 6.700-5 6.500-9-.1-2.600-1-4.800-2.700-6.700M10.500 20.500l3 0'/%3E%3Cpath d='M6.700 4.800C8.700 5 9.400 6.300 9 8.200 7.200 8 6.300 6.800 6.700 4.800ZM4.300 9.700c2-.3 3.300.6 3.500 2.600-1.900.4-3.200-.6-3.500-2.600ZM5.300 15.300c1.800-.9 3.300-.4 4.100 1.400-1.700 1-3.300.5-4.100-1.400ZM17.300 4.800C15.300 5 14.600 6.300 15 8.200c1.800-.2 2.700-1.400 2.300-3.400ZM19.700 9.700c-2-.3-3.300.6-3.500 2.600 1.900.4 3.200-.6 3.500-2.600ZM18.700 15.300c-1.800-.9-3.300-.4-4.100 1.400 1.700 1 3.300.5 4.100-1.400Z'/%3E%3C/g%3E%3Cpath d='M125 13 128.500 10 132 13 128.500 16ZM175 13 171.500 10 168 13 171.500 16Z' fill='%23000' stroke='none'/%3E%3C/svg%3E");
+    --aegis-chip-1: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 34' fill='none' stroke='%23000' stroke-linejoin='round'%3E%3Cpath d='M31 0 34.500 3.200 40 2.600 46.500 7 50 6.800 55 10.500 58.500 10 64 15.500' stroke-width='1.200'/%3E%3Cpath d='M46.500 7 45 13 47.500 17M55 10.500 57.500 6.500 56.500 0' stroke-width='.5' opacity='.6'/%3E%3C/svg%3E");
+    --aegis-chip-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 34' fill='none' stroke='%23000' stroke-linejoin='round'%3E%3Cpath d='M42 0 44.500 4 49.500 5.200 51 9.500 56 11.500 57.500 17 64 20' stroke-width='1.200'/%3E%3Cpath d='M44.500 4 39 7.500 38 11M56 11.500 60 7 64 6.500' stroke-width='.5' opacity='.6'/%3E%3C/svg%3E");
+    --aegis-chip-3: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 34' fill='none' stroke='%23000' stroke-linejoin='round'%3E%3Cpath d='M22 0 27 2.800 34 1.800 39 5 46 4.200 51.500 7.800 58 7.200 64 10.500' stroke-width='1.200'/%3E%3Cpath d='M39 5 40.500 10 38 14M51.500 7.800 54 12.500 60 14 61 19' stroke-width='.5' opacity='.6'/%3E%3C/svg%3E");
+    --aegis-medal-tablets: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128' fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='64' cy='64' r='62.5'/%3E%3Ccircle cx='64' cy='64' r='59.5' stroke-width='.6'/%3E%3Cpath d='M117.5 64.0L122.0 64.0M119.3 68.8L121.8 69.1M118.7 73.6L121.1 74.1M117.6 78.4L120.0 79.0M116.2 83.0L118.5 83.8M114.3 87.5L116.6 88.5M110.3 90.8L114.2 93.0M109.5 95.8L111.5 97.3M106.5 99.7L108.4 101.3M103.2 103.2L105.0 105.0M99.7 106.5L101.3 108.4M95.8 109.5L97.3 111.5M90.8 110.3L93.0 114.2M87.5 114.3L88.5 116.6M83.0 116.2L83.8 118.5M78.4 117.6L79.0 120.0M73.6 118.7L74.1 121.1M68.8 119.3L69.1 121.8M64.0 117.5L64.0 122.0M59.2 119.3L58.9 121.8M54.4 118.7L53.9 121.1M49.6 117.6L49.0 120.0M45.0 116.2L44.2 118.5M40.5 114.3L39.5 116.6M37.3 110.3L35.0 114.2M32.2 109.5L30.7 111.5M28.3 106.5L26.7 108.4M24.8 103.2L23.0 105.0M21.5 99.7L19.6 101.3M18.5 95.8L16.5 97.3M17.7 90.8L13.8 93.0M13.7 87.5L11.4 88.5M11.8 83.0L9.5 83.8M10.4 78.4L8.0 79.0M9.3 73.6L6.9 74.1M8.7 68.8L6.2 69.1M10.5 64.0L6.0 64.0M8.7 59.2L6.2 58.9M9.3 54.4L6.9 53.9M10.4 49.6L8.0 49.0M11.8 45.0L9.5 44.2M13.7 40.5L11.4 39.5M17.7 37.2L13.8 35.0M18.5 32.2L16.5 30.7M21.5 28.3L19.6 26.7M24.8 24.8L23.0 23.0M28.3 21.5L26.7 19.6M32.2 18.5L30.7 16.5M37.2 17.7L35.0 13.8M40.5 13.7L39.5 11.4M45.0 11.8L44.2 9.5M49.6 10.4L49.0 8.0M54.4 9.3L53.9 6.9M59.2 8.7L58.9 6.2M64.0 10.5L64.0 6.0M68.8 8.7L69.1 6.2M73.6 9.3L74.1 6.9M78.4 10.4L79.0 8.0M83.0 11.8L83.8 9.5M87.5 13.7L88.5 11.4M90.7 17.7L93.0 13.8M95.8 18.5L97.3 16.5M99.7 21.5L101.3 19.6M103.2 24.8L105.0 23.0M106.5 28.3L108.4 26.7M109.5 32.2L111.5 30.7M110.3 37.3L114.2 35.0M114.3 40.5L116.6 39.5M116.2 45.0L118.5 44.2M117.6 49.6L120.0 49.0M118.7 54.4L121.1 53.9M119.3 59.2L121.8 58.9' stroke-width='.7'/%3E%3Ccircle cx='64' cy='64' r='50' stroke-width='.6'/%3E%3Cg transform='translate(29.500 29.500) scale(2.875)' stroke-width='.45'%3E%3Cpath d='M3.500 5.500 11 4v15l-7.500 1.500ZM20.500 5.500 13 4v15l7.500 1.500ZM11 7h2M11 16h2M6 9.300l2.700-.5M6 12.600l2.700-.5M18 9.300l-2.700-.5M18 12.600l-2.700-.5'/%3E%3C/g%3E%3C/svg%3E");
+    --aegis-medal-scroll: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128' fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='64' cy='64' r='62.5'/%3E%3Ccircle cx='64' cy='64' r='59.5' stroke-width='.6'/%3E%3Cpath d='M117.5 64.0L122.0 64.0M119.3 68.8L121.8 69.1M118.7 73.6L121.1 74.1M117.6 78.4L120.0 79.0M116.2 83.0L118.5 83.8M114.3 87.5L116.6 88.5M110.3 90.8L114.2 93.0M109.5 95.8L111.5 97.3M106.5 99.7L108.4 101.3M103.2 103.2L105.0 105.0M99.7 106.5L101.3 108.4M95.8 109.5L97.3 111.5M90.8 110.3L93.0 114.2M87.5 114.3L88.5 116.6M83.0 116.2L83.8 118.5M78.4 117.6L79.0 120.0M73.6 118.7L74.1 121.1M68.8 119.3L69.1 121.8M64.0 117.5L64.0 122.0M59.2 119.3L58.9 121.8M54.4 118.7L53.9 121.1M49.6 117.6L49.0 120.0M45.0 116.2L44.2 118.5M40.5 114.3L39.5 116.6M37.3 110.3L35.0 114.2M32.2 109.5L30.7 111.5M28.3 106.5L26.7 108.4M24.8 103.2L23.0 105.0M21.5 99.7L19.6 101.3M18.5 95.8L16.5 97.3M17.7 90.8L13.8 93.0M13.7 87.5L11.4 88.5M11.8 83.0L9.5 83.8M10.4 78.4L8.0 79.0M9.3 73.6L6.9 74.1M8.7 68.8L6.2 69.1M10.5 64.0L6.0 64.0M8.7 59.2L6.2 58.9M9.3 54.4L6.9 53.9M10.4 49.6L8.0 49.0M11.8 45.0L9.5 44.2M13.7 40.5L11.4 39.5M17.7 37.2L13.8 35.0M18.5 32.2L16.5 30.7M21.5 28.3L19.6 26.7M24.8 24.8L23.0 23.0M28.3 21.5L26.7 19.6M32.2 18.5L30.7 16.5M37.2 17.7L35.0 13.8M40.5 13.7L39.5 11.4M45.0 11.8L44.2 9.5M49.6 10.4L49.0 8.0M54.4 9.3L53.9 6.9M59.2 8.7L58.9 6.2M64.0 10.5L64.0 6.0M68.8 8.7L69.1 6.2M73.6 9.3L74.1 6.9M78.4 10.4L79.0 8.0M83.0 11.8L83.8 9.5M87.5 13.7L88.5 11.4M90.7 17.7L93.0 13.8M95.8 18.5L97.3 16.5M99.7 21.5L101.3 19.6M103.2 24.8L105.0 23.0M106.5 28.3L108.4 26.7M109.5 32.2L111.5 30.7M110.3 37.3L114.2 35.0M114.3 40.5L116.6 39.5M116.2 45.0L118.5 44.2M117.6 49.6L120.0 49.0M118.7 54.4L121.1 53.9M119.3 59.2L121.8 58.9' stroke-width='.7'/%3E%3Ccircle cx='64' cy='64' r='50' stroke-width='.6'/%3E%3Cg transform='translate(29.500 29.500) scale(2.875)' stroke-width='.45'%3E%3Cpath d='M7 3.500h11a2 2 0 0 1 2 2V7.500h-3.800M7 3.500a2 2 0 0 0-2 2v11M16.200 5.500a2 2 0 0 1 1.800-2M16.200 5.500v13a2 2 0 0 1-2 2h-8.400a2 2 0 0 1-2-2v-2h8.400v2a2 2 0 0 0 2 2M8.300 8h4.700M8.300 11.700h4.700'/%3E%3C/g%3E%3C/svg%3E");
+    --aegis-medal-quill: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128' fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='64' cy='64' r='62.5'/%3E%3Ccircle cx='64' cy='64' r='59.5' stroke-width='.6'/%3E%3Cpath d='M117.5 64.0L122.0 64.0M119.3 68.8L121.8 69.1M118.7 73.6L121.1 74.1M117.6 78.4L120.0 79.0M116.2 83.0L118.5 83.8M114.3 87.5L116.6 88.5M110.3 90.8L114.2 93.0M109.5 95.8L111.5 97.3M106.5 99.7L108.4 101.3M103.2 103.2L105.0 105.0M99.7 106.5L101.3 108.4M95.8 109.5L97.3 111.5M90.8 110.3L93.0 114.2M87.5 114.3L88.5 116.6M83.0 116.2L83.8 118.5M78.4 117.6L79.0 120.0M73.6 118.7L74.1 121.1M68.8 119.3L69.1 121.8M64.0 117.5L64.0 122.0M59.2 119.3L58.9 121.8M54.4 118.7L53.9 121.1M49.6 117.6L49.0 120.0M45.0 116.2L44.2 118.5M40.5 114.3L39.5 116.6M37.3 110.3L35.0 114.2M32.2 109.5L30.7 111.5M28.3 106.5L26.7 108.4M24.8 103.2L23.0 105.0M21.5 99.7L19.6 101.3M18.5 95.8L16.5 97.3M17.7 90.8L13.8 93.0M13.7 87.5L11.4 88.5M11.8 83.0L9.5 83.8M10.4 78.4L8.0 79.0M9.3 73.6L6.9 74.1M8.7 68.8L6.2 69.1M10.5 64.0L6.0 64.0M8.7 59.2L6.2 58.9M9.3 54.4L6.9 53.9M10.4 49.6L8.0 49.0M11.8 45.0L9.5 44.2M13.7 40.5L11.4 39.5M17.7 37.2L13.8 35.0M18.5 32.2L16.5 30.7M21.5 28.3L19.6 26.7M24.8 24.8L23.0 23.0M28.3 21.5L26.7 19.6M32.2 18.5L30.7 16.5M37.2 17.7L35.0 13.8M40.5 13.7L39.5 11.4M45.0 11.8L44.2 9.5M49.6 10.4L49.0 8.0M54.4 9.3L53.9 6.9M59.2 8.7L58.9 6.2M64.0 10.5L64.0 6.0M68.8 8.7L69.1 6.2M73.6 9.3L74.1 6.9M78.4 10.4L79.0 8.0M83.0 11.8L83.8 9.5M87.5 13.7L88.5 11.4M90.7 17.7L93.0 13.8M95.8 18.5L97.3 16.5M99.7 21.5L101.3 19.6M103.2 24.8L105.0 23.0M106.5 28.3L108.4 26.7M109.5 32.2L111.5 30.7M110.3 37.3L114.2 35.0M114.3 40.5L116.6 39.5M116.2 45.0L118.5 44.2M117.6 49.6L120.0 49.0M118.7 54.4L121.1 53.9M119.3 59.2L121.8 58.9' stroke-width='.7'/%3E%3Ccircle cx='64' cy='64' r='50' stroke-width='.6'/%3E%3Cg transform='translate(29.500 29.500) scale(2.875)' stroke-width='.45'%3E%3Cpath d='M20.500 3.500C12.500 3.500 7.500 8.300 6.700 15.700L3.800 20.500M6.700 15.700C13 16.300 19 12.500 20.500 3.500M9.500 12.800h5.200M11.800 9.700h6'/%3E%3C/g%3E%3C/svg%3E");
+    --aegis-medal-axes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128' fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='64' cy='64' r='62.5'/%3E%3Ccircle cx='64' cy='64' r='59.5' stroke-width='.6'/%3E%3Cpath d='M117.5 64.0L122.0 64.0M119.3 68.8L121.8 69.1M118.7 73.6L121.1 74.1M117.6 78.4L120.0 79.0M116.2 83.0L118.5 83.8M114.3 87.5L116.6 88.5M110.3 90.8L114.2 93.0M109.5 95.8L111.5 97.3M106.5 99.7L108.4 101.3M103.2 103.2L105.0 105.0M99.7 106.5L101.3 108.4M95.8 109.5L97.3 111.5M90.8 110.3L93.0 114.2M87.5 114.3L88.5 116.6M83.0 116.2L83.8 118.5M78.4 117.6L79.0 120.0M73.6 118.7L74.1 121.1M68.8 119.3L69.1 121.8M64.0 117.5L64.0 122.0M59.2 119.3L58.9 121.8M54.4 118.7L53.9 121.1M49.6 117.6L49.0 120.0M45.0 116.2L44.2 118.5M40.5 114.3L39.5 116.6M37.3 110.3L35.0 114.2M32.2 109.5L30.7 111.5M28.3 106.5L26.7 108.4M24.8 103.2L23.0 105.0M21.5 99.7L19.6 101.3M18.5 95.8L16.5 97.3M17.7 90.8L13.8 93.0M13.7 87.5L11.4 88.5M11.8 83.0L9.5 83.8M10.4 78.4L8.0 79.0M9.3 73.6L6.9 74.1M8.7 68.8L6.2 69.1M10.5 64.0L6.0 64.0M8.7 59.2L6.2 58.9M9.3 54.4L6.9 53.9M10.4 49.6L8.0 49.0M11.8 45.0L9.5 44.2M13.7 40.5L11.4 39.5M17.7 37.2L13.8 35.0M18.5 32.2L16.5 30.7M21.5 28.3L19.6 26.7M24.8 24.8L23.0 23.0M28.3 21.5L26.7 19.6M32.2 18.5L30.7 16.5M37.2 17.7L35.0 13.8M40.5 13.7L39.5 11.4M45.0 11.8L44.2 9.5M49.6 10.4L49.0 8.0M54.4 9.3L53.9 6.9M59.2 8.7L58.9 6.2M64.0 10.5L64.0 6.0M68.8 8.7L69.1 6.2M73.6 9.3L74.1 6.9M78.4 10.4L79.0 8.0M83.0 11.8L83.8 9.5M87.5 13.7L88.5 11.4M90.7 17.7L93.0 13.8M95.8 18.5L97.3 16.5M99.7 21.5L101.3 19.6M103.2 24.8L105.0 23.0M106.5 28.3L108.4 26.7M109.5 32.2L111.5 30.7M110.3 37.3L114.2 35.0M114.3 40.5L116.6 39.5M116.2 45.0L118.5 44.2M117.6 49.6L120.0 49.0M118.7 54.4L121.1 53.9M119.3 59.2L121.8 58.9' stroke-width='.7'/%3E%3Ccircle cx='64' cy='64' r='50' stroke-width='.6'/%3E%3Cg transform='translate(29.500 29.500) scale(2.875)' stroke-width='.45'%3E%3Cg transform='translate(12 13) rotate(38) scale(1 1)'%3E%3Cpath d='M0 9.500V-9M0-8.200C1.800-8.200 3.800-9.400 5.200-10.600 7-8 7-4.600 5.200-2 3.800-3.200 1.800-4.400 0-4.400'/%3E%3C/g%3E%3Cg transform='translate(12 13) rotate(-38) scale(-1 1)'%3E%3Cpath d='M0 9.500V-9M0-8.200C1.800-8.200 3.800-9.400 5.200-10.600 7-8 7-4.600 5.200-2 3.800-3.200 1.800-4.400 0-4.400'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+    --aegis-medal-calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128' fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='64' cy='64' r='62.5'/%3E%3Ccircle cx='64' cy='64' r='59.5' stroke-width='.6'/%3E%3Cpath d='M117.5 64.0L122.0 64.0M119.3 68.8L121.8 69.1M118.7 73.6L121.1 74.1M117.6 78.4L120.0 79.0M116.2 83.0L118.5 83.8M114.3 87.5L116.6 88.5M110.3 90.8L114.2 93.0M109.5 95.8L111.5 97.3M106.5 99.7L108.4 101.3M103.2 103.2L105.0 105.0M99.7 106.5L101.3 108.4M95.8 109.5L97.3 111.5M90.8 110.3L93.0 114.2M87.5 114.3L88.5 116.6M83.0 116.2L83.8 118.5M78.4 117.6L79.0 120.0M73.6 118.7L74.1 121.1M68.8 119.3L69.1 121.8M64.0 117.5L64.0 122.0M59.2 119.3L58.9 121.8M54.4 118.7L53.9 121.1M49.6 117.6L49.0 120.0M45.0 116.2L44.2 118.5M40.5 114.3L39.5 116.6M37.3 110.3L35.0 114.2M32.2 109.5L30.7 111.5M28.3 106.5L26.7 108.4M24.8 103.2L23.0 105.0M21.5 99.7L19.6 101.3M18.5 95.8L16.5 97.3M17.7 90.8L13.8 93.0M13.7 87.5L11.4 88.5M11.8 83.0L9.5 83.8M10.4 78.4L8.0 79.0M9.3 73.6L6.9 74.1M8.7 68.8L6.2 69.1M10.5 64.0L6.0 64.0M8.7 59.2L6.2 58.9M9.3 54.4L6.9 53.9M10.4 49.6L8.0 49.0M11.8 45.0L9.5 44.2M13.7 40.5L11.4 39.5M17.7 37.2L13.8 35.0M18.5 32.2L16.5 30.7M21.5 28.3L19.6 26.7M24.8 24.8L23.0 23.0M28.3 21.5L26.7 19.6M32.2 18.5L30.7 16.5M37.2 17.7L35.0 13.8M40.5 13.7L39.5 11.4M45.0 11.8L44.2 9.5M49.6 10.4L49.0 8.0M54.4 9.3L53.9 6.9M59.2 8.7L58.9 6.2M64.0 10.5L64.0 6.0M68.8 8.7L69.1 6.2M73.6 9.3L74.1 6.9M78.4 10.4L79.0 8.0M83.0 11.8L83.8 9.5M87.5 13.7L88.5 11.4M90.7 17.7L93.0 13.8M95.8 18.5L97.3 16.5M99.7 21.5L101.3 19.6M103.2 24.8L105.0 23.0M106.5 28.3L108.4 26.7M109.5 32.2L111.5 30.7M110.3 37.3L114.2 35.0M114.3 40.5L116.6 39.5M116.2 45.0L118.5 44.2M117.6 49.6L120.0 49.0M118.7 54.4L121.1 53.9M119.3 59.2L121.8 58.9' stroke-width='.7'/%3E%3Ccircle cx='64' cy='64' r='50' stroke-width='.6'/%3E%3Cg transform='translate(29.500 29.500) scale(2.875)' stroke-width='.45'%3E%3Cpath d='M4 6.500 5.500 5h13L20 6.500v12L18.500 20h-13L4 18.500ZM4 9.500h16M8.500 3v3.500M15.500 3v3.500M12 12l2.500 2.800-2.500 2.800-2.500-2.800Z'/%3E%3C/g%3E%3C/svg%3E");
+    --aegis-medal-laurel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128' fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='64' cy='64' r='62.5'/%3E%3Ccircle cx='64' cy='64' r='59.5' stroke-width='.6'/%3E%3Cpath d='M117.5 64.0L122.0 64.0M119.3 68.8L121.8 69.1M118.7 73.6L121.1 74.1M117.6 78.4L120.0 79.0M116.2 83.0L118.5 83.8M114.3 87.5L116.6 88.5M110.3 90.8L114.2 93.0M109.5 95.8L111.5 97.3M106.5 99.7L108.4 101.3M103.2 103.2L105.0 105.0M99.7 106.5L101.3 108.4M95.8 109.5L97.3 111.5M90.8 110.3L93.0 114.2M87.5 114.3L88.5 116.6M83.0 116.2L83.8 118.5M78.4 117.6L79.0 120.0M73.6 118.7L74.1 121.1M68.8 119.3L69.1 121.8M64.0 117.5L64.0 122.0M59.2 119.3L58.9 121.8M54.4 118.7L53.9 121.1M49.6 117.6L49.0 120.0M45.0 116.2L44.2 118.5M40.5 114.3L39.5 116.6M37.3 110.3L35.0 114.2M32.2 109.5L30.7 111.5M28.3 106.5L26.7 108.4M24.8 103.2L23.0 105.0M21.5 99.7L19.6 101.3M18.5 95.8L16.5 97.3M17.7 90.8L13.8 93.0M13.7 87.5L11.4 88.5M11.8 83.0L9.5 83.8M10.4 78.4L8.0 79.0M9.3 73.6L6.9 74.1M8.7 68.8L6.2 69.1M10.5 64.0L6.0 64.0M8.7 59.2L6.2 58.9M9.3 54.4L6.9 53.9M10.4 49.6L8.0 49.0M11.8 45.0L9.5 44.2M13.7 40.5L11.4 39.5M17.7 37.2L13.8 35.0M18.5 32.2L16.5 30.7M21.5 28.3L19.6 26.7M24.8 24.8L23.0 23.0M28.3 21.5L26.7 19.6M32.2 18.5L30.7 16.5M37.2 17.7L35.0 13.8M40.5 13.7L39.5 11.4M45.0 11.8L44.2 9.5M49.6 10.4L49.0 8.0M54.4 9.3L53.9 6.9M59.2 8.7L58.9 6.2M64.0 10.5L64.0 6.0M68.8 8.7L69.1 6.2M73.6 9.3L74.1 6.9M78.4 10.4L79.0 8.0M83.0 11.8L83.8 9.5M87.5 13.7L88.5 11.4M90.7 17.7L93.0 13.8M95.8 18.5L97.3 16.5M99.7 21.5L101.3 19.6M103.2 24.8L105.0 23.0M106.5 28.3L108.4 26.7M109.5 32.2L111.5 30.7M110.3 37.3L114.2 35.0M114.3 40.5L116.6 39.5M116.2 45.0L118.5 44.2M117.6 49.6L120.0 49.0M118.7 54.4L121.1 53.9M119.3 59.2L121.8 58.9' stroke-width='.7'/%3E%3Ccircle cx='64' cy='64' r='50' stroke-width='.6'/%3E%3Cg transform='translate(29.500 29.500) scale(2.875)' stroke-width='.45'%3E%3Cpath d='M10.500 20.500C6 19 3.800 15.500 4 11.500c.1-2.600 1-4.800 2.700-6.700M13.500 20.500c4.500-1.500 6.700-5 6.500-9-.1-2.600-1-4.800-2.700-6.700M10.500 20.500l3 0'/%3E%3Cpath d='M6.700 4.800C8.700 5 9.400 6.300 9 8.200 7.200 8 6.300 6.800 6.700 4.800ZM4.300 9.700c2-.3 3.300.6 3.500 2.600-1.900.4-3.200-.6-3.500-2.600ZM5.300 15.300c1.800-.9 3.300-.4 4.100 1.400-1.700 1-3.300.5-4.100-1.400ZM17.300 4.800C15.300 5 14.600 6.300 15 8.200c1.800-.2 2.700-1.400 2.300-3.400ZM19.700 9.700c-2-.3-3.300.6-3.500 2.600 1.900.4 3.200-.6 3.500-2.600ZM18.700 15.300c-1.800-.9-3.300-.4-4.100 1.400 1.700 1 3.300.5 4.100-1.400Z'/%3E%3C/g%3E%3C/svg%3E");
+    --aegis-medal-hourglass: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128' fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='64' cy='64' r='62.5'/%3E%3Ccircle cx='64' cy='64' r='59.5' stroke-width='.6'/%3E%3Cpath d='M117.5 64.0L122.0 64.0M119.3 68.8L121.8 69.1M118.7 73.6L121.1 74.1M117.6 78.4L120.0 79.0M116.2 83.0L118.5 83.8M114.3 87.5L116.6 88.5M110.3 90.8L114.2 93.0M109.5 95.8L111.5 97.3M106.5 99.7L108.4 101.3M103.2 103.2L105.0 105.0M99.7 106.5L101.3 108.4M95.8 109.5L97.3 111.5M90.8 110.3L93.0 114.2M87.5 114.3L88.5 116.6M83.0 116.2L83.8 118.5M78.4 117.6L79.0 120.0M73.6 118.7L74.1 121.1M68.8 119.3L69.1 121.8M64.0 117.5L64.0 122.0M59.2 119.3L58.9 121.8M54.4 118.7L53.9 121.1M49.6 117.6L49.0 120.0M45.0 116.2L44.2 118.5M40.5 114.3L39.5 116.6M37.3 110.3L35.0 114.2M32.2 109.5L30.7 111.5M28.3 106.5L26.7 108.4M24.8 103.2L23.0 105.0M21.5 99.7L19.6 101.3M18.5 95.8L16.5 97.3M17.7 90.8L13.8 93.0M13.7 87.5L11.4 88.5M11.8 83.0L9.5 83.8M10.4 78.4L8.0 79.0M9.3 73.6L6.9 74.1M8.7 68.8L6.2 69.1M10.5 64.0L6.0 64.0M8.7 59.2L6.2 58.9M9.3 54.4L6.9 53.9M10.4 49.6L8.0 49.0M11.8 45.0L9.5 44.2M13.7 40.5L11.4 39.5M17.7 37.2L13.8 35.0M18.5 32.2L16.5 30.7M21.5 28.3L19.6 26.7M24.8 24.8L23.0 23.0M28.3 21.5L26.7 19.6M32.2 18.5L30.7 16.5M37.2 17.7L35.0 13.8M40.5 13.7L39.5 11.4M45.0 11.8L44.2 9.5M49.6 10.4L49.0 8.0M54.4 9.3L53.9 6.9M59.2 8.7L58.9 6.2M64.0 10.5L64.0 6.0M68.8 8.7L69.1 6.2M73.6 9.3L74.1 6.9M78.4 10.4L79.0 8.0M83.0 11.8L83.8 9.5M87.5 13.7L88.5 11.4M90.7 17.7L93.0 13.8M95.8 18.5L97.3 16.5M99.7 21.5L101.3 19.6M103.2 24.8L105.0 23.0M106.5 28.3L108.4 26.7M109.5 32.2L111.5 30.7M110.3 37.3L114.2 35.0M114.3 40.5L116.6 39.5M116.2 45.0L118.5 44.2M117.6 49.6L120.0 49.0M118.7 54.4L121.1 53.9M119.3 59.2L121.8 58.9' stroke-width='.7'/%3E%3Ccircle cx='64' cy='64' r='50' stroke-width='.6'/%3E%3Cg transform='translate(29.500 29.500) scale(2.875)' stroke-width='.45'%3E%3Cpath d='M6 3h12M6 21h12M7.800 3v3.300c0 2.500 4.200 3.900 4.200 5.700s-4.200 3.200-4.200 5.700V21M16.200 3v3.300c0 2.500-4.200 3.900-4.200 5.700s4.200 3.200 4.200 5.700V21M10 18.300h4M12 12v3'/%3E%3C/g%3E%3C/svg%3E");
+    --aegis-crack-corner: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 190 104' fill='none' stroke='%23000' stroke-linejoin='round'%3E%3Cpath d='M0 71 9 66 19 69 27 60 41 58 47 47 62 45 70 34 86 36 95 25 112 24 119 12 134 11 141 0' stroke-width='1.500'/%3E%3Cpath d='M27 60 32 74 27 84 34 97M70 34 66 22 71 12 67 0M95 25 103 36 118 38 127 49 143 50M32 74 45 80 58 79M19 69 14 80 0 86' stroke-width='.700' opacity='.65'/%3E%3C/svg%3E");
+}
+
+html[data-theme-mode="light"] {
+    --claude-clay: #7d5812;
+    --claude-clay-soft: rgba(138, 97, 24, 0.12);
+    --claude-selected: rgba(138, 97, 24, 0.1);
+    --claude-field: #fcfbf9;
+    --claude-sheen: linear-gradient(rgba(255, 255, 255, 0.3), transparent);
+    --claude-lip: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    --aegis-line: rgba(138, 97, 24, 0.42);
+    --aegis-crack: #8d8579;
+    --aegis-crack-edge: #ffffff;
+    --aegis-tone-1: #8a6118;
+    --aegis-tone-2: #c79a45;
+    --aegis-tone-3: #7d5812;
+    --aegis-foil: linear-gradient(100deg, #7a5210, #9a6c1b 24%, #b98a32 44%, #8f6518 70%, #6d4a0e);
+    --aegis-gleam: #fff3cf;
+    --aegis-orb: radial-gradient(circle at 36% 28%, #ffffff, #efece6 48%, #c9c3b8);
+    --aegis-wall: url("/ext-assets/extra_themes/img/aegis_wall_light_v1.webp");
+    --aegis-veil-start: 52%;
+    --aegis-veil-chat: 80%;
+    --aegis-veil-side: 70%;
+    --aegis-veil-page: 82%;
+}
+
+/* ---------- stone ---------- */
+html:not(.has-bg) #chat-window {
+    --veil: color-mix(in srgb, var(--bg-primary) var(--aegis-veil-chat), transparent);
+    background: linear-gradient(var(--veil) 0 0), var(--aegis-wall) center / cover, var(--bg-primary);
+}
+
+html:not(.has-bg) #chat-window:has(> .aegis-stone.is-start) {
+    --veil: color-mix(in srgb, var(--bg-primary) var(--aegis-veil-start), transparent);
+}
+
+html:not(.has-bg) #sidebar {
+    background: linear-gradient(color-mix(in srgb, var(--bg-sidebar) var(--aegis-veil-side), transparent) 0 0), var(--aegis-wall) 0 0 / 1600px auto, var(--bg-sidebar);
+}
+
+html:not(.has-bg) :is(.sidebar-tabbar, .sidebar-panel, #chat-list),
+html:not(.has-bg) #chat-window #messages {
+    background: none;
+}
+
+/* the first thing in the chat window, so everything else that is positioned lies over it */
+.aegis-stone {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    animation: aegis-appear 0.9s ease-out both;
+}
+
+#chat-window #messages {
+    position: relative;
+}
+
+.aegis-stone svg {
+    position: absolute;
+    top: 0;
+    right: 0;
+}
+
+.aegis-stone:not(.is-start) svg {
+    opacity: 0.66;
+}
+
+.aegis-crack { stroke: var(--aegis-crack); }
+.aegis-crack-edge { stroke: var(--aegis-crack-edge); stroke-width: 0.9; opacity: 0.75; }
+.aegis-gold { fill: #c99a45; }
+
+.aegis-vein {
+    stroke: var(--aegis-gleam);
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-dasharray: 0.12 1.2;
+    opacity: 0;
+    filter: drop-shadow(0 0 3px #f0cf86);
+}
+
+/* ---------- letters ---------- */
+html:not(.claude-custom-font) :is(.message.assistant > .segment, .live-turn-shell > .live-answer) .content {
+    font-family: var(--claude-sans);
+    font-size: 1em;
+    line-height: 1.7;
+}
+
+:is(.message.assistant .content, .live-answer .content, .pi-output-md) :is(h1, h2, h3),
+#chat-window #messages .welcome-panel .welcome-title,
+.login-wrapper .login-card h1,
+.settings-modal .content-wrapper h3,
+.modal .header h2#title,
+.docs-modal #docs-title,
+.pi-page :is(.pi-brand, .pi-project-title, .pi-ext-head > div) > strong {
+    width: fit-content;
+    background: var(--aegis-foil) 0 0 / min(100%, 420px) 100% no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+:is(.message.assistant .content, .live-answer .content) :is(h1, h2, h3) {
+    margin-block: 1.5em 0.6em;
+    letter-spacing: 0.01em;
+    font-weight: 400;
+}
+
+:is(.message.assistant .content, .live-answer .content) > :first-child {
+    margin-top: 0;
+}
+
+.settings-modal .content-wrapper :is(h3, h4:not(.module-group-label)),
+.modal .header h2#title,
+.docs-modal #docs-title,
+.pi-page :is(.pi-brand, .pi-project-title, .pi-ext-head > div) > strong {
+    font-family: var(--claude-serif);
+    font-weight: 400;
+    letter-spacing: 0.02em;
+}
+
+.settings-modal .content-wrapper h3,
+.modal .header h2#title,
+.docs-modal #docs-title {
+    font-size: 1.45rem;
+}
+
+.message .content li::marker {
+    color: var(--claude-clay);
+}
+
+#chat-window > header h1,
+mobile-header h1 {
+    font-family: var(--aegis-capitals);
+    font-weight: 500;
+    letter-spacing: 0.04em;
+}
+
+/* ---------- sidebar: a spear stands at its edge ---------- */
+#sidebar#sidebar {
+    border-right: 0;
+}
+
+#sidebar .sidebar-tab:focus-visible {
+    outline-offset: -2px;
+}
+
+/* a column of its own: pages that shut the sidebar down to its buttons hide it with the rest */
+.aegis-spear {
+    position: relative;
+    flex: 0 0 12px;
+    margin: 8px 2px 8px 4px;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 0.7;
+    background:
+        linear-gradient(var(--claude-clay) 0 0) 4px 33px / 1px calc(100% - 52px) no-repeat,
+        linear-gradient(var(--claude-clay) 0 0) 7px 33px / 1px calc(100% - 52px) no-repeat;
+}
+
+.aegis-spear::before,
+.aegis-spear::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    width: 12px;
+    background: var(--claude-clay);
+}
+
+.aegis-spear::before {
+    top: 0;
+    height: 34px;
+    -webkit-mask: var(--aegis-spear-tip) center / contain no-repeat;
+    mask: var(--aegis-spear-tip) center / contain no-repeat;
+}
+
+.aegis-spear::after {
+    bottom: 0;
+    height: 20px;
+    -webkit-mask: var(--aegis-spear-end) center / contain no-repeat;
+    mask: var(--aegis-spear-end) center / contain no-repeat;
+}
+
+.aegis-spear i {
+    position: absolute;
+    top: 20px;
+    left: 3px;
+    width: 6px;
+    height: 70px;
+    border-radius: 3px;
+    background: linear-gradient(transparent, var(--aegis-gleam), transparent);
+    opacity: 0;
+}
+
+.sidebar-tabbar {
+    box-shadow: none;
+}
+
+.sidebar-tabbar .sidebar-tab {
+    position: relative;
+}
+
+.sidebar-tabbar .sidebar-tab:is([title^="Chats"], [title^="Calendar"], [title^="Docs"], [title^="Memories"], [title^="Jobs"], [title^="Terminal"], [title^="Gallery"], [title^="Pi Coder"], [title^="Monitoring"], [title^="Documents"], [title^="Settings"], [title^="Humanizer"]) > svg:first-of-type {
+    visibility: hidden;
+}
+
+.sidebar-tabbar .sidebar-tab:is([title^="Chats"], [title^="Calendar"], [title^="Docs"], [title^="Memories"], [title^="Jobs"], [title^="Terminal"], [title^="Gallery"], [title^="Pi Coder"], [title^="Monitoring"], [title^="Documents"], [title^="Settings"], [title^="Humanizer"])::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 23px;
+    height: 23px;
+    margin: auto;
+    background: currentColor;
+    -webkit-mask: var(--icon) center / contain no-repeat;
+    mask: var(--icon) center / contain no-repeat;
+}
+
+.sidebar-tab[title^="Chats"] { --icon: var(--aegis-icon-helmet); }
+.sidebar-tab[title^="Calendar"] { --icon: var(--aegis-icon-calendar); }
+.sidebar-tab[title^="Docs"] { --icon: var(--aegis-icon-scroll); }
+.sidebar-tab[title^="Memories"] { --icon: var(--aegis-icon-laurel); }
+.sidebar-tab[title^="Jobs"] { --icon: var(--aegis-icon-hourglass); }
+.sidebar-tab[title^="Terminal"] { --icon: var(--aegis-icon-terminal); }
+.sidebar-tab[title^="Gallery"] { --icon: var(--aegis-icon-gallery); }
+.sidebar-tab[title^="Pi Coder"] { --icon: var(--aegis-icon-axes); }
+.sidebar-tab[title^="Monitoring"] { --icon: var(--aegis-icon-watch); }
+.sidebar-tab[title^="Documents"] { --icon: var(--aegis-icon-tablets); }
+.sidebar-tab[title^="Settings"] { --icon: var(--aegis-icon-shield); }
+.sidebar-tab[title^="Humanizer"] { --icon: var(--aegis-icon-quill); }
+
+#sidebar .sidebar-tab:is(.active, :hover)::before {
+    animation: claude-icon-hop 0.45s var(--claude-ease);
+}
+
+#sidebar .sidebar-tab[title^="Jobs"]:hover::before {
+    animation: aegis-turn-over 0.7s var(--claude-ease);
+}
+
+#sidebar .sidebar-tab[title^="Settings"]:hover::before {
+    animation: claude-icon-turn 0.5s var(--claude-ease);
+}
+
+#sidebar .sidebar-tab[title^="Pi Coder"]:hover::before {
+    animation: aegis-clash 0.5s var(--claude-ease);
+}
+
+#sidebar :is(.sidebar-tab.active, .sidebar-tab[aria-current="page"]) {
+    color: var(--claude-clay);
+    box-shadow: inset 0 0 0 1px var(--aegis-line);
+    border-radius: 6px;
+}
+
+#sidebar .sidebar-tab:hover:not(.active, [aria-current="page"]) {
+    color: var(--claude-clay);
+    border-radius: 6px;
+}
+
+#chat-list .chats .item,
+#chat-list .search .forge-field,
+body #sidebar #chat-list .new-pill {
+    border-radius: 6px;
+}
+
+html body #chat-list .chats .item.active,
+html body #chat-list .chats .item.active:hover {
+    border-radius: 0 6px 6px 0;
+    background: linear-gradient(var(--claude-clay) 0 0) 0 0 / 2px 100% no-repeat border-box, linear-gradient(90deg, var(--claude-selected), transparent 92%) border-box;
+}
+
+.day-group .day-label,
+.settings-modal .body .content-wrapper h4.module-group-label {
+    letter-spacing: 0.08em;
+}
+
+.memory-panel .mem-tab.mem-tab.active {
+    color: var(--claude-clay);
+    box-shadow: inset 0 0 0 1px var(--aegis-line);
+}
+
+body .settings-modal .body .sidebar .nav :is(.item, .sub-list *).active {
+    color: var(--claude-clay);
+    background: linear-gradient(var(--claude-clay) 0 0) 0 0 / 2px 100% no-repeat border-box, var(--claude-selected);
+    border-radius: 0 6px 6px 0;
+}
+
+/* ---------- header: a gold hair across ---------- */
+html:not(.has-bg) body:not(.no-frosted) #chat-window > header {
+    margin: 0;
+    background: linear-gradient(var(--bg-primary) 66%, transparent);
+}
+
+html:not(.has-bg) #chat-window > .aegis-stone.is-start ~ :is(header, mobile-header) {
+    background: none !important;
+}
+
+html:not(.has-bg) #chat-window > .aegis-stone:not(.is-start) ~ header::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 8px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--aegis-line) 12% 88%, transparent);
+}
+
+html:not(.has-bg) body:not(.no-frosted) mobile-header {
+    border-bottom: 0;
+}
+
+html:not(.has-bg) #chat-window > .aegis-stone:not(.is-start) ~ mobile-header::after {
+    background:
+        linear-gradient(90deg, transparent, var(--aegis-line) 12% 88%, transparent) 0 0 / 100% 1px no-repeat,
+        linear-gradient(var(--bg-primary), transparent);
+}
+
+html:not(.has-bg) #chat-window > .aegis-stone.is-start ~ mobile-header::after {
+    content: none;
+}
+
+#chat-window:has(> header) {
+    --chat-content-top-gap: 34px;
+}
+
+/* ---------- start page ---------- */
+#chat-window #messages .welcome-panel {
+    gap: 8px;
+}
+
+.aegis-emblem {
+    position: relative;
+    width: clamp(210px, min(44vh, 62vw), 350px);
+    margin-bottom: 8px;
+    filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.8));
+}
+
+html[data-theme-mode="light"] .aegis-emblem {
+    filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.95));
+}
+
+.aegis-emblem svg {
+    display: block;
+    width: 100%;
+    overflow: visible;
+}
+
+.aegis-emblem + .welcome-icon {
+    display: none;
+}
+
+.aegis-lines { stroke-width: 1.8; }
+.aegis-lines .aegis-fine { stroke-width: 1.05; opacity: 0.8; }
+.aegis-lines .aegis-big { stroke-width: 2.7; }
+.aegis-lines .aegis-big .aegis-fine { stroke-width: 1.6; }
+.aegis-tone-1 { stop-color: var(--aegis-tone-1); }
+.aegis-tone-2 { stop-color: var(--aegis-tone-2); }
+.aegis-tone-3 { stop-color: var(--aegis-tone-3); }
+
+.aegis-lines path { animation: aegis-draw 1.7s cubic-bezier(0.5, 0, 0.3, 1) both; }
+.aegis-back path { animation-delay: 0.7s; }
+.aegis-left { animation: aegis-swing-left 0.75s 0.5s cubic-bezier(0.3, 0, 0.3, 1.3) both; }
+.aegis-right { animation: aegis-swing-right 0.75s 0.5s cubic-bezier(0.3, 0, 0.3, 1.3) both; }
+
+.aegis-shine .aegis-lines :is(path, g) { animation: none; }
+
+.aegis-sparks {
+    stroke: var(--claude-clay);
+    stroke-width: 2;
+    opacity: 0;
+}
+
+.aegis-shine {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 30%;
+    overflow: hidden;
+    opacity: 0;
+    -webkit-mask: linear-gradient(90deg, transparent, #000, transparent);
+    mask: linear-gradient(90deg, transparent, #000, transparent);
+}
+
+.aegis-shine > span {
+    display: block;
+    width: 333.33%;
+}
+
+.aegis-shine .aegis-lines {
+    stroke: var(--aegis-gleam);
+}
+
+#chat-window #messages .welcome-panel .welcome-title {
+    font-family: var(--aegis-capitals);
+    font-size: clamp(1.7rem, 3.4vw, 2.6rem);
+    letter-spacing: 0.08em;
+    animation: aegis-appear 0.9s 0.9s ease-out both;
+}
+
+#chat-window #messages .welcome-panel .welcome-hint {
+    color: var(--text-secondary);
+    font-size: 0.98rem;
+    text-wrap: balance;
+    animation: aegis-appear 0.9s 1.1s ease-out both;
+}
+
+/* ---------- messages ---------- */
+body .message-wrapper .message.user:not(.pending),
+#messages#messages .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user > .message.user {
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--bg-message-user) 84%, transparent);
+    box-shadow: none;
+}
+
+#messages#messages .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user > .message.user {
+    background: var(--bg-message-user);
+    box-shadow: var(--shadow-medium);
+}
+
+/* a gold crack in the corner, not the same one every time */
+.message-wrapper .message.user:not(.pending)::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 58px;
+    height: 31px;
+    background: var(--aegis-foil);
+    -webkit-mask: var(--aegis-chip-1) 100% 0 / 100% 100% no-repeat;
+    mask: var(--aegis-chip-1) 100% 0 / 100% 100% no-repeat;
+    pointer-events: none;
+}
+
+.turn:nth-child(3n + 2) .message.user::after { -webkit-mask-image: var(--aegis-chip-2); mask-image: var(--aegis-chip-2); }
+.turn:nth-child(3n) .message.user::after { -webkit-mask-image: var(--aegis-chip-3); mask-image: var(--aegis-chip-3); }
+
+.message.assistant .content blockquote {
+    position: relative;
+    margin: 1.4em 0;
+    padding: 6px 14px 6px 34px;
+    border-left: 0;
+    background: none;
+}
+
+.message.assistant .content blockquote::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 9px;
+    width: 12px;
+    height: auto;
+    translate: none;
+    border: 0;
+    border-radius: 0;
+    background: var(--claude-clay);
+    -webkit-mask: var(--aegis-spear-tip) 0 0 / 12px 34px no-repeat, linear-gradient(#000 0 0) 4px 33px / 1px 100% no-repeat, linear-gradient(#000 0 0) 7px 33px / 1px 100% no-repeat;
+    mask: var(--aegis-spear-tip) 0 0 / 12px 34px no-repeat, linear-gradient(#000 0 0) 4px 33px / 1px 100% no-repeat, linear-gradient(#000 0 0) 7px 33px / 1px 100% no-repeat;
+}
+
+.message .content hr {
+    width: min(300px, 90%);
+    height: 26px;
+    margin: 2em auto;
+    background: var(--aegis-foil);
+    -webkit-mask: var(--aegis-rule-axes) center / contain no-repeat;
+    mask: var(--aegis-rule-axes) center / contain no-repeat;
+}
+
+.message .content hr:nth-of-type(3n + 2) { -webkit-mask-image: var(--aegis-rule-shield); mask-image: var(--aegis-rule-shield); }
+.message .content hr:nth-of-type(3n) { -webkit-mask-image: var(--aegis-rule-laurel); mask-image: var(--aegis-rule-laurel); }
+
+.message .content pre { border-radius: 6px; }
+
+.message-wrapper .message .content table,
+.pi-output-md table {
+    margin-block: 1.4em;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--bg-secondary) 55%, transparent);
+}
+
+.message-wrapper .message .content thead th,
+.pi-output-md thead th {
+    background: none;
+    border-bottom: 1px solid var(--claude-clay);
+    font-family: var(--claude-serif);
+    font-weight: 400;
+}
+
+.message-wrapper .message .content tbody tr:first-child td,
+.pi-output-md tbody tr:first-child td {
+    border-top: 0;
+}
+
+/* ---------- the working line: what the warrior does ---------- */
+:is(.claude-dots, .streaming-bubble) {
+    --size: 28px;
+    animation: claude-gather 0.36s var(--claude-ease);
+}
+
+.streaming-bubble { --size: 18px; }
+
+.claude-dots[data-move="tools"] { animation: claude-gather 0.36s var(--claude-ease); }
+
+:is(.claude-dots, .streaming-bubble) i:nth-child(n),
+.claude-dots[data-move="tools"] i:nth-child(n) {
+    display: block;
+    width: auto;
+    height: auto;
+    transform: none;
+    animation: none;
+    background: var(--claude-clay);
+    -webkit-mask: var(--aegis-icon-axe) center / contain no-repeat;
+    mask: var(--aegis-icon-axe) center / contain no-repeat;
+}
+
+:is(.claude-dots, .streaming-bubble) i:nth-child(n)::after { content: none; }
+:is(.claude-dots[data-move], .streaming-bubble) i:nth-child(1) { transform: rotate(-43deg); }
+:is(.claude-dots[data-move], .streaming-bubble) i:nth-child(2) { transform: rotate(43deg); }
+
+:is(.claude-dots, .streaming-bubble) i:nth-child(3),
+.claude-dots[data-move="tools"] i:nth-child(3) {
+    inset: -8px 5px auto;
+    height: 18px;
+    -webkit-mask-image: var(--aegis-icon-spark);
+    mask-image: var(--aegis-icon-spark);
+    opacity: 0;
+}
+
+:is(.claude-dots, .streaming-bubble) i:nth-child(4),
+.claude-dots:not([data-move="thinking"], [data-move="rest"], [data-move="tools"]) i:nth-child(n + 2) {
+    display: none;
+}
+
+/* thinking: two axes sharpen each other */
+:is(.claude-dots[data-move="thinking"], .streaming-bubble) i:nth-child(1) { animation: aegis-hone-left 1.5s ease-in-out infinite; }
+:is(.claude-dots[data-move="thinking"], .streaming-bubble) i:nth-child(2) { animation: aegis-hone-right 1.5s ease-in-out infinite; }
+:is(.claude-dots[data-move="thinking"], .streaming-bubble) i:nth-child(3) { animation: aegis-spark 1.5s ease-out infinite; }
+
+/* tools: one axe chops */
+.claude-dots[data-move="tools"] i:nth-child(1) { display: none; }
+.claude-dots[data-move="tools"] i:nth-child(2) { transform-origin: 50% 92%; animation: aegis-chop 1s cubic-bezier(0.5, 0, 0.8, 0.4) infinite; }
+.claude-dots[data-move="tools"] i:nth-child(3) { inset: auto -7px 2px auto; width: 16px; animation: aegis-chip 1s ease-out infinite; }
+
+.claude-dots[data-move="reading"] i:nth-child(1) {
+    transform: none;
+    -webkit-mask-image: var(--aegis-icon-scroll);
+    mask-image: var(--aegis-icon-scroll);
+    animation: aegis-unroll 2.4s ease-in-out infinite;
+}
+
+.claude-dots[data-move="writing"] i:nth-child(1) {
+    -webkit-mask-image: var(--aegis-icon-quill);
+    mask-image: var(--aegis-icon-quill);
+    animation: aegis-write 1.6s ease-in-out infinite;
+}
+
+.claude-dots[data-move="waiting"] i:nth-child(1) {
+    transform: none;
+    -webkit-mask-image: var(--aegis-icon-helmet);
+    mask-image: var(--aegis-icon-helmet);
+    animation: claude-pulse-soft 1.8s ease-in-out infinite;
+}
+
+.claude-dots[data-move="rest"] { opacity: 0.75; }
+
+.agent-chain.is-streaming > .agent-chain-header::before,
+.reasoning-wrapper.is-reasoning-active > .header::before {
+    animation: aegis-turn-over 3.2s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+
+:is(.settings-modal .loading, .restart-modal) > .spinner::before {
+    background: var(--claude-clay);
+    -webkit-mask: var(--aegis-icon-shield) center / contain no-repeat;
+    mask: var(--aegis-icon-shield) center / contain no-repeat;
+    animation: spin 2.6s cubic-bezier(0.6, 0.1, 0.4, 0.9) infinite;
+}
+
+/* ---------- message box ---------- */
+#chat-window #input .input-wrapper,
+#chat-window #input:not(.docked) .input-wrapper {
+    border-color: var(--aegis-line);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--claude-field) 94%, transparent);
+}
+
+#chat-window #input .input-wrapper:focus-within,
+#chat-window #input:not(.docked) .input-wrapper:focus-within {
+    border-color: color-mix(in srgb, var(--claude-clay) 62%, transparent);
+}
+
+/* while a reply is written, light runs along the top edge. only its transform moves */
+.aegis-busy #chat-window #input .input-wrapper::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    top: -1px;
+    left: 10px;
+    width: 26%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--claude-clay) 45%, var(--aegis-gleam) 50%, var(--claude-clay) 55%, transparent);
+    pointer-events: none;
+    animation: aegis-pass 2.8s ease-in-out infinite alternate;
+}
+
+html:not(.has-bg) #chat-window #input:not(.docked)::before {
+    background: linear-gradient(transparent, color-mix(in srgb, var(--bg-primary) 92%, transparent) 22px);
+}
+
+html:not(.has-bg) #chat-window > .aegis-stone.is-start ~ #input:not(.docked)::before {
+    background: none;
+}
+
+body #chat-window #input:not(.docked) :is(.autocomplete-dropdown, .upload-queue, .message-queue) {
+    border-radius: 10px 10px 0 0;
+    border-color: var(--aegis-line);
+}
+
+#chat-window #input .input-wrapper .input-actions > :is(#send, #stop) {
+    border-radius: 50%;
+}
+
+#chat-window #input #stop::after {
+    border-radius: 50%;
+}
+
+#chat-window #input #send {
+    position: relative;
+    background: var(--aegis-orb) !important;
+    color: #4a3208;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--claude-clay) 70%, transparent), 0 2px 6px rgba(20, 14, 6, 0.25);
+    transition: transform 0.2s var(--claude-ease), box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+#chat-window #input #send:hover:not(:disabled) {
+    color: #4a3208;
+    box-shadow: 0 0 0 1.5px var(--claude-clay), 0 3px 12px color-mix(in srgb, var(--claude-clay) 34%, transparent);
+}
+
+#chat-window #input #send:disabled {
+    color: #4a3208 !important;
+    filter: grayscale(0.7);
+    opacity: 0.55;
+}
+
+#chat-window #input #send::before {
+    width: 27px;
+    height: 27px;
+}
+
+#chat-window #input #send::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: #a8741f;
+    opacity: 0.75;
+    -webkit-mask: var(--aegis-icon-orb) center / contain no-repeat;
+    mask: var(--aegis-icon-orb) center / contain no-repeat;
+    pointer-events: none;
+}
+
+#chat-window #input #send:hover:not(:disabled)::before { transform: translate(1.5px, -1.5px); }
+#chat-window #input #send:active::before { transform: translate(7px, -7px); }
+
+/* ---------- pages, pop-ups and cards ---------- */
+.modal,
+.cmd-palette,
+.model-picker-panel,
+.category-menu,
+.filter-menu {
+    border-radius: 10px;
+}
+
+html[data-theme-mode] body:not(.no-frosted) :is(.category-menu, .filter-menu, .popup-menu, .tag-popup) {
+    background: var(--bg-secondary);
+}
+
+.art-chat-card,
+.anl-chat-card,
+.anl-chat-plot,
+.res-chat-card,
+.pi-chat-card {
+    border-radius: 8px;
+}
+
+:is(.docs-reader > .docs-empty, .pi-preview-empty, .humanizer-empty)::before {
+    content: "";
+    display: block;
+    width: 132px;
+    height: 132px;
+    margin: 0 auto 20px;
+    background: var(--aegis-foil);
+    -webkit-mask: var(--aegis-medal-tablets) center / contain no-repeat;
+    mask: var(--aegis-medal-tablets) center / contain no-repeat;
+}
+
+.pi-explorer-preview > .pi-preview-empty::before { -webkit-mask-image: var(--aegis-medal-scroll); mask-image: var(--aegis-medal-scroll); }
+div.humanizer-empty::before { -webkit-mask-image: var(--aegis-medal-quill); mask-image: var(--aegis-medal-quill); }
+.humanizer-empty > .humanizer-empty-icon { display: none; }
+
+.docs-reader > .docs-empty {
+    border: 1px solid var(--aegis-line);
+    border-radius: 10px;
+    background: none;
+}
+
+.pi-page-empty .pi-orbit {
+    width: 148px;
+    height: 148px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+}
+
+.pi-page-empty .pi-orbit > * { display: none; }
+
+.pi-page-empty .pi-orbit::before {
+    content: "";
+    width: 148px;
+    height: 148px;
+    background: var(--aegis-foil);
+    -webkit-mask: var(--aegis-medal-axes) center / contain no-repeat;
+    mask: var(--aegis-medal-axes) center / contain no-repeat;
+}
+
+/* the same stone behind whole pages, quieter because they are full of text */
+html:not(.has-bg) .monitor-page,
+html:not(.has-bg) .pi-page::before,
+html[data-theme-mode] body:not(.no-frosted) .modal {
+    background: linear-gradient(color-mix(in srgb, var(--src-bg-primary, var(--bg-primary)) var(--aegis-veil-page), transparent) 0 0), var(--aegis-wall) center / cover, var(--bg-primary);
+}
+
+.settings-modal .body .content-wrapper {
+    background: none;
+}
+
+.settings-modal .library-item,
+.settings-modal .library-item .library-btn.danger {
+    background: color-mix(in srgb, var(--bg-secondary) 72%, transparent);
+}
+
+/* the name of a chat that is replying stays readable, its axes already move */
+#chat-list .item.is-streaming .title {
+    animation: none;
+}
+
+/* empty lists in the sidebar */
+.mem-empty { text-align: center; }
+
+:is(.cal-empty, .mem-empty, .sched-empty)::before {
+    content: "";
+    display: block;
+    width: 84px;
+    height: 84px;
+    margin: 10px auto 14px;
+    background: var(--aegis-foil);
+    -webkit-mask: var(--aegis-medal-calendar) center / contain no-repeat;
+    mask: var(--aegis-medal-calendar) center / contain no-repeat;
+}
+
+.mem-empty.mem-empty::before { -webkit-mask-image: var(--aegis-medal-laurel); mask-image: var(--aegis-medal-laurel); }
+.sched-empty.sched-empty::before { -webkit-mask-image: var(--aegis-medal-hourglass); mask-image: var(--aegis-medal-hourglass); }
+
+/* its own green is for a terminal */
+html[data-theme-mode] .monitor-page {
+    --terminal: var(--claude-clay);
+}
+
+/* ---------- login ---------- */
+.login-wrapper {
+    position: relative;
+    background: linear-gradient(color-mix(in srgb, var(--bg-primary) var(--aegis-veil-start), transparent) 0 0), var(--aegis-wall) center / cover, var(--bg-primary);
+}
+
+.login-wrapper .login-card {
+    position: relative;
+    padding: 1.75rem 2.25rem 2.25rem;
+    border-color: var(--aegis-line);
+    border-radius: 10px;
+    background: var(--bg-secondary);
+}
+
+.login-wrapper .aegis-emblem {
+    width: 196px;
+    margin: 0 auto 4px;
+}
+
+.aegis-emblem + .login-logo.login-logo.login-logo {
+    display: none;
+}
+
+/* a crack in from a corner of the card */
+.login-wrapper .login-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto auto;
+    width: 118px;
+    height: 65px;
+    border-top-right-radius: 10px;
+    background: var(--aegis-foil);
+    -webkit-mask: var(--aegis-crack-corner) 0 0 / contain no-repeat;
+    mask: var(--aegis-crack-corner) 0 0 / contain no-repeat;
+    transform: scaleX(-1);
+    opacity: 0.8;
+    pointer-events: none;
+}
+
+.login-wrapper .login-card h1 {
+    margin-inline: auto;
+    font-family: var(--aegis-capitals);
+    font-size: 1.9rem;
+    font-weight: 400;
+    letter-spacing: 0.12em;
+}
+
+/* ---------- moves ---------- */
+@keyframes aegis-appear { from { opacity: 0; } }
+@keyframes aegis-draw { from { stroke-dasharray: 1 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1 1; stroke-dashoffset: 0; } }
+@keyframes aegis-swing-left { from { transform: rotate(-58deg); } }
+@keyframes aegis-swing-right { from { transform: rotate(58deg); } }
+@keyframes aegis-pass { to { transform: translateX(calc(280% - 20px)); } }
+@keyframes aegis-turn-over { 0%, 62% { transform: none; } 100% { transform: rotate(180deg); } }
+@keyframes aegis-clash { 40% { transform: scaleX(1.18); } 65% { transform: scaleX(0.86); } }
+
+@keyframes aegis-hone-left {
+    0%, 100% { transform: rotate(-43deg); }
+    30% { transform: rotate(-62deg); }
+    46% { transform: rotate(-36deg); }
+    58% { transform: rotate(-45deg); }
+}
+
+@keyframes aegis-hone-right {
+    0%, 100% { transform: rotate(43deg); }
+    30% { transform: rotate(62deg); }
+    46% { transform: rotate(36deg); }
+    58% { transform: rotate(45deg); }
+}
+
+@keyframes aegis-spark {
+    0%, 42% { opacity: 0; transform: scale(0.2); }
+    50% { opacity: 1; transform: scale(0.7); }
+    68%, 100% { opacity: 0; transform: scale(1.05); }
+}
+
+@keyframes aegis-chop {
+    0%, 100% { transform: rotate(-26deg); }
+    42% { transform: rotate(-38deg); }
+    58% { transform: rotate(52deg); }
+    74% { transform: rotate(44deg); }
+}
+
+@keyframes aegis-chip {
+    0%, 54% { opacity: 0; transform: scale(0.2); }
+    62% { opacity: 1; transform: scale(0.75); }
+    82%, 100% { opacity: 0; transform: scale(1); }
+}
+
+@keyframes aegis-unroll {
+    0%, 100% { transform: scaleY(0.72) rotate(-4deg); }
+    50% { transform: scaleY(1) rotate(3deg); }
+}
+
+@keyframes aegis-write {
+    0%, 100% { transform: translate(-4px, 1px) rotate(-6deg); }
+    20% { transform: translate(-1px, -1px) rotate(4deg); }
+    40% { transform: translate(1px, 1px) rotate(-5deg); }
+    60% { transform: translate(4px, -1px) rotate(5deg); }
+    75% { transform: translate(5px, 1px) rotate(-2deg); }
+}
+
+@media (max-width: 768px), (orientation: portrait) and (max-width: 1024px) {
+    .aegis-spear { display: none; }
+    .aegis-lines { stroke-width: 2.5; }
+    .aegis-lines .aegis-fine { stroke-width: 1.4; }
+    .aegis-lines .aegis-big { stroke-width: 3.6; }
+    .aegis-lines .aegis-big .aegis-fine { stroke-width: 2.1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :is(.aegis-stone, .aegis-emblem, .aegis-stone *, .aegis-emblem *),
+    #chat-window #messages .welcome-panel :is(.welcome-title, .welcome-hint),
+    #chat-window #input .input-wrapper::before,
+    #sidebar .sidebar-tab::before,
+    :is(.settings-modal .loading, .restart-modal) > .spinner::before {
+        animation: none !important;
+    }
+
+    .aegis-busy #chat-window #input .input-wrapper::before { content: none; }
+}
