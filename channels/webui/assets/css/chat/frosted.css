@@ -42,7 +42,7 @@ body.no-frosted {
     -webkit-backdrop-filter: var(--frost-filter);
 }
 
-#messages .turn.prompt-pinned:not(.is-editing) > .message-wrapper.user > .message.user {
+#messages .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user > .message.user {
     background: var(--frost-bg-pinned);
     backdrop-filter: var(--frost-filter);
     -webkit-backdrop-filter: var(--frost-filter);
@@ -64,13 +64,13 @@ body:not(.no-frosted) header {
     box-shadow: var(--frost-drop);
 }
 
-body.no-frosted #messages.chat-bubbles.chat-bubbles .turn.prompt-pinned:not(.is-editing) > .message-wrapper.user > .message.user {
+body.no-frosted #messages.chat-bubbles.chat-bubbles .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user > .message.user {
     background: var(--bg-primary, #151515);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
 }
 
-body:not(.no-frosted) #messages.chat-bubbles.chat-bubbles .turn.prompt-pinned:not(.is-editing) > .message-wrapper.user > .message.user {
+body:not(.no-frosted) #messages.chat-bubbles.chat-bubbles .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user > .message.user {
     background: none;
 }
 
@@ -210,7 +210,7 @@ body:not(.no-frosted) #chat-window #input.docked::before {
     -webkit-backdrop-filter: blur(10px) saturate(1.25);
 }
 
-body:not(.no-frosted) #chat-window:has(> #input.docked) > #messages {
+body:not(.no-frosted) #chat-window:has(#input.docked) > #messages {
     padding-bottom: calc(var(--floating-input-height) + 12px);
 }
 
@@ -299,7 +299,7 @@ body:where(:not(.no-frosted)) .message-wrapper .message.user:not(.pending)::befo
     opacity: 0.82;
 }
 
-body:where(:not(.no-frosted)) #messages .turn.prompt-pinned:not(.is-editing) > .message-wrapper.user > .message.user::before {
+body:where(:not(.no-frosted)) #messages .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user > .message.user::before {
     opacity: 0.6;
 }
 

@@ -124,7 +124,7 @@ Our own old features that must stay gone:
 | `channels/webui/ws_manager.py` | Ours holds the message queue. Add upstream's new events around it. `unregister_stream()` must still call `chat_namer.start()`. Both `stream_status` messages carry `model` |
 | `channels/webui/templates/chat/input.html` | Ours has the model and effort pickers. Button order is upstream's: stop, then send last |
 | `channels/webui/templates/chat/index.html`, `channels/webui/templates/chat/header.html` | Our desktop header, upstream's mobile header. Each is hidden on the other size |
-| `channels/webui/assets/css/sidebar.css` | Keep our tab shrinking for phones and our colours for `.item.active`. Keep our way of opening and closing it, see [Smoothness](#smoothness) |
+| `channels/webui/assets/css/sidebar.css` | Keep our tab shrinking for phones and our colours for `.item.active` |
 | `core/api.py` | Mostly rewritten here. Port upstream's fix by hand instead of taking the block |
 | `core/chat.py`, `core/toolcalls.py` | Keep our cancel handling and the `tools=` argument through every stream call. In the error check of `toolcalls.py`, keep our retry without pictures and the saved text around upstream's `throw_stream_error()` |
 | `core/config.py` | Keep the removed global model settings removed. If upstream changes the default of one, change it in `core/context.py` or `core/api.py` and in the placeholder in `settings/api.html` |
@@ -154,7 +154,6 @@ If upstream moves an extension slot, move the matching template in our user modu
 | Phone chat menu | `components/chat_menu.js`, `chat/chat_menu.css`, `chat/mobile_header.html` | after `650e1d3a` |
 | Phone fixes: sidebar, back button, tabs | `alpine-collapse.min.js`, `init.js`, `sidebar.css` | `88621129` `e1575407` `82fef6fc` |
 | Steady chat scrolling | `hold_place.js`, `base/ios_scroll.css`, `base/content_visibility.css`, `stores/ui.js` (`chatSettled()`, `watchUserScrolling()`, `_springTop()`), `stores/chat.js`, `directives/markdown.js` (`replaceHtml()`), `chat/index.html` | after `b735edee`, `87fece51`, `b96d7ce6`, `154642b6`, `2c33cb53` |
-| Smooth sidebar and pop-ups | See [Smoothness](#smoothness) | after `9979370a` |
 | Every device shows the model in use | `ws_manager.py` (`selected_model()`), `routes/models.py`, `services/websockets.js`, `components/model_switcher.js` (`showSelected()`) | after `b735edee` |
 | Safer updates from Settings | `update.sh`, `update.bat`, `core/manager.py`, `routes/system.py` | |
 | Bug fixes across the fork | API, models, images, Pi Coder, queue | `08e2067e` |
@@ -269,17 +268,6 @@ Every upstream file we touch. **New** means we added the file.
 | `pwa/icon-512.png` | Aegis helmet for the PC app |
 | `pwa/manifest.json` | Aegis name, colours and icons. Raise `?v=` here, in `index.html` and in `login.html` when an icon changes |
 
-### Smoothness
-
-What made the page stutter, so an update doesn't bring it back:
-
-- **`:has()` can make every small change dear.** Two kinds of rule made the browser style the whole chat again for each element a reply added (3 ms, 6 in the Aegis theme, now under 0.6). Don't write them, and change them when upstream adds one:
-  - A `:has()` rule that ends in `*` or in nothing but `:not(…)`, like `.turn:not(:has(.editing)) … *`. Upstream's `:not(:has(.editing))` in `window.css` and `frosted.css` is `:not(.is-editing)` here, a class `chat/index.html` sets.
-  - `[style]` or `:active` inside `:has()`. Use a class, or `[hidden]`.
-- **The sidebar moves by its width**, both ways, and the chat moves along. Upstream lets the chat jump. `index.html` gives `#sidebar` its width as `--sidebar-width`, and `.sidebar-shell` keeps that width while it moves, so its content is cut off instead of squeezed. The list and the panels stay in the page while the sidebar is closed (`sidebar.html`), they only fade. Phones keep upstream's slide.
-- **A variable on `<html>` styles the whole page again.** `--floating-input-height` is only set when the height has really changed.
-- **Nothing measures the page on every frame of a move.** The puppets and the cracks of the Aegis theme wait until the size has settled.
-
 ### WebUI scripts (`channels/webui/assets/js/`)
 
 | File | What we changed |
@@ -289,7 +277,7 @@ What made the page stutter, so an update doesn't bring it back:
 | `init.js` | Back-swipe guard acts only on the first history entry. Header height. Registers the image viewer. Calls `resumeChatSession()` right after `chat.load()`; `phone_alerts` relies on that order |
 | `multiline_input.js` | Detects extra lines from the text itself |
 | `components/chat_menu.js` | **New.** Phone chat menu |
-| `components/command_autocomplete.js` | Cleans up its listeners. Sets its position only when it has changed |
+| `components/command_autocomplete.js` | Cleans up its listeners |
 | `components/command_palette.js` | Loads models from `modelManager` |
 | `components/model_switcher.js` | Rewritten, 47 lines upstream and about 930 here. `modelManager` store and pickers. `showSelected()` shows a switch made on another device |
 | `components/settings.js` | Opens straight to a category. Knows which settings are per model |
@@ -309,11 +297,11 @@ What made the page stutter, so an update doesn't bring it back:
 | `stores/image_viewer.js` | **New.** Full-screen images |
 | `stores/keyboard.js` | Whitespace only. Take upstream's |
 | `stores/notify.js` | Aegis name |
-| `stores/settings.js` | Hides the `model` category, which now lives in API. Compares with the saved settings without Alpine following them, so Settings opens faster |
+| `stores/settings.js` | Hides the `model` category, which now lives in API |
 | `stores/stream.js` | Queue, tok/s and its popup, `pendingPrompts` |
 | `stores/system.js` | One update path for the app and modules |
 | `stores/theming.js` | Old theme names, fallback theme |
-| `stores/ui.js` | Scroll-to-bottom rewritten, stops as soon as you scroll. It follows a reply like a spring (`_springTop()`) instead of upstream's `_lerpHop()`, which starts every line with a jolt and on fast screens never quite reaches the end. `tapScrollToBottom()` for the down arrow, which also works while an iPhone is still gliding. `watchUserScrolling()` stops following a reply while a finger, a trackpad or a glide moves the chat. `chatSettled()` waits for that to end. `observeFloatingInput()` leaves the height alone while Pi or Monitoring cover the chat |
+| `stores/ui.js` | Scroll-to-bottom rewritten, stops as soon as you scroll. It follows a reply like a spring (`_springTop()`) instead of upstream's `_lerpHop()`, which starts every line with a jolt and on fast screens never quite reaches the end. `tapScrollToBottom()` for the down arrow, which also works while an iPhone is still gliding. `watchUserScrolling()` stops following a reply while a finger, a trackpad or a glide moves the chat. `chatSettled()` waits for that to end |
 | `stores/upload.js` | HTTP uploads with progress and retry |
 | `utils/command_registry.js` | Model commands from `modelManager`. `/clear` uses your command prefix |
 | `utils/shortcuts.js` | Whitespace only. Take upstream's |
@@ -323,7 +311,7 @@ What made the page stutter, so an update doesn't bring it back:
 | File | What we changed |
 |---|---|
 | `login.css` | Uses the saved theme. Logo |
-| `sidebar.css` | Phone tabs shrink from 44px to 28px so all fit. The open chat is mixed from the text colour, so it shows in every theme. Opens and closes smoothly, see [Smoothness](#smoothness) |
+| `sidebar.css` | Phone tabs shrink from 44px to 28px so all fit. The open chat is mixed from the text colour, so it shows in every theme |
 | `base/ios_scroll.css` | **New.** iPhone and iPad only: solid bars, and no `content-visibility` or `overflow-anchor` in the chat |
 | `base/content_visibility.css` | `.turn` can't shrink. Skipped turns were squeezed to 0px, so the chat's height changed by thousands of pixels while scrolling. An upstream bug, drop ours once they fix it |
 | `base/responsive.css` | Header spacing and settings toolbar on phones. 16px fields there, so iPhones don't zoom in. On touch screens a pinch or double tap no longer zooms the page (`touch-action` on `*`) |
@@ -331,15 +319,15 @@ What made the page stutter, so an update doesn't bring it back:
 | `chat/chat_menu.css` | **New.** Phone chat menu |
 | `chat/context_pill.css` | Cache hit rate |
 | `chat/custom_tool_views.css` | Image card |
-| `chat/frosted.css` | Floating glass header, applied to every `<header>`. User modules must not use that tag for their own bars. Keeps the border of the open chat. `.is-editing` instead of `:has(.editing)`, see [Smoothness](#smoothness) |
-| `chat/header.css` | **New.** Desktop chat header. Its height stays the same with and without the sidebar button |
+| `chat/frosted.css` | Floating glass header, applied to every `<header>`. User modules must not use that tag for their own bars. Keeps the border of the open chat |
+| `chat/header.css` | **New.** Desktop chat header |
 | `chat/input.css` | Model and effort pickers |
 | `chat/message_bubble.css` | Limits image size in replies |
 | `chat/mobile_header.css` | Style of the phone menu button |
 | `chat/prompt_processing.css` | Sliding bar when there is no progress figure |
 | `chat/queue.css` | **New.** Message queue |
 | `chat/upload.css` | Upload progress |
-| `chat/window.css` | Room for the floating header. `.is-editing` instead of `:has(.editing)`, see [Smoothness](#smoothness) |
+| `chat/window.css` | Room for the floating header |
 | `modals/command_palette.css` | No keyboard hints on phones |
 | `modals/image_viewer.css` | **New.** Full-screen images |
 | `modals/model_manager.css` | **New.** Model settings |
@@ -349,13 +337,13 @@ What made the page stutter, so an update doesn't bring it back:
 
 | File | What we changed |
 |---|---|
-| `index.html` | Aegis icons, asset versions. Sidebar shows even if the floating button is off. The sidebar's width is a variable, see [Smoothness](#smoothness) |
+| `index.html` | Aegis icons, asset versions. Sidebar shows even if the floating button is off |
 | `login.html` | Saved theme, `themeEffect` and `themeMode` on `<html>` for the animated themes, logo |
-| `sidebar.html` | Phone sidebar closes when you tap a chat that is replying. Its list and panels stay in the page while it is closed |
-| `chat/combined_block.html` | Steps with an image stay open. Class `shows-thinking` while the thoughts are on screen, for the Claude theme |
+| `sidebar.html` | Phone sidebar closes when you tap a chat that is replying |
+| `chat/combined_block.html` | Steps with an image stay open |
 | `chat/context_pill.html` | Cache hit rate |
 | `chat/header.html` | **New.** Desktop header with tok/s |
-| `chat/index.html` | Includes the header and queue. The down arrow calls `tapScrollToBottom()`. Uses `releasingPromptHeight`. `.older-turns` loads 30 screens ahead, 600px upstream. Class `is-editing` on the question being edited |
+| `chat/index.html` | Includes the header and queue. The down arrow calls `tapScrollToBottom()`. Uses `releasingPromptHeight`. `.older-turns` loads 30 screens ahead, 600px upstream |
 | `chat/input.html` | Model and effort pickers, queue text, send with files only |
 | `chat/message_buttons.html` | Handles a turn with no messages yet |
 | `chat/message_timestamp.html` | Handles a turn with no messages yet |
@@ -374,7 +362,7 @@ What made the page stutter, so an update doesn't bring it back:
 | `modals/settings/api.html` | **New.** Providers and models page |
 | `modals/settings/appearance.html` | Reloads the theme list when opened |
 | `modals/settings/fields.html` | Model refresh button is off while loading |
-| `modals/settings/index.html` | Shows the API page. Looks for unsaved changes once instead of three times |
+| `modals/settings/index.html` | Shows the API page |
 | `modals/settings/sidebar.html` | No `model` category. Uses `logoutWebUI()` |
 
 ### Built-in modules (`modules/`)

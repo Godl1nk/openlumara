@@ -59,9 +59,6 @@ function commandAutocomplete() {
 
             const wr = wrapper.getBoundingClientRect();
             const pr = input.getBoundingClientRect();
-            const position = [wr.left - pr.left, wr.width, pr.bottom - wr.top].join();
-            if (position === this._position) return;
-            this._position = position;
 
             this.$el.style.left = (wr.left - pr.left) + 'px';
             this.$el.style.width = wr.width + 'px';

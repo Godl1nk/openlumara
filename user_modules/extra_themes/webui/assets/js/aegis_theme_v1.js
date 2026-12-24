@@ -74,10 +74,7 @@
 
     const layer = (className, innerHTML = "") => Object.assign(document.createElement("div"), { className, innerHTML, ariaHidden: "true" });
 
-    let fade = null;
     function drawStone(page, chat, isStart) {
-        fade?.cancel();
-        fade = null;
         const { clientWidth: width, clientHeight: height } = page;
         const key = `${chat} ${isStart} ${width}x${Math.round(height / 120)}`;
         if (!width || key === drawnFor) return;
@@ -209,13 +206,9 @@
 
     function onResize(page, redraw) {
         let resizing = 0;
-        let width = 0;
-        new ResizeObserver(([{ contentRect }]) => {
+        new ResizeObserver(() => {
             clearTimeout(resizing);
             resizing = setTimeout(() => on && redraw(), 250);
-            // the cracks don't fit the new width: they fade out, and grow again once it has settled
-            if (width && width !== contentRect.width && mayMove() && stone) fade ??= stone.children[2].animate({ opacity: 0 }, { duration: 160, fill: "forwards" });
-            width = contentRect.width;
         }).observe(page);
     }
 

@@ -1,7 +1,7 @@
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 21:10 +08:00 harness:Claude */
 /* Aegis: cracked stone with gold in the cracks, thin gold line drawings, a Spartan warrior.
  * Built on the Claude theme, so only what differs is here. aegis_shapes_v1.js draws the cracks, the emblem and
- * the pillar, aegis_theme_v2.js puts them on the page; claude_working_v2.js has the words of the working line.
+ * the pillar, aegis_theme_v1.js puts them on the page; claude_working_v2.js has the words of the working line.
  * What moves all the time only moves, turns or fades, so the graphics card does it alone. Those moves use no
  * variables: working them out again for every frame of a reply costs more than the move. */
 @import url("custom-claude.css");
@@ -28,7 +28,7 @@
     --aegis-tone-3: #fbf0d2;
     --aegis-foil: linear-gradient(100deg, #d8b56a, #fff3cf 32%, #fffaf0 48%, #ecd092 68%, #d0a657);
     --aegis-gleam: #fffaf0;
-    /* gold with a light beside it, that aegis_theme_v2.js slides over */
+    /* gold with a light beside it, that aegis_theme_v1.js slides over */
     --aegis-leaf: linear-gradient(100deg, transparent 20%, var(--aegis-glint) 50%, transparent 80%) -150% 0 / 60% 100% no-repeat, var(--aegis-foil) 0 0 / 100% 100% no-repeat;
     --aegis-glint: #ffffff;
     --aegis-smoke: url("/ext-assets/extra_themes/img/aegis_smoke_dark_v1.webp");
@@ -673,7 +673,7 @@ html:not(.has-bg) #chat-window > .aegis-stone.is-start ~ mobile-header::after {
 }
 
 /* there is only room for both once the tutorial's card is closed */
-.tut-panel:not([style*="none"]) ~ :is(.aegis-emblem, .aegis-greeting) {
+.welcome-panel:has(> .tut-panel:not([style*="none"])) > :is(.aegis-emblem, .aegis-greeting) {
     display: none;
 }
 

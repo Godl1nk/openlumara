@@ -684,7 +684,7 @@
     </aside>
 
     <!-- one project -->
-    <main class="pi-project" :class="{ 'shows-ext': $store.piCoder.extensionsOpen }">
+    <main class="pi-project">
         <template x-if="$store.piCoder.extensionsOpen">{{ pi_extensions() }}</template>
         {# not a <header>: core floats every one of them as a small box #}
         <div class="pi-project-head">
