@@ -12,14 +12,25 @@ from urllib.parse import quote
 from fastapi import Response
 
 import channels.webui.api as webui
+import channels.webui.utils as webui_utils
 import core
-from core.api import MODEL_OPTION_DEFAULTS
 
 from . import extensions, runner
 
 # runner takes its extension code from extensions, so that one goes first
 extensions = reload(extensions)
 runner = reload(runner)
+
+# the original OpenLumara has no such list
+THINKING_PRESETS = getattr(core.api, "MODEL_OPTION_DEFAULTS", {}).get(
+    "thinking_effort", ("low", "medium", "high", "xhigh", "max"))
+
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 12:40 +08:00 harness:Claude
+# the original OpenLumara wraps every answer in JSON: let whole responses, such as files, through as they are
+if not hasattr(webui_utils, "wrap_in_json"):
+    webui_utils.wrap_in_json = webui_utils.api_result
+    webui_utils.api_result = lambda answer=None, success=True: (
+        answer if isinstance(answer, Response) else webui_utils.wrap_in_json(answer, success))
 
 
 class PiCoder(core.module.Module):
@@ -96,18 +107,12 @@ class PiCoder(core.module.Module):
         if active_runner is not None and chat_id:
             active_runner.unbind_chat(chat_id)
 
-    def _chat_id(self, chat=None) -> str:
-        target = chat if chat is not None else core.module.current_tool_chat.get()
-        if target is None:
-            return ""
-        if hasattr(target, "get"):
-            return str(target.get("id") or "")
-        return ""
+    def _chat_id(self, chat) -> str:
+        return str(chat.get("id") or "") if chat is not None and not chat.temporary else ""
 
-    async def _latest_user_prompt(self, chat=None) -> str:
+    async def _latest_user_prompt(self, chat) -> str:
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 19:34 +08:00 harness:Antigravity
-        target = chat if chat is not None else core.module.current_tool_chat.get()
-        messages = getattr(target, "messages", None)
+        messages = getattr(chat, "messages", None)
         if messages is None or not hasattr(messages, "get_last_message_with_role"):
             return ""
         idx = await messages.get_last_message_with_role("user")
@@ -149,7 +154,7 @@ class PiCoder(core.module.Module):
     def _thinking_options(model_entry) -> list[str]:
         """A model's thinking choices as the chat's thinking menu lists them: default, none, then its presets."""
         entry = model_entry if isinstance(model_entry, dict) else {}
-        standard = MODEL_OPTION_DEFAULTS["thinking_effort"]
+        standard = THINKING_PRESETS
         stored = entry.get("thinking_effort_options")
         presets = stored if isinstance(stored, list) else [*standard, entry.get("previous_thinking_effort")]
         options = ["default", "none"]
@@ -158,11 +163,10 @@ class PiCoder(core.module.Module):
             options.append(text.lower() if text.lower() in ("default", "none", *standard) else text)
         return list(dict.fromkeys(option for option in options if option))
 
-    def _model_entry(self, model_name: str):
-        api = getattr(self.manager, "API", None)
-        if not api or not hasattr(api, "find_provider_for_model"):
-            return None
-        return api.find_provider_for_model(model_name)[1]
+    def _provider_and_model(self, model_name: str):
+        """A model's provider and saved options. The original OpenLumara has neither."""
+        find = getattr(self.manager.API, "find_provider_for_model", None)
+        return find(model_name) if find else (None, None)
 
     def _default_model(self) -> str:
         api = getattr(self.manager, "API", None)
@@ -186,7 +190,7 @@ class PiCoder(core.module.Module):
         provider = None
         model_entry = None
         if api and target_model:
-            provider, model_entry = api.find_provider_for_model(target_model)
+            provider, model_entry = self._provider_and_model(target_model)
             if provider:
                 api_url = provider.get("url") or api_url
                 api_key = provider.get("key") or ""
@@ -315,9 +319,12 @@ class PiCoder(core.module.Module):
         }
 
     def _encode_ephemeral_screenshots(self, output: dict, opts: dict, max_images: int = 2) -> list[str]:
-        """Encode up to 2 workspace screenshots as compact ephemeral JPEGs for Aegis vision QA."""
+        """Encode up to 2 workspace screenshots as compact ephemeral JPEGs for the chat model's vision QA."""
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-17 18:55 +08:00 harness:Antigravity
         if not opts.get("enable_vision", True) or not isinstance(output, dict):
+            return []
+        # the original OpenLumara would send the model their raw data as text
+        if not hasattr(core.chat.Chat, "set_ephemeral_tool_images"):
             return []
         images = output.get("images") or []
         if not images:
@@ -403,6 +410,7 @@ class PiCoder(core.module.Module):
         session_id: str = "",
         new_session: bool = False,
         read_only: bool = False,
+        chat=None,
     ):
         """Autonomous coding agent/IDE. Omit task (default forwards user's raw prompt verbatim to Pi; never reword or append notes/commentary). Only set task if user explicitly asked you to plan or prior-turn context is needed. Auto-continues chat session unless new_session=true."""
         if getattr(self, "runner", None) is None:
@@ -410,14 +418,14 @@ class PiCoder(core.module.Module):
         try:
             resolved_task = (task or "").strip()
             if not resolved_task:
-                resolved_task = await self._latest_user_prompt()
+                resolved_task = await self._latest_user_prompt(chat)
             opts = self._runner_options()
             output = await self.runner.run_task(
                 task=resolved_task,
                 workspace=workspace,
                 session_id=session_id,
                 new_session=bool(new_session),
-                chat_id=self._chat_id(),
+                chat_id=self._chat_id(chat),
                 read_only=bool(read_only),
                 llm_target=self._resolve_llm_target(model_override=opts.get("model_override") or ""),
                 **opts,
@@ -430,7 +438,7 @@ class PiCoder(core.module.Module):
             return self.result(str(error), success=False)
 
     @core.module.tool
-    async def sessions(self):
+    async def sessions(self, chat=None):
         """List current chat's bound Pi session, resumable Pi sessions, active runs, and workspaces."""
         if getattr(self, "runner", None) is None:
             return self.result("Pi Coder module is not initialized.", success=False)
@@ -440,16 +448,16 @@ class PiCoder(core.module.Module):
                 configured_pi=opts["configured_pi"],
                 configured_root=opts["configured_root"],
                 allowed_paths_raw=opts["allowed_paths_raw"],
-                chat_id=self._chat_id(),
+                chat_id=self._chat_id(chat),
             )
         )
 
     @core.module.tool
-    async def attach(self, session_id: str = "", workspace: str = "", detach: bool = False):
+    async def attach(self, session_id: str = "", workspace: str = "", detach: bool = False, chat=None):
         """Bind existing Pi session or workspace to current chat (so follow-ups continue it), or detach=true for fresh session."""
         if getattr(self, "runner", None) is None:
             return self.result("Pi Coder module is not initialized.", success=False)
-        chat_id = self._chat_id()
+        chat_id = self._chat_id(chat)
         if not chat_id:
             return self.result("No active chat context available.", success=False)
         if detach:
@@ -607,11 +615,11 @@ class PiCoder(core.module.Module):
             store.job = None
 
     @core.module.command("pi", help="Show Pi Coder status, bound session, and workspaces", send_to_ai=False)
-    async def _cmd_pi(self, args: str = ""):
+    async def _cmd_pi(self, args: str = "", chat=None):
         if getattr(self, "runner", None) is None:
             return "Pi Coder is not initialized."
         opts = self._runner_options()
-        chat_id = self._chat_id()
+        chat_id = self._chat_id(chat)
         snap = self.runner.status_snapshot(
             configured_pi=opts["configured_pi"],
             configured_root=opts["configured_root"],
@@ -676,7 +684,7 @@ class PiCoder(core.module.Module):
         effort = "" if effort.lower() == "auto" else effort
         if effort and not opts["provider_override"]:
             target_model = opts["model_override"] or self._default_model()
-            if effort not in self._thinking_options(self._model_entry(target_model)):
+            if effort not in self._thinking_options(self._provider_and_model(target_model)[1]):
                 return self.result(f"'{effort}' is not one of {target_model}'s thinking options.", success=False)
         opts["thinking_level"] = "auto"
         if body.get("allow_bash") is False:
@@ -708,9 +716,9 @@ class PiCoder(core.module.Module):
 
     async def _chat_model_ids(self) -> list[str]:
         """Enabled, non-image model ids, as the chat model switcher offers them."""
-        api = getattr(self.manager, "API", None)
-        if api is None or not hasattr(api, "model_choices"):
-            return []
+        api = self.manager.API
+        if not hasattr(api, "model_choices"):  # the original OpenLumara
+            return await api.list_models()
         try:
             choices = await api.model_choices()
         except Exception:
@@ -730,7 +738,7 @@ class PiCoder(core.module.Module):
         # each model's thinking menu from the API settings; "current" is what auto follows
         thinking = {}
         for model_id in models:
-            model_entry = self._model_entry(model_id)
+            _, model_entry = self._provider_and_model(model_id)
             thinking[model_id] = {
                 "current": str((model_entry or {}).get("thinking_effort") or "default"),
                 "options": self._thinking_options(model_entry),

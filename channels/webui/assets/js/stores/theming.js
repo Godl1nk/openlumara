@@ -129,24 +129,6 @@ THEME_STORE = {
             if (label) root.style.setProperty('--button-text', label);
         }
 
-        // optional family-level effects (animated background layers). Themes
-        // without them keep the plain background and the effect layer is torn
-        // down by js/effects/theme_effects.js on the change event below.
-        const effects = (themeData.effects && themeData.effects.type && themeData.effects.type !== 'none')
-            ? themeData.effects
-            : null;
-        if (effects) {
-            root.dataset.themeEffect = String(effects.type);
-            root.dataset.themeEffectIntensity = String(effects.intensity ?? 1);
-            root.dataset.themeEffectTrail = String(effects.trail ?? 0);
-        } else {
-            delete root.dataset.themeEffect;
-            delete root.dataset.themeEffectIntensity;
-            delete root.dataset.themeEffectTrail;
-        }
-        window.dispatchEvent(new CustomEvent('theme-effect-changed', { detail: effects }));
-
-        // Switch code syntax highlighting theme based on mode
         const codeThemeLink = document.getElementById('code-theme');
         if (codeThemeLink) {
             codeThemeLink.href = effectiveMode === 'dark'
@@ -160,11 +142,6 @@ THEME_STORE = {
         this.family = family;
         this.mode = effectiveMode;
 
-        // expose the mode to CSS so sidecar theme styles can adapt to
-        // dark/light (used by effect themes with a transparent background)
-        document.documentElement.dataset.themeMode = effectiveMode;
-
-        // Persist
         localStorage.setItem('themeFamily', family);
         localStorage.setItem('themeMode', effectiveMode);
 

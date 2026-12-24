@@ -1,5 +1,5 @@
 # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 11:30 +08:00 harness:Antigravity
-"""Sandboxed Python data analysis, math, engineering and plotting runner for Aegis."""
+"""Sandboxed Python data analysis, math, engineering and plotting runner."""
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -10,11 +10,19 @@ from urllib.parse import quote
 from fastapi import Response
 
 import channels.webui.api as webui
+import channels.webui.utils as webui_utils
 import core
 
 from . import runner
 
 runner = reload(runner)
+
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 12:40 +08:00 harness:Claude
+# the original OpenLumara wraps every answer in JSON: let whole responses, such as files, through as they are
+if not hasattr(webui_utils, "wrap_in_json"):
+    webui_utils.wrap_in_json = webui_utils.api_result
+    webui_utils.api_result = lambda answer=None, success=True: (
+        answer if isinstance(answer, Response) else webui_utils.wrap_in_json(answer, success))
 
 
 class Analyst(core.module.Module):

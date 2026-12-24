@@ -15,8 +15,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import aiohttp
+from fastapi import Response
+from fastapi.responses import JSONResponse
 
 import channels.webui.api as webui
+import channels.webui.utils as webui_utils
 import core
 from . import hardware as _hardware
 from . import llama_swap as _llama_swap
@@ -45,6 +48,13 @@ TELEMETRY_ROWS = {
 TEXT_ROW_FIELDS = {"mount", "model", "disk"}
 HARDWARE_CACHE_TTL_SECONDS = 3
 VRAM_HOT_C = 95
+
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 12:40 +08:00 harness:Claude
+# the original OpenLumara wraps every answer in JSON: let whole responses, such as files, through as they are
+if not hasattr(webui_utils, "wrap_in_json"):
+    webui_utils.wrap_in_json = webui_utils.api_result
+    webui_utils.api_result = lambda answer=None, success=True: (
+        answer if isinstance(answer, Response) else webui_utils.wrap_in_json(answer, success))
 
 current_sample = ContextVar("monitoring_current_sample", default=None)
 
@@ -142,7 +152,7 @@ class Monitoring(core.module.Module):
         "collector_url": {
             "default": "",
             "type": "url",
-            "description": "Inference host /stats URL, for example http://10.66.66.2:8765/stats. Enter the token in the separate Collector token field.",
+            "description": "Inference host /stats URL, for example http://10.0.0.2:8765/stats. Enter the token in the separate Collector token field.",
         },
         "collector_wireguard": {
             "default": False,
@@ -206,11 +216,15 @@ class Monitoring(core.module.Module):
         if not self.config.get("llama_swap_logs"):
             self.llama_swap.close()
             return None
-        api = self.manager.API
-        provider, _ = api.find_provider_for_model(model)
-        provider = provider or core.config.get("api", {})
-        self.llama_swap.watch(provider.get("url"), provider.get("key"), api._ssl_ctx)
+        provider = self._provider(model)
+        self.llama_swap.watch(provider.get("url"), provider.get("key"), self.manager.API._ssl_ctx)
         return self.llama_swap
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 11:20 +08:00 harness:Claude
+    def _provider(self, model):
+        """The server behind this model. The original OpenLumara has one for all models, under `api`."""
+        find = getattr(self.manager.API, "find_provider_for_model", None)
+        return (find(model)[0] if find else None) or core.config.get("api", default={})
 
     def _attach_observer(self):
         if getattr(self, "observers", None):
@@ -260,8 +274,6 @@ class Monitoring(core.module.Module):
 
     @webui.route("snapshot", method="GET", admin_only=True)
     async def _route_snapshot(self, body=None, query=None):
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(
             {"success": True, "data": await self._snapshot(query=query)},
             headers={"Cache-Control": "no-store"},
@@ -269,8 +281,6 @@ class Monitoring(core.module.Module):
 
     @webui.route("collector-token", method="POST", admin_only=True)
     async def _route_collector_token(self, body=None, query=None):
-        from fastapi.responses import JSONResponse
-
         token = body.get("token") if isinstance(body, dict) else None
         if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{24,128}", token.strip()):
             return JSONResponse({"success": False, "message": "Enter a valid collector token."}, status_code=400)
@@ -302,8 +312,7 @@ class Monitoring(core.module.Module):
 
     @contextmanager
     def measure(self, source, model):
-        channel = core.module.current_tool_channel.get() or getattr(self.manager, "channel", None)
-        record = RequestSample(source or getattr(channel, "name", "internal"), model or self.manager.API.get_model())
+        record = RequestSample(source or getattr(self.channel, "name", "internal"), model or self.manager.API.get_model())
         self.active.add(record)
         try:
             yield record
@@ -479,8 +488,7 @@ class Monitoring(core.module.Module):
         api = self.manager.API
         model = api.get_model()
         engine = await self._read_llama_swap(model)
-        provider, _ = api.find_provider_for_model(model)
-        backend = (provider or {}).get("name") or ("llama.cpp router" if api._router_origin else "OpenAI-compatible")
+        backend = self._provider(model).get("name") or ("llama.cpp router" if api._router_origin else "OpenAI-compatible")
         window_start = time.time() - minutes * 60
         records = [record for record in self.requests if record.finished >= window_start]
         rows = [record.row for record in records]

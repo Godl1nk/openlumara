@@ -11,6 +11,31 @@
         return `${(size / (1024 * 1024)).toFixed(2)} MB`;
     };
 
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 11:45 +08:00 harness:Claude
+    // the light mode colours in our styles follow this; first in line, so nothing reads the old one
+    window.addEventListener("theme-changed", ({ detail }) => {
+        document.documentElement.dataset.themeMode = detail.mode;
+    }, true);
+
+    // The original OpenLumara cannot show pictures from a module: they need the header that only fetch() adds.
+    if (typeof isImageToolView !== "function") {
+        const pictures = new Map();
+        const loadPicture = async source => {
+            const response = await fetch(source);
+            return response.headers.get("content-type").startsWith("image/") ? URL.createObjectURL(await response.blob()) : null;
+        };
+        document.addEventListener("alpine:init", () => {
+            Alpine.directive("image-tool-file", (image, { expression }, { evaluate }) => { image.src = evaluate(expression); });
+        });
+        document.addEventListener("error", async ({ target }) => {
+            const source = target.src;
+            if (target.tagName !== "IMG" || !source.startsWith(location.origin + prefix + "plot")) return;
+            if (!pictures.has(source)) pictures.set(source, loadPicture(source).catch(() => null));
+            const picture = await pictures.get(source);
+            if (picture) target.src = picture;
+        }, true);
+    }
+
     document.addEventListener("alpine:init", () => {
         Alpine.store("analyst", {
             expanded: {},

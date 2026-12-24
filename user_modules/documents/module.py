@@ -13,6 +13,7 @@ from urllib.parse import quote
 from fastapi import Response
 
 import channels.webui.api as webui
+import channels.webui.utils as webui_utils
 import core
 
 from . import charts, formats, library, office, search
@@ -25,6 +26,13 @@ library = reload(library)
 
 DEFAULT_MAX_MB = getattr(formats, "DEFAULT_MAX_MB", 32)
 DEFAULT_MAX_BYTES = DEFAULT_MAX_MB * 1024 * 1024
+
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 12:40 +08:00 harness:Claude
+# the original OpenLumara wraps every answer in JSON: let whole responses, such as files, through as they are
+if not hasattr(webui_utils, "wrap_in_json"):
+    webui_utils.wrap_in_json = webui_utils.api_result
+    webui_utils.api_result = lambda answer=None, success=True: (
+        answer if isinstance(answer, Response) else webui_utils.wrap_in_json(answer, success))
 
 
 def decode_upload(value, max_bytes=DEFAULT_MAX_BYTES):
@@ -63,6 +71,9 @@ class Documents(core.module.Module):
         return max(1, min(256, configured)) * 1024 * 1024
 
     async def on_ready(self):
+        # the original OpenLumara cannot hand the model pictures from a tool
+        if not hasattr(core.chat.Chat, "set_ephemeral_tool_images") and "view" not in self.disabled_tools:
+            self.disabled_tools.append("view")
         max_bytes = self._max_bytes()
         if getattr(self, "_worker", None):
             if getattr(self, "library", None):
@@ -99,10 +110,12 @@ class Documents(core.module.Module):
         return await self._result(operation, *args, publish=getattr(channel, "name", None) == "webui")
 
     async def on_system_prompt(self):
+        view_hint = "" if "view" in self.disabled_tools else \
+            "Visual/scanned pages, charts, diagrams or slide/layout QA: documents_view. "
         return (
             "documents: create/read/view/edit PDF, DOCX, XLSX, PPTX, TXT/MD/CSV, PNG charts. "
             "Use for office docs, slide decks, spreadsheets. "
-            "Visual/scanned pages, charts, diagrams or slide/layout QA: documents_view. "
+            f"{view_hint}"
             "PDF/DOCX: Markdown+frontmatter. "
             "PPTX: Markdown(---) or JSON{theme:navy|midnight|forest|terracotta|editorial|minimal,slides:[{layout:title|section|content|two_column|metrics|quote,title,bullets,left,right,metrics,table,chart,image_id,notes}]}. "
             "XLSX: Markdown or JSON{sheets:[{name,rows,formats,merges,total_row,auto_filter,conditional_formats,chart,charts}]}. "

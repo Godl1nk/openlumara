@@ -59,6 +59,11 @@
             instead: nameFor(settings.puppet),
             get form() { return Alpine.store("settings").categories.user_modules.settings.puppets.value; },
 
+            // it comes in at the end of the page: put it above the settings
+            init() {
+                this.$nextTick(() => document.querySelector(".module-drilldown .section-desc").after(this.$el));
+            },
+
             title(choice) {
                 if (!this.shown) return "No puppet";
                 const name = this.shown[0].toUpperCase() + this.shown.slice(1);

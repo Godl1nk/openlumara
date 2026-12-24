@@ -8,6 +8,12 @@
     const format = (value, suffix = "", formatter = decimal) => valid(value) ? formatter.format(value) + suffix : "N/A";
     const duration = value => valid(value) && value >= 1000 ? format(value / 1000, " s") : format(value, " ms", integer);
 
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 11:45 +08:00 harness:Claude
+    // the light mode colours in our styles follow this; first in line, so nothing reads the old one
+    window.addEventListener("theme-changed", ({ detail }) => {
+        document.documentElement.dataset.themeMode = detail.mode;
+    }, true);
+
     const VIEWS = [
         { id: "overview", key: "1", label: "Overview" },
         { id: "gpu", key: "2", label: "GPU" },

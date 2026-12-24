@@ -13,6 +13,7 @@ import aiohttp
 from fastapi import Response
 
 import channels.webui.api as webui
+import channels.webui.utils as webui_utils
 import core
 
 from . import deep, engine
@@ -25,6 +26,13 @@ DEPTH_PRESETS = {
     "standard": {"max_rounds": 4, "min_rounds": 2, "max_urls_per_round": 3, "max_time": 240},
     "deep": {"max_rounds": 6, "min_rounds": 3, "max_urls_per_round": 4, "max_time": 420},
 }
+
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 12:40 +08:00 harness:Claude
+# the original OpenLumara wraps every answer in JSON: let whole responses, such as files, through as they are
+if not hasattr(webui_utils, "wrap_in_json"):
+    webui_utils.wrap_in_json = webui_utils.api_result
+    webui_utils.api_result = lambda answer=None, success=True: (
+        answer if isinstance(answer, Response) else webui_utils.wrap_in_json(answer, success))
 
 
 class Research(core.module.Module):
@@ -89,7 +97,8 @@ class Research(core.module.Module):
         api_url = core.config.get("api", "url") or ""
         api_key = core.config.get("api", "key") or ""
         ssl_ctx = api._ssl_ctx
-        if target_model:
+        # the original OpenLumara has one endpoint for all models
+        if target_model and hasattr(api, "find_provider_for_model"):
             provider, _ = api.find_provider_for_model(target_model)
             if provider:
                 api_url = provider.get("url") or api_url

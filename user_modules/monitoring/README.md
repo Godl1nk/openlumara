@@ -25,13 +25,13 @@ python3 hardware.py
 
 ### Existing WireGuard tunnel
 
-If the OpenLumara server and inference host already share a WireGuard network, run the collector on the inference host's tunnel IP. For example, with OpenLumara at `10.66.66.1` and the inference host at `10.66.66.2`, use the following command in place of `python3 hardware.py` above.
+If the OpenLumara server and inference host already share a WireGuard network, run the collector on the inference host's tunnel IP. For example, with OpenLumara at `10.0.0.1` and the inference host at `10.0.0.2`, use the following command in place of `python3 hardware.py` above.
 
 ```bash
-python3 hardware.py --bind 10.66.66.2 --allow-peer 10.66.66.1
+python3 hardware.py --bind 10.0.0.2 --allow-peer 10.0.0.1
 ```
 
-Set **Collector URL** to `http://10.66.66.2:8765/stats` and enable **Collector WireGuard** in Monitoring settings. Paste the collector token in the masked field directly below the URL and click **Save token**. The module uses the saved token immediately. `OPENLUMARA_MONITOR_TOKEN` on the OpenLumara server remains a fallback for existing setups. Verify that the route uses the WireGuard interface. If the inference host has a firewall, allow TCP 8765 only from the OpenLumara tunnel IP on that interface. Keep port 8765 off public port forwarding.
+Set **Collector URL** to `http://10.0.0.2:8765/stats` and enable **Collector WireGuard** in Monitoring settings. Paste the collector token in the masked field directly below the URL and click **Save token**. The module uses the saved token immediately. `OPENLUMARA_MONITOR_TOKEN` on the OpenLumara server remains a fallback for existing setups. Verify that the route uses the WireGuard interface. If the inference host has a firewall, allow TCP 8765 only from the OpenLumara tunnel IP on that interface. Keep port 8765 off public port forwarding.
 
 ### Ubuntu service
 
@@ -43,12 +43,13 @@ sudo install -d -m 0700 /etc/openlumara-monitor
 sudo install -m 0644 hardware.py /opt/openlumara-monitor/hardware.py
 sudo install -m 0644 openlumara-monitor.service /etc/systemd/system/openlumara-monitor.service
 sudo sh -c 'umask 077; test -s /etc/openlumara-monitor/token || python3 -c "import secrets; print(secrets.token_urlsafe(32))" > /etc/openlumara-monitor/token'
+printf 'MONITOR_BIND=10.0.0.2\nMONITOR_PEER=10.0.0.1\n' | sudo tee /etc/openlumara-monitor/network.conf
 sudo systemctl daemon-reload
 sudo systemctl enable --now openlumara-monitor.service
 systemctl is-active openlumara-monitor.service
 ```
 
-The unit defaults to collector `10.66.66.2` and OpenLumara peer `10.66.66.1`. Set `MONITOR_BIND` and `MONITOR_PEER` in `/etc/openlumara-monitor/network.conf` if your addresses differ. Transfer the token to the OpenLumara server over a trusted channel and configure it as described above.
+In `network.conf`, put your own addresses: `MONITOR_BIND` is the inference host, `MONITOR_PEER` is the OpenLumara server. Transfer the token to the OpenLumara server over a trusted channel and configure it as described above.
 
 ### SSH tunnel or HTTPS
 

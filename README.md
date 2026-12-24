@@ -71,7 +71,7 @@ Three effect themes ship with the fork, in **Settings → Appearance → Effects
 | **Wire** | Black room with a constellation mesh — depth, energy pulses along the links, and ripples thrown out by the cursor |
 
 Effect themes declare their animation in the theme JSON and are rendered on a single
-canvas layer by `assets/js/effects/theme_effects.js`. Everything pauses when the tab is
+canvas layer by the Extra Themes module (`theme_effects_v1.js`). Everything pauses when the tab is
 hidden, scales its particle count with the viewport, and is disabled entirely under
 `prefers-reduced-motion`. See [themes/README.md](channels/webui/themes/README.md) for
 the schema.

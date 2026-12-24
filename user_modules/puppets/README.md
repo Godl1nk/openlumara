@@ -28,7 +28,7 @@ All of them know `pizza` `cookie` `hungry` `good night` `sleepy` `fishing` `bubb
 
 | File | What it does |
 | --- | --- |
-| `webui/assets/js/cast_v1.js` | which puppet is on the message box, and the preview in the settings |
+| `webui/assets/js/cast_v2.js` | which puppet is on the message box, and the preview in the settings |
 | `webui/assets/js/engine_v4.js` | where a puppet stands, what it does and says; the same for all |
 | `webui/assets/js/props_v2.js` | what any puppet can hold or wear, made of blocks |
 | `webui/assets/css/base_v3.css` | blocks, moves of the whole body, speech bubble |

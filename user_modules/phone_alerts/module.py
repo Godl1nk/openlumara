@@ -103,7 +103,7 @@ class PhoneAlerts(core.module.Module):
             self._spawn(self._pushed(chat_id, message["content"]))
         elif kind in ("ask", "confirm", "wizard"):
             question = message.get("question") or message.get("prompt") or message.get("title")
-            self.send_alert("replies", "Aegis needs an answer", question, self._chat_path(chat_id), chat_id)
+            self.send_alert("replies", "The AI needs an answer", question, self._chat_path(chat_id), chat_id)
 
     def _spawn(self, work):
         task = asyncio.create_task(work)
@@ -154,8 +154,8 @@ class PhoneAlerts(core.module.Module):
     async def _send(self, title, text, path, tag, always):
         if not always and await self._someone_is_here():
             return
-        body = _plain(text) if self._option("show_text") else "Open Aegis to see it."
-        alert = {"title": _plain(title)[:80] or "Aegis", "body": body, "path": path, "tag": str(tag or uuid.uuid4().hex)}
+        body = _plain(text) if self._option("show_text") else "Open the app to see it."
+        alert = {"title": _plain(title)[:80] or "New alert", "body": body, "path": path, "tag": str(tag or uuid.uuid4().hex)}
         await asyncio.gather(*(self._deliver(device_id, alert) for device_id in list(self.saved["devices"])))
 
     async def _someone_is_here(self):
@@ -257,7 +257,7 @@ class PhoneAlerts(core.module.Module):
         if device_id not in self.saved["devices"]:
             return self.result("Alerts are not on for this device.", success=False)
         problem = await self._deliver(device_id, {
-            "title": "Aegis", "body": "Alerts work on this device.", "path": "/", "tag": "test"})
+            "title": "Phone alerts", "body": "Alerts work on this device.", "path": "/", "tag": "test"})
         return self.result(problem or "sent", success=not problem)
 
     @webui.route("options", method="POST")

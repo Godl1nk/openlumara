@@ -1,6 +1,6 @@
 // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 20:55 +08:00 harness:Claude
 /* Brings one puppet to a floor, such as the message box: where it stands, what it does and says, and
- * how you can play with it. cast_v1.js picks who it is. Its looks and character are in js/puppets/ and
+ * how you can play with it. cast_v2.js picks who it is. Its looks and character are in js/puppets/ and
  * css/puppets/, what it holds and wears in props_v2.js. README.md explains how to add one.
  * The stylesheets draw what is set here:
  *   data-act    one move (hop, wave, being held..), wins over a job

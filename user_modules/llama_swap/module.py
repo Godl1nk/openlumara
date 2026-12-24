@@ -37,13 +37,19 @@ class LlamaSwap(core.module.Module):
             base_path = base_path[:-3]
         return f"{parsed.scheme}://{parsed.netloc}{base_path}"
 
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 11:20 +08:00 harness:Claude
+    def _providers(self) -> list[dict]:
+        """Every configured provider. The original OpenLumara has one endpoint instead, under `api`."""
+        api = getattr(self.manager, "API", None)
+        return (api.get_providers() or []) if hasattr(api, "get_providers") else []
+
     def _candidate_targets(self) -> list[tuple[str, str]]:
         """Collect deduplicated (origin, api_key) candidates starting with explicit settings."""
         explicit_url = self._normalize_origin(self.config.get("router_url") or "")
         explicit_key = (self.config.get("api_key") or "").strip()
         if explicit_url:
-            if not explicit_key and getattr(self.manager, "API", None):
-                for provider in self.manager.API.get_providers() or []:
+            if not explicit_key:
+                for provider in self._providers():
                     if self._normalize_origin(provider.get("url") or "") == explicit_url:
                         explicit_key = (provider.get("key") or "").strip()
                         if explicit_key:
@@ -65,7 +71,7 @@ class LlamaSwap(core.module.Module):
         api = getattr(self.manager, "API", None)
         if api:
             active_model = api.get_model()
-            if active_model:
+            if active_model and hasattr(api, "find_provider_for_model"):
                 provider, _ = api.find_provider_for_model(active_model)
                 if provider:
                     add_candidate(provider.get("url") or "", provider.get("key") or "")
@@ -75,10 +81,9 @@ class LlamaSwap(core.module.Module):
 
         add_candidate(core.config.get("api", "url") or "", core.config.get("api", "key") or "")
 
-        if api:
-            for provider in api.get_providers() or []:
-                if provider.get("enabled", True) and not provider.get("is_image_provider", False):
-                    add_candidate(provider.get("url") or "", provider.get("key") or "")
+        for provider in self._providers():
+            if provider.get("enabled", True) and not provider.get("is_image_provider", False):
+                add_candidate(provider.get("url") or "", provider.get("key") or "")
 
         return candidates
 

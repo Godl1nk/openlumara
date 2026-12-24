@@ -967,6 +967,12 @@
         bodyObs.observe(document.body, { childList: true, subtree: true });
     }
 
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 11:45 +08:00 harness:Claude
+    // the light mode colours in our styles follow this; first in line, so nothing reads the old one
+    window.addEventListener("theme-changed", ({ detail }) => {
+        document.documentElement.dataset.themeMode = detail.mode;
+    }, true);
+
     document.addEventListener("alpine:init", () => {
         // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 10:30 +08:00 harness:Claude
         // x-html rewrites its element on every re-evaluation; this one only when the markup changed

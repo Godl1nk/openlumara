@@ -4,8 +4,7 @@
  * A theme family opts in from its JSON:
  *   "effects": { "type": "<name>", "intensity": 1, "trail": 0.08 }
  * Types: embers | stars | network | flow | warp | bokeh  (aurora is CSS-only)
- * The theming store publishes the choice via <html data-theme-effect> and a
- * 'theme-effect-changed' event.
+ * The choice is on <html data-theme-effect> and in the 'theme-effect-changed' event.
  *
  * Rendering is canvas-only (no layout work), pointer-interactive, paused
  * while the tab is hidden and disabled under prefers-reduced-motion.
@@ -731,6 +730,18 @@
         overlay = nextOverlay;
         if (!reduced.matches && !document.hidden) start();
     }
+
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 11:45 +08:00 harness:Claude
+    // the app only says which theme is on: tell the styles and the drawings what goes with it.
+    // First in line, so nothing reads the old one
+    window.addEventListener('theme-changed', ({ detail }) => {
+        const { dataset } = document.documentElement;
+        const effects = Alpine.store('theme').themeCache[detail.family].effects ?? null;
+        dataset.themeMode = detail.mode;
+        if (effects) dataset.themeEffect = effects.type;
+        else delete dataset.themeEffect;
+        window.dispatchEvent(new CustomEvent('theme-effect-changed', { detail: effects }));
+    }, true);
 
     window.addEventListener('theme-effect-changed', (event) => setEffect(event.detail));
     // a theme swap changes the accent colours: rebuild sprites and particles

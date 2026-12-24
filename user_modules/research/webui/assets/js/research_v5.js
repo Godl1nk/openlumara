@@ -5,6 +5,12 @@
     const url = (route, params = {}) => prefix + route + "?" + new URLSearchParams(params);
     const message = error => typeof error === "string" ? error : error?.message || "Research request failed.";
 
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 11:45 +08:00 harness:Claude
+    // the light mode colours in our styles follow this; first in line, so nothing reads the old one
+    window.addEventListener("theme-changed", ({ detail }) => {
+        document.documentElement.dataset.themeMode = detail.mode;
+    }, true);
+
     document.addEventListener("alpine:init", () => {
         Alpine.store("research", {
             expanded: {},
