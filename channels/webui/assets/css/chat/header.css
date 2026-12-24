@@ -17,6 +17,11 @@ header {
         margin-block: 6px;
     }
 
+    /* fits beside the rest: the header grew when the sidebar was hidden, and the chat jumped down */
+    .left > .menu-btn {
+        margin-block: 2px;
+    }
+
     .left {
         display: flex;
         align-items: center;

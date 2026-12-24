@@ -8,7 +8,7 @@
     <div class="step-content" x-md="{ message: step, live: false }"></div>
     {% endif %}
 </template>
-<div class="combined-block" :class="{collapsed: collapsed, expanded: !collapsed}"
+<div class="combined-block" :class="{collapsed: collapsed, expanded: !collapsed, 'shows-thinking': !collapsed && step.reasoning_live && step.reasoning_content?.trim() && !thinkingHidden}"
     {% if combined_stream %}
      x-data="{
                  displayMode: localStorage.getItem('stepDisplayMode') || 'default',

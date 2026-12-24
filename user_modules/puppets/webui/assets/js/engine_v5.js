@@ -821,11 +821,17 @@ function bringPuppet(firstName, { settings, findFloor, call, preview = false }) 
     }
 
     let fittedTo = "";
+    let fitTimer = 0;
+    // once the size has settled: measuring on every frame made the sidebar stutter
     const boxWatcher = new ResizeObserver(([{ contentRect }]) => {
         const size = `${contentRect.width} ${window.devicePixelRatio}`;
-        if (size === fittedTo || !body.offsetParent) return;
-        fittedTo = size;
-        fit();
+        clearTimeout(fitTimer);
+        if (size === fittedTo) return;
+        fitTimer = setTimeout(() => {
+            if (!body.offsetParent) return;
+            fittedTo = size;
+            fit();
+        }, 120);
     });
 
     function mount() {

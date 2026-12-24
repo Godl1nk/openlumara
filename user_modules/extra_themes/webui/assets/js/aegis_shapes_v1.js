@@ -1,6 +1,6 @@
 // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 21:40 +08:00 harness:Claude
 /* What the Aegis theme draws: cracks in the stone, emblems, the pillar, marching soldiers and embers.
- * Nothing here touches the page: aegis_theme_v1.js puts it there, custom-aegis.css colours and moves it. */
+ * Nothing here touches the page: aegis_theme_v2.js puts it there, custom-aegis.css colours and moves it. */
 (() => {
     let drawn = 0;
     const round = value => +value.toFixed(1);

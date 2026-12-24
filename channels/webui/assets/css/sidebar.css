@@ -1,7 +1,7 @@
 #sidebar {
-    flex: 0 0 288px;
-    width: 288px;
-    max-width: 288px;
+    flex: 0 0 var(--sidebar-width, 288px);
+    width: var(--sidebar-width, 288px);
+    max-width: var(--sidebar-width, 288px);
     box-sizing: border-box;
     display: flex;
     flex-direction: row;
@@ -9,7 +9,9 @@
     overflow: hidden;
     border-right: 1px solid var(--border-color);
 
-    transition: flex-basis 0.15s ease, width 0.15s ease;
+    /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 22:40 +08:00 harness:Claude */
+    --sidebar-move: 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: flex-basis var(--sidebar-move), width var(--sidebar-move), max-width var(--sidebar-move);
 }
 
 #sidebar.resizing {
@@ -42,12 +44,13 @@ html.has-bg:not(.bg-page) #chat-list {
     }
 
     &:hover::after,
-    body:has(.sidebar-resizer:active)::after {
+    #sidebar.resizing ~ &::after {
         background: color-mix(in srgb, var(--accent) 45%, transparent);
     }
 }
 
-body:has(.sidebar-resizer:active) {
+/* not body:has(…:active): the browser would check that again at every small change on the page */
+#main-wrapper:has(> #sidebar.resizing) {
     cursor: col-resize;
     user-select: none;
 }
@@ -73,23 +76,21 @@ body:has(.sidebar-resizer:active) {
     }
 }
 
-#sidebar.sidebar-slide-in {
-    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
-}
+/* the chat gets wider while the sidebar slides out. phones have their own slide below */
+@media (min-width: 1025px), (min-width: 769px) and (orientation: landscape) {
+    #sidebar:not(.collapsed):is(.sidebar-slide-in, .sidebar-slide-out) {
+        justify-content: flex-end;
+    }
 
-#sidebar.sidebar-slide-out {
-    transition: transform 0.28s cubic-bezier(0.4, 0, 0.6, 1);
-}
+    #sidebar:is(.sidebar-slide-start, .sidebar-slide-end) {
+        flex-basis: 0;
+        width: 0;
+        max-width: 0;
+    }
 
-#sidebar.sidebar-slide-start,
-#sidebar.sidebar-slide-end {
-    transform: translateX(-100%);
-}
-
-@media (prefers-reduced-motion: reduce) {
-    #sidebar.sidebar-slide-in,
-    #sidebar.sidebar-slide-out {
-        transition: none;
+    /* keeps its width while the sidebar moves: only the chat is laid out again, and nothing in here gets squeezed */
+    #sidebar .sidebar-shell {
+        flex: 1 0 calc(var(--sidebar-width, 288px) - 1px);
     }
 }
 
@@ -100,6 +101,22 @@ body:has(.sidebar-resizer:active) {
     min-width: 0;
     height: 100%;
     overflow: hidden;
+}
+
+.sidebar-shell > :not(.sidebar-tabbar) {
+    transition: opacity 0.18s ease, visibility 0.18s;
+}
+
+#sidebar.collapsed .sidebar-shell > :not(.sidebar-tabbar) {
+    visibility: hidden;
+    opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #sidebar,
+    .sidebar-shell > :not(.sidebar-tabbar) {
+        transition: none;
+    }
 }
 
 .sidebar-tabbar {

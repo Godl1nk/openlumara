@@ -111,16 +111,16 @@
 
         </div>
 
-        <div class="settings-footer">
-            <span class="unsaved" x-show="$store.settings.hasChanges">Unsaved changes</span>
+        <div class="settings-footer" x-data="{ unsaved: false }" x-effect="unsaved = $store.settings.hasChanges">
+            <span class="unsaved" x-show="unsaved">Unsaved changes</span>
             <div class="footer-buttons">
                 <button type="button" class="footer-btn reset"
                         @click="$store.settings.resetChanges()"
                         title="Revert all settings to the values from the last save. This does NOT restore the original defaults."
-                        :disabled="!$store.settings.hasChanges || $store.settings.loading">Revert</button>
+                        :disabled="!unsaved || $store.settings.loading">Revert</button>
                 <button type="button" class="footer-btn save"
                         @click="$store.settings.saveSettings()"
-                        :disabled="!$store.settings.hasChanges || $store.settings.loading">Save</button>
+                        :disabled="!unsaved || $store.settings.loading">Save</button>
             </div>
         </div>
 

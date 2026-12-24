@@ -75,7 +75,7 @@
         </div>
     </nav>
 
-<div id="chat-list" x-ref="chat-list" x-cloak x-show="$store.ui.sidebarTab === '' && ($store.ui.isMobile || !$store.ui.sidebarCollapsed)"
+<div id="chat-list" x-ref="chat-list" x-cloak x-show="$store.ui.sidebarTab === ''"
     @keydown.escape.window="$store.chat.clearChatSelection()" x-data="{
     tagPanel: false,
 
@@ -520,7 +520,7 @@
     {# the owning module's settings are exposed to the included panel as
        `module_config` (a loop-scoped set is visible to includes) #}
     {% set module_config = panel.config %}
-    <div class="sidebar-panel" x-show="$store.ui.sidebarTab === '{{ panel.module }}/{{ panel.name }}' && ($store.ui.isMobile || !$store.ui.sidebarCollapsed)" x-cloak>
+    <div class="sidebar-panel" x-show="$store.ui.sidebarTab === '{{ panel.module }}/{{ panel.name }}'" x-cloak>
         {% include panel.template %}
     </div>
     {% endfor %}

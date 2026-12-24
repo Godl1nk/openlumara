@@ -127,9 +127,7 @@
                 {% if config.get("enable_sidebar") %}
                     <section id="sidebar"
                         :class="{ 'collapsed': $store.ui.sidebarCollapsed && !$store.ui.isMobile, 'resizing': $store.ui.sidebarResizing }"
-                        :style="(!$store.ui.sidebarCollapsed && !$store.ui.isMobile)
-                            ? `flex-basis: ${$store.ui.sidebarWidth}px; width: ${$store.ui.sidebarWidth}px; max-width: ${$store.ui.sidebarWidth}px`
-                            : ''"
+                        :style="$store.ui.isMobile ? '' : `--sidebar-width: ${$store.ui.sidebarWidth}px`"
                         x-show="$store.ui.showSidebar"
                         x-transition:enter="sidebar-slide-in"
                         x-transition:enter-start="sidebar-slide-start"

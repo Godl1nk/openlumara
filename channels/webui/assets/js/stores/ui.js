@@ -259,6 +259,7 @@ UI_STORE = {
         if (!input) return;
 
         let lastHeight = -1;
+        let shownHeight = 0;
         let first = true;
 
         const update = () => {
@@ -266,7 +267,11 @@ UI_STORE = {
             if (height === lastHeight) return;
 
             lastHeight = height;
-            document.documentElement.style.setProperty('--floating-input-height', `${height}px`);
+            // it has none while a page covers the chat. setting it styles the whole page again
+            if (height && height !== shownHeight) {
+                shownHeight = height;
+                document.documentElement.style.setProperty('--floating-input-height', `${height}px`);
+            }
 
             if (!first && this.shouldScroll) {
                 this.forceScrollToBottom('messages');

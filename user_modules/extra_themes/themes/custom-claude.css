@@ -735,12 +735,13 @@ html.claude-theme-active .message-wrapper:has(> :is(.typing-indicator, .pp-promp
     transition: transform 0.2s var(--claude-ease);
 }
 
-.agent-chain:has(> .agent-chain-body:not([style*="display: none"])) > .agent-chain-header::after {
+/* never look at [style] inside :has(): then every small change on the page makes the browser check the whole chat */
+.agent-chain:has(> .agent-chain-body:not([hidden])) > .agent-chain-header::after {
     transform: rotate(90deg);
 }
 
 /* "Thinking.." goes while the thoughts themselves are on screen: the working line says it too */
-.agent-chain.is-streaming .combined-block.expanded:has(.thinking-label:not([style*="none"])):has(.reasoning-row:not([style*="none"])) > .header {
+.agent-chain.is-streaming .combined-block.shows-thinking > .header {
     display: none;
 }
 

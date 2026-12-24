@@ -22,7 +22,9 @@ SETTINGS_STORE = {
     systemPrompt: '',
 
     get hasChanges() {
-        return JSON.stringify(this.categories) !== JSON.stringify(this.originalCategories);
+        // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 23:20 +08:00 harness:Claude
+        // raw: Alpine following every value of both copies made Settings open slowly
+        return JSON.stringify(this.categories) !== JSON.stringify(Alpine.raw(this.originalCategories));
     },
 
     get sortedCategories() {
