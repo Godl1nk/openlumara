@@ -507,6 +507,17 @@ def _pdf_page_tables(page):
     return "\n\n".join(sections) if sections else page_text(page, sort=True)
 
 
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 17:10 +08:00 harness:Claude
+def page_as_read(content, location, tables=False):
+    """(page number, text) as read_pdf gives it to the model: as tables, or sorted by position with the next page."""
+    with open_pdf(content) as pdf:
+        if not 1 <= location <= len(pdf):
+            return []
+        if tables:
+            return [(location, _pdf_page_tables(pdf[location - 1]))]
+        return [(number, page_text(pdf[number - 1], sort=True)) for number in range(location, min(len(pdf), location + 1) + 1)]
+
+
 def _pdf_form_fields(pdf):
     fields = []
     for page_index, page in enumerate(pdf, 1):

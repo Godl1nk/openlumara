@@ -413,6 +413,7 @@ class Library:
         if not isinstance(wanted, list) or len(wanted) > MAX_PASSAGES:
             raise DocumentError(f"Check up to {MAX_PASSAGES} passages at once.")
         finders = {}
+        read_finders = {}
         results = []
         with closing(self.connect()) as connection:
             for item in wanted:
@@ -432,13 +433,27 @@ class Library:
                     finders[document_id] = sections, search.passage_finder(sections)
                 sections, find_passage = finders[document_id]
                 here = " ".join(text for place, text in sections if place == location)
-                match = find_passage(quote, location) if quote else None
+                if extension == "xlsx":
+                    quote = re.sub(r"\[=[^\]]*\]", "", quote).strip()
+                quoted = bool(search.letters(quote))
+                match = find_passage(quote, location) if quoted else None
+                # The model reads PDF pages in another word order than the index, and results of formulas it lacks.
+                for tables in {"pdf": (False, True), "xlsx": (True,)}.get(extension, ()) if quoted else ():
+                    if match:
+                        break
+                    key = document_id, location if extension == "pdf" else 0, tables
+                    if key not in read_finders:
+                        content = self.lookup(connection, document_id)["payload"]
+                        read_finders[key] = search.passage_finder(
+                            formats.page_as_read(content, location, tables) if extension == "pdf"
+                            else office.calculated_sheets(content, self.max_bytes))
+                    match = read_finders[key](quote, location)
                 unreadable = extension in formats.IMAGE_TYPES or connection.execute(
                     "SELECT 1 FROM scanned_pages WHERE document_id = ? AND location = ?", (document_id, location)
                 ).fetchone()
                 if match:
                     location, quote = match
-                elif not quote and formats.LOCATIONS.get(extension, "line") in {"paragraph", "line"}:
+                elif not quoted and formats.LOCATIONS.get(extension, "line") in {"paragraph", "line"}:
                     quote = here[:200]
                 if in_pages and extension == "docx":
                     pages, _, _ = self._page_sections(self.lookup(connection, document_id))
@@ -446,7 +461,7 @@ class Library:
                 results.append({
                     **document_info(rows[0]), "location": location or 1, "text": quote,
                     "location_name": formats.LOCATIONS.get(extension, "line"),
-                    "found": True if match else False if quote and (here or not unreadable) else None,
+                    "found": True if match else False if quoted and (here or not unreadable) else None,
                 })
         return {"passages": results}
 

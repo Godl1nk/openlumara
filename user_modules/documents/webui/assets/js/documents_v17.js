@@ -133,9 +133,8 @@
 
     // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 12:45 +08:00 harness:Claude
     // Only letters and digits are compared, so Markdown marks and table borders do not matter.
-    function passageRange(root, passage) {
+    function passageFinder(root) {
         const characters = text => text.matchAll(/[\p{L}\p{N}]/gu);
-        const wanted = Array.from(characters(passage), match => match[0].toLowerCase()).join("");
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         const places = [];
         let shown = "";
@@ -147,23 +146,29 @@
                 }
             }
         }
-        const start = wanted ? shown.indexOf(wanted) : -1;
-        if (start < 0) return null;
-        const [firstNode, firstOffset] = places[start];
-        const [lastNode, lastOffset, lastLength] = places[start + wanted.length - 1];
-        const range = document.createRange();
-        range.setStart(firstNode, firstOffset);
-        range.setEnd(lastNode, lastOffset + lastLength);
-        return range;
+        return passage => {
+            const wanted = Array.from(characters(passage), match => match[0].toLowerCase()).join("");
+            const start = wanted ? shown.indexOf(wanted) : -1;
+            if (start < 0) return null;
+            const [firstNode, firstOffset] = places[start];
+            const [lastNode, lastOffset, lastLength] = places[start + wanted.length - 1];
+            const range = document.createRange();
+            range.setStart(firstNode, firstOffset);
+            range.setEnd(lastNode, lastOffset + lastLength);
+            return range;
+        };
     }
 
     // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 16:45 +08:00 harness:Claude
-    // A quote can run on to the next page, then its beginning is marked.
+    // A quote can run on to the next page or along the cells of a table, then its longest piece is marked.
     function quoteRanges(root, quote) {
-        const words = quote.split(/\s+/);
-        for (let count = words.length; count >= Math.min(3, words.length); count--) {
-            const range = passageRange(root, words.slice(0, count).join(" "));
-            if (range) return [range];
+        const find = passageFinder(root);
+        const words = quote.split(/\s+/).slice(0, 40);
+        for (let count = words.length; count >= Math.min(2, words.length); count--) {
+            for (let first = 0; first + count <= words.length; first++) {
+                const range = find(words.slice(first, first + count).join(" "));
+                if (range) return [range];
+            }
         }
         return [];
     }
@@ -1294,7 +1299,7 @@
                     const terms = term.toLowerCase().split(/\s+/);
                     const pieces = withoutLinks.split(/[^\p{L}\p{N}\s]+/u).filter(piece => terms.some(word => piece.toLowerCase().includes(word)));
                     let range = null;
-                    for (const wanted of [passage, withoutLinks, ...pieces]) range ??= passageRange(preview, wanted);
+                    for (const wanted of [passage, withoutLinks, ...pieces]) range ??= passageFinder(preview)(wanted);
                     if (!range) return;
                     if (window.Highlight) CSS.highlights.set("docs-hit", new Highlight(range));
                     this.scrollToRange(range);
@@ -1449,10 +1454,14 @@
 
                 openFind() {
                     this.findOpen = true;
-                    this.$nextTick(() => {
-                        this.$refs.findInput?.focus();
-                        this.$refs.findInput?.select();
-                    });
+                    const input = this.$refs.findInput;
+                    const goThere = () => {
+                        input?.focus();
+                        input?.select();
+                    };
+                    goThere();
+                    // On a phone, and right after a file opens, the box only shows in the next frame.
+                    if (document.activeElement !== input) requestAnimationFrame(goThere);
                 },
 
                 closeFind() {

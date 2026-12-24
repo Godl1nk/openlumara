@@ -7,6 +7,7 @@ import io
 import json
 import math
 import re
+from contextlib import closing
 from html import escape
 from zipfile import BadZipFile, ZipFile
 
@@ -56,6 +57,8 @@ PPTX_THEMES = {
 
 MAX_PREVIEW_ROWS = 400
 MAX_PREVIEW_COLS = 40
+MAX_READ_ROWS = 120
+MAX_READ_COLS = 24
 CELL_REF_RE = re.compile(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]{0,5})")
 RANGE_REF_RE = re.compile(r"(?:'[^']+'!|[A-Za-z0-9_]+!)?\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?")
 XREF_RE = re.compile(
@@ -689,8 +692,8 @@ def read_xlsx(content, start=1, limit=4, query="", offset=0, rich=False, max_byt
         active_dims = (0, 0)
         embedded_charts = []
 
-        row_cap = MAX_PREVIEW_ROWS if rich else 120
-        col_cap = MAX_PREVIEW_COLS if rich else 24
+        row_cap = MAX_PREVIEW_ROWS if rich else MAX_READ_ROWS
+        col_cap = MAX_PREVIEW_COLS if rich else MAX_READ_COLS
         workbook_grids = _build_workbook_grids(wb_values, wb_formulas, row_cap, col_cap) if total_sheets > 1 else None
         for sheet_index in range(clamped_start, stop):
             name = sheet_names[sheet_index - 1]
@@ -736,6 +739,21 @@ def read_xlsx(content, start=1, limit=4, query="", offset=0, rich=False, max_byt
     finally:
         wb_values.close()
         wb_formulas.close()
+
+
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 16:55 +08:00 harness:Claude
+def calculated_sheets(content, max_bytes=formats.MAX_BYTES):
+    """(sheet number, text) as read_xlsx gives it to the model, with the results of formulas but without the formulas."""
+    with closing(open_xlsx(content, max_bytes=max_bytes, data_only=True, read_only=True)) as wb_values, \
+            closing(open_xlsx(content, max_bytes=max_bytes, read_only=True)) as wb_formulas:
+        grids = _build_workbook_grids(wb_values, wb_formulas, MAX_READ_ROWS, MAX_READ_COLS)
+        sheets = []
+        for number, name in enumerate(wb_formulas.sheetnames[:len(grids)], 1):
+            rows, _, _ = _sheet_rows_evaluated(None, None, MAX_READ_ROWS, MAX_READ_COLS, sheet_name=name, workbook_grids=grids)
+            sheet = wb_values[name]
+            columns = sheet.max_column or (len(rows[0]) if rows else 0)
+            sheets.append((number, _rows_to_text(name, rows, {}, sheet.max_row or len(rows), columns)))
+        return sheets
 
 
 def _coerce_excel_value(raw):

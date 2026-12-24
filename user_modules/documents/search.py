@@ -312,14 +312,15 @@ def passage_finder(sections):
         if found:
             return min(found, key=lambda place: abs(place - location)), quote
         # The model may have changed a word or two. Most of the quote, and every number in it, must still stand there.
-        if not numbers(quote) <= numbers_near(location):
+        quoted_numbers = numbers(quote)
+        if not quoted_numbers <= numbers_near(location):
             return None
         here = "".join(plain for place, plain in zip(places, texts) if place == location)
-        words = QUOTE_WORD.findall(quote)
+        words = [word for word in QUOTE_WORD.findall(quote) if letters(word)]
         for count in range(len(words) - 1, max(2, math.ceil(len(words) * QUOTE_SHARE) - 1), -1):
             for first in range(len(words) - count + 1):
                 part = "".join(words[first:first + count]).strip()
-                if letters(part) in here:
+                if letters(part) in here and numbers(part) == quoted_numbers:
                     return location, part
         return None
 
