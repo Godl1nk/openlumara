@@ -1,6 +1,10 @@
 {# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-11-29 19:35 +08:00 harness:Antigravity #}
 {% macro before_timestamp(ctx) %}
 {% if ctx.config.get("enable_admin_settings", true) %}
+<template x-if="turn.role === 'assistant'">
+    <span hidden x-effect="turn.final_messages?.map(message => message.content);
+        $nextTick(() => $store.documents.checkPassages($el.closest('.turn')))"></span>
+</template>
 <template x-for="file in $store.documents.outputs(turn)" :key="file.link">
     <div class="docs-output-row">
         <template x-if="$store.documents.isPicture(file.extension)">

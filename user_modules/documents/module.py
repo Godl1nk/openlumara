@@ -125,9 +125,26 @@ class Documents(core.module.Module):
         except formats.DocumentError as error:
             return self.result(str(error), success=False)
 
+    @property
+    def _in_webui(self):
+        return getattr(getattr(self, "channel", None), "name", None) == "webui"
+
     async def _save_tool_output(self, operation, *args):
-        channel = getattr(self, "channel", None)
-        return await self._result(operation, *args, publish=getattr(channel, "name", None) == "webui")
+        return await self._result(operation, *args, publish=self._in_webui)
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 16:30 +08:00 harness:Claude
+    def _cite(self, link, place="page"):
+        return f"cite each point: [{place} N]({link}/pN '4-8 exact words from there'), N = location"
+
+    async def _with_cite(self, operation, *args, **kwargs):
+        """Tell the model how to link its answer to the passage. Only the WebUI can open these links."""
+        answer = await self._result(operation, *args, **kwargs)
+        found = answer.get("content") if isinstance(answer, dict) and self._in_webui else None
+        if isinstance(found, dict) and found.get("documents"):
+            found["cite"] = self._cite("link")
+        elif isinstance(found, dict) and "id" in found:
+            found["cite"] = self._cite(f"#documents/{found['id'][:8]}", found.get("location_name", "page"))
+        return answer
 
     async def on_system_prompt(self):
         view_hint = "" if "view" in self.disabled_tools else \
@@ -146,20 +163,20 @@ class Documents(core.module.Module):
     async def list(self, query: str = "", offset: int = 0):
         """List saved documents. query searches names and contents, best first; hits give location for documents_read. Use next as next offset."""
         if query.strip():
-            return await self._result(self.library.search, query, offset, limit=8)
+            return await self._with_cite(self.library.search, query, offset, limit=8)
         return await self._result(self.library.list, offset)
 
     @core.module.tool
     async def read(self, document_id: str, start: int = 1, limit: int = 12, query: str = "", offset: int = 0,
                    published_revision: int = 0, tables: bool = False):
         """Read or search document by ID (pages/paragraphs/sheets/slides/lines). Set tables=true on PDFs for structured table extraction. Returns outline, PDF form_fields, DOCX tables on start=1."""
-        return await self._result(self.library.read, document_id, start, limit, query, offset,
-                                  published_revision=published_revision, tables=tables)
+        return await self._with_cite(self.library.read, document_id, start, limit, query, offset,
+                                     published_revision=published_revision, tables=tables)
 
     @core.module.tool
     async def view(self, document_id: str, start: int = 1, limit: int = 2, detail: str = "medium"):
         """Visually inspect rendered pages of PDF/DOCX/PPTX/XLSX or pictures with vision. Use for photos, scanned PDFs, diagrams, charts, P&IDs, or QAing created slides/docs. detail: low(896px), medium(1280px), high(1920px, max 2 pages)."""
-        return await self._result(self.library.view_pages, document_id, start, limit, detail)
+        return await self._with_cite(self.library.view_pages, document_id, start, limit, detail)
 
     @core.module.tool
     async def create(self, name: str, text: str):
@@ -220,6 +237,7 @@ class Documents(core.module.Module):
             f"{outline_line}"
             f"{visual_line}"
             "Use documents_read (tables=true for PDF tables), documents_view (vision for scans/diagrams/charts), or analyst_run(document_ids=...) for bulk extraction/export. Load tools via tools_load if needed.\n"
+            f"{self._cite('#documents/' + saved['id'][:8], preview['location_name'])}\n"
             f"Document excerpt:\n{excerpt or '[No selectable text in this excerpt.]'}"
         )}
 
@@ -245,6 +263,11 @@ class Documents(core.module.Module):
         query = query or {}
         return await self._result(self.library.page_layer, query.get("id"), query.get("page"),
                                   query.get("revision"), query.get("published_revision", 0))
+
+    @webui.route("passages", method="POST", admin_only=True)
+    async def _route_passages(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        return await self._result(self.library.passages, body.get("passages"), body.get("in_pages") is True)
 
     @webui.route("source", admin_only=True)
     async def _route_source(self, body=None, query=None):

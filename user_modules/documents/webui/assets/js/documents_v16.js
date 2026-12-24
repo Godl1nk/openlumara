@@ -2,6 +2,7 @@
 (() => {
     const prefix = "/api/ext/documents/";
     const documentLink = /^#documents\/([a-f0-9]{32})(?:\/([1-9][0-9]{0,8}))?$/;
+    const passageLink = /^#documents\/([a-f0-9]{8,32})(?:\/p?([1-9][0-9]{0,8}))?$/;
     const attachmentMarker = /^OpenLumara document ([a-f0-9]{32}) \| ([^\n]+)\n/;
     const defaultFileLimit = 32 * 1024 * 1024;
     const windowSize = 24;
@@ -156,6 +157,63 @@
         return range;
     }
 
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 16:45 +08:00 harness:Claude
+    // A quote can run on to the next page, then its beginning is marked.
+    function quoteRanges(root, quote) {
+        const words = quote.split(/\s+/);
+        for (let count = words.length; count >= Math.min(3, words.length); count--) {
+            const range = passageRange(root, words.slice(0, count).join(" "));
+            if (range) return [range];
+        }
+        return [];
+    }
+
+    // The AI links its points like [page 12](#documents/1a2b3c4d/p12 'exact words'). Quotes often hold
+    // quote marks themselves, which plain Markdown would not read as a link.
+    const passageMarkdown = /^\[([^[\]\n]{1,80})\]\(\s*<?#documents\/([a-f0-9]{8,32})(?:\/(p?)([1-9][0-9]{0,8}))?>?(?:\s+\\?["'“‘]([^]{1,600}?)\\?["'”’])?\s*\)/;
+    const attribute = text => text.replace(/[&<>"]/g, letter => `&#${letter.charCodeAt(0)};`);
+    marked.use({
+        extensions: [{
+            name: "documentPassage",
+            level: "inline",
+            start: source => source.search(/\[[^[\]\n]+\]\(\s*<?#documents\//),
+            tokenizer(source) {
+                const match = source.match(passageMarkdown);
+                if (!match) return;
+                const [raw, label, id, place, location = "", quote = ""] = match;
+                if (!place && !quote && id.length === 32) return; // a whole file or one of its versions
+                return {type: "documentPassage", raw, id, location, quote, tokens: this.lexer.inlineTokens(label)};
+            },
+            renderer({id, location, quote, tokens}) {
+                const words = attribute(quote.replace(/\s+/g, " ").trim());
+                return `<a class="docs-cite" href="#documents/${id}${location && "/p" + location}" title="${words}" data-quote="${words}">` +
+                    this.parser.parseInline(tokens) + "</a>";
+            },
+        }],
+    });
+
+    const readPassage = (link, quote = "") => {
+        const [, id, location] = link.match(passageLink);
+        return {id, location: Number(location || 0), text: quote};
+    };
+    const readCite = link => readPassage(link.getAttribute("href"), link.dataset.quote);
+    const checkedPassages = new Map();
+
+    function markCite(link, spot) {
+        const missing = !spot || spot.found === false;
+        link.classList.toggle("docs-cite-missing", missing);
+        if (missing) {
+            link.title = spot ? `These words were not found in ${spot.name}.` : "This file is not in Documents.";
+            return;
+        }
+        const place = `${spot.location_name} ${spot.location}`;
+        link.title = `${spot.name} · ${place}` + (spot.text ? `\n“${spot.text}”` : "");
+        const label = link.textContent.trim();
+        if (spot.found && /^[a-z]+ \d+$/i.test(label) && label.toLowerCase().startsWith(spot.location_name + " ")) {
+            link.textContent = label.replace(/\d+$/, spot.location);
+        }
+    }
+
     const requestedImages = new Set();
 
     async function downloadFile(id, name, publishedRevision = 0, original = false) {
@@ -179,9 +237,11 @@
     }
 
     function openHash() {
+        const documents = window.Alpine?.store("documents");
+        if (window.ADMIN_SETTINGS_DISABLED || !documents) return;
         const match = location.hash.match(documentLink);
-        if (!match || window.ADMIN_SETTINGS_DISABLED || !window.Alpine?.store("documents")) return;
-        window.Alpine.store("documents").open(match[1], Number(match[2] || 0));
+        if (match) documents.open(match[1], Number(match[2] || 0));
+        else if (passageLink.test(location.hash)) documents.openPassage(readPassage(location.hash));
     }
 
     const wordAssets = location.origin + "/ext-assets/documents/vendor/";
@@ -203,10 +263,36 @@
         Alpine.store("documents", {
             requested: null,
             draft: null,
-            async open(id = "", publishedRevision = 0) {
+            async open(id = "", publishedRevision = 0, spot = null) {
                 if (window.ADMIN_SETTINGS_DISABLED) return;
-                this.requested = id ? {id, publishedRevision} : null;
+                this.requested = id ? {id, publishedRevision, spot} : null;
                 await Alpine.store("ui").openModal("documents");
+            },
+            async openPassage(passage) {
+                try {
+                    const [spot] = (await simpleApiPost(prefix + "passages", {passages: [passage]})).passages;
+                    if (!spot) throw Error("This file is not in Documents.");
+                    await this.open(spot.id, 0, spot);
+                } catch (error) {
+                    Alpine.store("ui").toast(message(error));
+                }
+            },
+            // Finds out once per link whether its words really stand in the file.
+            async checkPassages(turn) {
+                const links = () => [...turn?.querySelectorAll("a.docs-cite") || []];
+                const key = link => JSON.stringify(readCite(link));
+                const unchecked = [...new Set(links().map(key))].filter(passage => !checkedPassages.has(passage)).slice(0, 60);
+                try {
+                    if (unchecked.length) {
+                        const {passages} = await simpleApiPost(prefix + "passages", {passages: unchecked.map(JSON.parse)});
+                        passages.forEach((spot, index) => checkedPassages.set(unchecked[index], spot));
+                    }
+                } catch {
+                    return; // They still work without the check.
+                }
+                for (const link of links()) {
+                    if (checkedPassages.has(key(link))) markCite(link, checkedPassages.get(key(link)));
+                }
             },
             metaLabel(file) {
                 return [
@@ -399,7 +485,7 @@
                         this.maxBytes = Math.min(256, Math.trunc(configuredMb)) * 1024 * 1024;
                     }
                     this.$watch("$store.documents.requested", requested => {
-                        if (requested) this.openDocument(requested.id, 1, requested.publishedRevision);
+                        if (requested) this.openRequested(requested);
                     });
                     this.start();
                     this.$nextTick(() => this.$el.focus());
@@ -409,7 +495,7 @@
                     const {requested, draft} = Alpine.store("documents");
                     const listed = this.loadLibrary();
                     if (requested) {
-                        await this.openDocument(requested.id, 1, requested.publishedRevision);
+                        await this.openRequested(requested);
                     } else if (draft?.id) {
                         await this.openDocument(draft.id);
                     } else if (draft) {
@@ -453,7 +539,7 @@
                     this.disconnectObservers();
                     this.clearPageCache();
                     if (window.Alpine?.store("documents")) Alpine.store("documents").requested = null;
-                    if (documentLink.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+                    if (location.hash.startsWith("#documents/")) history.replaceState(null, "", location.pathname + location.search);
                 },
 
                 disconnectObservers() {
@@ -846,7 +932,7 @@
                         if (cacheKey !== pageCacheKey) return;
                         const wanted = this.marked?.scrollTo || clamped;
                         if (wanted > 1) this.scrollToPage(wanted, "instant");
-                        else if (!this.matches) preview.scrollTop = 0;
+                        else if (!this.marked) preview.scrollTop = 0;
                     });
                     this.queuePageLoad(clamped);
                     if (clamped < this.totalPdfPages) this.queuePageLoad(clamped + 1);
@@ -978,8 +1064,8 @@
 
                 markPage(root, pageNumber) {
                     if (!window.Highlight || !root?.isConnected) return;
-                    const {term, loose, scrollTo} = this.marked || {};
-                    const ranges = term ? termRanges(root, term, loose) : [];
+                    const {term, loose, quote, page, scrollTo} = this.marked || {};
+                    const ranges = term ? termRanges(root, term, loose) : quote && page === pageNumber ? quoteRanges(root, quote) : [];
                     pageMarks.set(pageNumber, ranges);
                     CSS.highlights.set("docs-hit", new Highlight(...[...pageMarks.values()].flat()));
                     if (scrollTo !== pageNumber || !root.firstChild) return;
@@ -1077,7 +1163,7 @@
                         event.target.closest("form")?.requestSubmit();
                         return;
                     }
-                    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && this.view && this.sourceEdit === null) {
+                    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && this.view && !this.showingPicture && this.sourceEdit === null) {
                         event.preventDefault();
                         this.openFind();
                         return;
@@ -1153,13 +1239,43 @@
                     return terms.length ? text.split(new RegExp(`(${terms.join("|")})`, "gi")) : [text];
                 },
 
+                async openNear({id, extension}, location) {
+                    const fromTop = !isText(extension) || location <= textWindowSize;
+                    await this.openDocument(id, fromTop && extension !== "xlsx" ? 1 : location, 0);
+                    return this.view?.id === id && !this.failed;
+                },
+
+                // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 16:45 +08:00 harness:Claude
+                async openRequested({id, publishedRevision, spot}) {
+                    if (!spot) {
+                        await this.openDocument(id, 1, publishedRevision);
+                        return;
+                    }
+                    if (!await this.openNear(spot, spot.location)) return;
+                    this.closeMatches();
+                    try {
+                        if (this.showingPdfPages || this.showingPicture) {
+                            let {location, text} = spot;
+                            if (spot.extension === "docx") {
+                                [{location, text}] = (await simpleApiPost(prefix + "passages", {passages: [spot], in_pages: true})).passages;
+                            }
+                            this.marked = {quote: spot.found === false ? "" : text, page: location, scrollTo: location};
+                            if (this.showingPicture) this.markPages();
+                            else await this.openMatch({location});
+                        } else if (spot.text && spot.found !== false) {
+                            await this.openMatch(spot, spot.text);
+                        }
+                        if (spot.found === false) this.status("The quoted words were not found in this file. Check this point yourself.", true);
+                    } catch (error) {
+                        this.status(message(error), true);
+                    }
+                },
+
                 async openHit(file, hit) {
                     if (!this.discardEdit()) return;
                     this.sourceEdit = null;
                     const term = this.searched;
-                    const fromTop = !isText(file.extension) || hit.location <= textWindowSize;
-                    await this.openDocument(file.id, fromTop && file.extension !== "xlsx" ? 1 : hit.location, 0);
-                    if (this.view?.id !== file.id || this.failed) return;
+                    if (!await this.openNear(file, hit.location)) return;
                     this.needle = term;
                     if (this.showingPicture) {
                         this.marked = {term, loose: true, scrollTo: 1};
@@ -1699,4 +1815,10 @@
     });
     document.addEventListener("alpine:initialized", openHash);
     window.addEventListener("hashchange", openHash);
+    document.addEventListener("click", event => {
+        const link = event.target.closest?.("a.docs-cite");
+        if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        Alpine.store("documents").openPassage(readCite(link));
+    });
 })();

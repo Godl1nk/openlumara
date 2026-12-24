@@ -192,6 +192,22 @@
 .docs-hit:last-child { margin-bottom: 8px; }
 .docs-hit small { margin-inline-end: 5px; color: var(--accent); font-size: .72rem; text-transform: capitalize; }
 .docs-hit-term { color: var(--text-primary); font-weight: 650; }
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 16:45 +08:00 harness:Claude */
+#messages a.docs-cite {
+    padding: .12em .5em;
+    border: 1px solid color-mix(in srgb, var(--accent, #4f8ef7) 32%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent, #4f8ef7) 12%, transparent);
+    color: var(--text-primary);
+    font-size: .78em;
+    line-height: 1.4;
+    text-decoration: none;
+    white-space: nowrap;
+}
+#messages a.docs-cite:hover { background: color-mix(in srgb, var(--accent, #4f8ef7) 26%, transparent); }
+#messages a.docs-cite-missing { border-style: dashed; border-color: currentColor; background: none; color: var(--text-secondary); }
+#messages a.docs-cite-missing::after { content: " ?"; }
+@media (pointer: coarse) { #messages a.docs-cite { padding: .3em .75em; } }
 ::highlight(docs-hit) { background-color: color-mix(in srgb, var(--accent, #4f8ef7) 38%, transparent); }
 .docs-file-menu {
     position: absolute;

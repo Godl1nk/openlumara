@@ -20,6 +20,7 @@ from .formats import DocumentError
 
 FIELDS = "id, name, extension, revision, modified, length(content) AS size"
 MAX_REVISIONS_PER_DOC = 10
+MAX_PASSAGES = 60
 MAX_HISTORY_BYTES = 100 * 1024 * 1024
 MAX_PREVIEWS = 64
 MAX_PREVIEW_BYTES = 256 * 1024 * 1024
@@ -378,7 +379,8 @@ class Library:
         return pdf_bytes
 
     # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 21:50 +08:00 harness:Claude
-    def _find_in_pages(self, row, query, start, limit):
+    def _page_sections(self, row):
+        """The text of each page as (location, text), how many pages there are, and how many scans are unread."""
         latest = "latest_revision" not in row.keys() or row["latest_revision"] == row["revision"]
         if row["extension"] == "pdf" and latest:
             with closing(self.connect()) as connection:
@@ -395,10 +397,58 @@ class Library:
             if len(self.preview_texts) > 8:
                 self.preview_texts.popitem(last=False)
             sections, total = list(enumerate(texts, 1)), len(texts)
+        return sections, total, scans_waiting
+
+    def _find_in_pages(self, row, query, start, limit):
+        sections, total, scans_waiting = self._page_sections(row)
         found = search.find_in_pages(sections, query, start, limit)
         if scans_waiting:
             found["scans_waiting"] = scans_waiting
         return {**found, "total": total, "location_name": "page"}
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 16:20 +08:00 harness:Claude
+    def passages(self, wanted, in_pages=False):
+        """Where quotes stand in the latest files. None for a file that is gone.
+        found is None when there is nothing to compare: no quote, or a picture without readable words."""
+        if not isinstance(wanted, list) or len(wanted) > MAX_PASSAGES:
+            raise DocumentError(f"Check up to {MAX_PASSAGES} passages at once.")
+        finders = {}
+        results = []
+        with closing(self.connect()) as connection:
+            for item in wanted:
+                item = item if isinstance(item, dict) else {}
+                prefix = item.get("id")
+                location = integer(item.get("location") or 0, "location")
+                quote = text_value(item.get("text") or "", "quote", 2000).strip()
+                rows = connection.execute(
+                    f"SELECT {FIELDS} FROM documents WHERE id LIKE ? LIMIT 2", (prefix + "%",)
+                ).fetchall() if isinstance(prefix, str) and re.fullmatch(r"[a-f0-9]{8,32}", prefix) else []
+                if len(rows) != 1:
+                    results.append(None)
+                    continue
+                document_id, extension = rows[0]["id"], rows[0]["extension"]
+                if document_id not in finders:
+                    sections, _ = search.read_pages(connection, document_id, self.max_bytes)
+                    finders[document_id] = sections, search.passage_finder(sections)
+                sections, find_passage = finders[document_id]
+                here = " ".join(text for place, text in sections if place == location)
+                match = find_passage(quote, location) if quote else None
+                unreadable = extension in formats.IMAGE_TYPES or connection.execute(
+                    "SELECT 1 FROM scanned_pages WHERE document_id = ? AND location = ?", (document_id, location)
+                ).fetchone()
+                if match:
+                    location, quote = match
+                elif not quote and formats.LOCATIONS.get(extension, "line") in {"paragraph", "line"}:
+                    quote = here[:200]
+                if in_pages and extension == "docx":
+                    pages, _, _ = self._page_sections(self.lookup(connection, document_id))
+                    location, quote = search.passage_finder(pages)(quote if match else here[:200], 1) or (1, "")
+                results.append({
+                    **document_info(rows[0]), "location": location or 1, "text": quote,
+                    "location_name": formats.LOCATIONS.get(extension, "line"),
+                    "found": True if match else False if quote and (here or not unreadable) else None,
+                })
+        return {"passages": results}
 
     def _scanned_words(self, row, location, read_now=False):
         with closing(self.connect()) as connection:

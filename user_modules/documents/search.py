@@ -6,14 +6,19 @@ import math
 import re
 import sqlite3
 import threading
+from bisect import bisect_right
 from collections import Counter
 from contextlib import closing
+from functools import cache
 
 from . import formats, office, scans
 
 CATCH_UP_SECONDS = 4
 MAX_SCANS_PER_FILE = 500
 EASTERN_GAP = re.compile(r"(?<=[\u3040-\u30ff\u3400-\u9fff，。、；：！？]) (?=[\u3040-\u30ff\u3400-\u9fff，。、；：！？])")
+QUOTE_WORD = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]|[^\s\u3040-\u30ff\u3400-\u9fff]+\s*")
+QUOTE_SHARE = 0.6
+NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 MAX_FILE_CHARS = 4_000_000
 MAX_SHEET_ROWS = 5000
 MAX_TERMS = 12
@@ -263,6 +268,62 @@ def find_in_pages(sections, query, start, limit):
         "total_hits": sum(hits for _, hits in found),
         **({"loose": True} if loose else {}),
     }
+
+
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 16:20 +08:00 harness:Claude
+def letters(text):
+    """Only letters and digits, so line breaks, quote marks and Markdown don't matter."""
+    return "".join(filter(str.isalnum, text.casefold()))
+
+
+def numbers(text):
+    return {number.replace(",", "") for number in NUMBER.findall(text)}
+
+
+def passage_finder(sections):
+    """A function that says where a quote stands: (location, the words that match), or None."""
+    places, starts, texts = [], [], []
+    length = 0
+    for location, text in sections:
+        plain = letters(text)
+        places.append(location)
+        starts.append(length)
+        texts.append(plain)
+        length += len(plain)
+    whole = "".join(texts)
+
+    @cache
+    def numbers_near(location):
+        return numbers(" ".join(text for place, text in sections if place in (location, location + 1)))
+
+    def cuts_a_number(start, end):
+        return any(whole[max(0, edge - 1):edge + 1].isdecimal() and 0 < edge < length for edge in (start, end))
+
+    def find_passage(passage, location):
+        quote = max(re.split(r"…|\.{3,}", passage), key=len).strip()
+        wanted = letters(quote)
+        found = []
+        position = whole.find(wanted) if wanted else -1
+        while position >= 0:
+            place = places[bisect_right(starts, position) - 1]
+            if not cuts_a_number(position, position + len(wanted)) or numbers(quote) <= numbers_near(place):
+                found.append(place)
+            position = whole.find(wanted, position + 1)
+        if found:
+            return min(found, key=lambda place: abs(place - location)), quote
+        # The model may have changed a word or two. Most of the quote, and every number in it, must still stand there.
+        if not numbers(quote) <= numbers_near(location):
+            return None
+        here = "".join(plain for place, plain in zip(places, texts) if place == location)
+        words = QUOTE_WORD.findall(quote)
+        for count in range(len(words) - 1, max(2, math.ceil(len(words) * QUOTE_SHARE) - 1), -1):
+            for first in range(len(words) - count + 1):
+                part = "".join(words[first:first + count]).strip()
+                if letters(part) in here:
+                    return location, part
+        return None
+
+    return find_passage
 
 
 def find(connection, query, files):
