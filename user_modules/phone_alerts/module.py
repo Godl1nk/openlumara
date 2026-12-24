@@ -50,6 +50,7 @@ class PhoneAlerts(core.module.Module):
     dependencies = ["pywebpush==2.5.0"]
 
     async def on_ready(self):
+        self.disabled_tools = ["wants", "send_alert"]  # for other modules, not for the AI
         self.saved = core.storage.StorageDict("phone_alerts", "json", file_mode=0o600)
         if not self.saved.get("private_key"):
             number = ec.generate_private_key(ec.SECP256R1()).private_numbers().private_value

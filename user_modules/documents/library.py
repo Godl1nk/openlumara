@@ -129,7 +129,15 @@ class Library:
 
     @staticmethod
     def _upgrade(connection):
-        if connection.execute("PRAGMA user_version").fetchone()[0] >= 1:
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version >= 2:
+            return
+        if version == 1:
+            with connection:
+                # read Word files again, now with their text boxes
+                connection.execute("DELETE FROM text_index WHERE document_id IN "
+                                   "(SELECT id FROM documents WHERE extension = 'docx')")
+            connection.execute("PRAGMA user_version = 2")
             return
         with connection:
             # read every file again, now with its scanned pages
@@ -142,7 +150,7 @@ class Library:
                 "SELECT 1 FROM document_revisions AS kept WHERE kept.document_id = card.document_id "
                 "AND kept.revision = card.revision AND kept.content = card.content)"
             )
-        connection.execute("PRAGMA user_version = 1")
+        connection.execute("PRAGMA user_version = 2")
         with suppress(sqlite3.Error):
             connection.execute("VACUUM")
 
@@ -414,6 +422,7 @@ class Library:
             raise DocumentError(f"Check up to {MAX_PASSAGES} passages at once.")
         finders = {}
         read_finders = {}
+        page_finders = {}
         results = []
         with closing(self.connect()) as connection:
             for item in wanted:
@@ -453,15 +462,23 @@ class Library:
                 ).fetchone()
                 if match:
                     location, quote = match
-                elif not quoted and formats.LOCATIONS.get(extension, "line") in {"paragraph", "line"}:
+                page_match = None
+                if extension == "docx" and (in_pages or quoted and not match):
+                    if document_id not in page_finders:
+                        pages = []
+                        with suppress(DocumentError):
+                            pages, _, _ = self._page_sections(self.lookup(connection, document_id))
+                        page_finders[document_id] = search.passage_finder(pages)
+                    # Only the finished page has headers, page numbers and columns side by side.
+                    page_match = page_finders[document_id](quote, 1) if quoted else None
+                if not quoted and formats.LOCATIONS.get(extension, "line") in {"paragraph", "line"}:
                     quote = here[:200]
                 if in_pages and extension == "docx":
-                    pages, _, _ = self._page_sections(self.lookup(connection, document_id))
-                    location, quote = search.passage_finder(pages)(quote if match else here[:200], 1) or (1, "")
+                    location, quote = page_match or page_finders[document_id](here[:200], 1) or (1, "")
                 results.append({
                     **document_info(rows[0]), "location": location or 1, "text": quote,
                     "location_name": formats.LOCATIONS.get(extension, "line"),
-                    "found": True if match else False if quoted and (here or not unreadable) else None,
+                    "found": True if match or page_match else False if quoted and (here or not unreadable) else None,
                 })
         return {"passages": results}
 

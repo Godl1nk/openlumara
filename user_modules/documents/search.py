@@ -59,8 +59,9 @@ def file_sections(extension, content, max_bytes):
         yield 1, None
     elif extension == "docx":
         paragraphs = []
-        formats.paragraph_tree(formats.open_word(content, max_bytes=max_bytes), paragraphs)
-        yield from enumerate((paragraph.text for paragraph in paragraphs), 1)
+        word = formats.open_word(content, max_bytes=max_bytes)
+        formats.paragraph_tree(word, paragraphs)
+        yield from enumerate(formats.word_texts(word, paragraphs), 1)
     elif extension == "xlsx":
         with closing(office.open_xlsx(content, max_bytes=max_bytes, data_only=True, read_only=True)) as workbook:
             for number, sheet in enumerate(workbook.worksheets, 1):

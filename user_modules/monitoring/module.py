@@ -233,7 +233,7 @@ class Monitoring(core.module.Module):
         send, stream, request = api.send, api.send_stream, api._request
 
         async def observed_send(*args, **kwargs):
-            with self.measure(None, kwargs.get("model")) as record:
+            with self._measure(None, kwargs.get("model")) as record:
                 token = current_sample.set(record)
                 try:
                     return await send(*args, **kwargs)
@@ -242,7 +242,7 @@ class Monitoring(core.module.Module):
 
         async def observed_stream(*args, **kwargs):
             async with aclosing(stream(*args, **kwargs)) as events:
-                with self.measure(None, kwargs.get("model")) as record:
+                with self._measure(None, kwargs.get("model")) as record:
                     llama_swap = self._watch_llama_swap(record.row["model"])
                     server = llama_swap and llama_swap.root
                     async for token in events:
@@ -311,7 +311,7 @@ class Monitoring(core.module.Module):
         self.observers = {}
 
     @contextmanager
-    def measure(self, source, model):
+    def _measure(self, source, model):
         record = RequestSample(source or getattr(self.channel, "name", "internal"), model or self.manager.API.get_model())
         self.active.add(record)
         try:

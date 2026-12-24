@@ -54,6 +54,7 @@ LOCATIONS = {"pdf": "page", "docx": "paragraph", "xlsx": "sheet", "pptx": "slide
 PDF_LOCK = threading.RLock()  # PyMuPDF may only run in one thread at a time
 PAGE_UNITS = 10000
 MAX_PAGE_WORDS = 6000
+OLD_WORD_COPY = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
 SCAN_SIDE = 3000
 
 # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 21:10 +08:00 harness:Claude
@@ -294,6 +295,30 @@ def paragraph_tree(container, paragraphs):
             rows.append(cells)
         tree.append(rows)
     return tree
+
+
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 17:40 +08:00 harness:Claude
+def word_boxes(word, paragraphs):
+    """Text boxes and content blocks, which paragraph_tree skips, as (number of the paragraph they follow, paragraph)."""
+    numbers = {paragraph._p: number for number, paragraph in enumerate(paragraphs, 1)}
+    boxes = []
+    number = 1
+    for element in word.element.body.iter(qn("w:p")) if paragraphs else ():
+        if element in numbers:
+            number = numbers[element]
+        elif next(element.iterancestors(OLD_WORD_COPY), None) is None:
+            paragraph = Paragraph(element, word)
+            if paragraph.text.strip():
+                boxes.append((number, paragraph))
+    return boxes
+
+
+def word_texts(word, paragraphs):
+    """The text of each paragraph, together with the boxes that follow it."""
+    texts = [paragraph.text for paragraph in paragraphs]
+    for number, paragraph in word_boxes(word, paragraphs):
+        texts[number - 1] = f"{texts[number - 1]}\n{paragraph.text}".strip()
+    return texts
 
 
 def word_header_footer_paragraphs(word):
@@ -566,7 +591,7 @@ def read_document(extension, content, start=1, limit=4, query="", offset=0, rich
         paragraphs = []
         tree = paragraph_tree(word, paragraphs)
         result = read_units(
-            len(paragraphs), lambda index: paragraphs[index].text, start, limit, query, offset, rich,
+            len(paragraphs), word_texts(word, paragraphs).__getitem__, start, limit, query, offset, rich,
             whole_document_search=True, skip_blank=True,
             has_content_at=(lambda index: paragraph_has_content(paragraphs[index])) if rich else None,
         )
@@ -1519,7 +1544,8 @@ def edit_content(extension, content, action, location, find, text, max_bytes=MAX
         word = open_word(content, max_bytes=max_bytes)
         paragraphs = []
         paragraph_tree(word, paragraphs)
-        all_paragraphs = paragraphs + word_header_footer_paragraphs(word)
+        boxes = [paragraph for _, paragraph in word_boxes(word, paragraphs)]
+        all_paragraphs = paragraphs + boxes + word_header_footer_paragraphs(word)
         force_full_save = False
 
         if action == "append" and text.strip():
