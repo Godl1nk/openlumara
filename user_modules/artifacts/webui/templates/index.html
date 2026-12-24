@@ -1,14 +1,32 @@
 {# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 13:45 +08:00 harness:Antigravity #}
 {% macro below_page(ctx) %}
 {% if ctx.config.get("enable_admin_settings", true) %}
-<aside class="art-dock" x-data="artifactsDock" x-show="$store.artifacts.docked && item" x-cloak
-       aria-label="Docked artifact preview">
+<aside class="art-dock" :class="{'is-full': isFull}" x-data="artifactsDock" x-show="$store.artifacts.docked && item" x-cloak
+       aria-label="Docked artifact preview" @artifact-made.window="follow($event.detail)" @keydown.escape.window="isFull = false">
+    <div class="art-dock-resize" title="Drag to resize, double-click to reset"
+         @pointerdown.prevent="startResize($event)" @dblclick="resetWidth()"></div>
     <div class="art-dock-head">
         <div class="art-dock-title">
             <span class="art-kind-badge" :data-art-kind="item?.kind" x-text="item?.label"></span>
             <strong x-text="item?.title"></strong>
-            <small class="art-muted art-dock-rev" x-show="item" x-text="'Rev ' + item?.revision"></small>
-            <button type="button" class="art-button art-dock-close" title="Close side panel" aria-label="Close docked artifact"
+            <small class="art-muted art-dock-rev" x-show="revisions.length < 2" x-text="'Rev ' + item?.revision"></small>
+            <select class="art-button art-dock-rev" x-show="revisions.length > 1" aria-label="Version"
+                    @change="load(item.id, Number($event.target.value)).then(() => $event.target.value = item.revision)">
+                <template x-for="entry in revisions" :key="entry.revision">
+                    <option :value="entry.revision" :selected="entry.revision === item?.revision" x-text="revisionLabel(entry)"></option>
+                </template>
+            </select>
+            <button type="button" class="art-button art-icon" title="Reload the preview" aria-label="Reload the preview"
+                    x-show="mode !== 'code'" @click="reload()">{% include "svg/reload.svg" %}</button>
+            <button type="button" class="art-button art-icon art-dock-full" :aria-pressed="isFull"
+                    :title="isFull ? 'Leave full screen' : 'Full screen'" :aria-label="isFull ? 'Leave full screen' : 'Full screen'"
+                    @click="isFull = !isFull">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path x-show="!isFull" d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>
+                    <path x-show="isFull" d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/>
+                </svg>
+            </button>
+            <button type="button" class="art-button art-icon art-dock-close" title="Close side panel" aria-label="Close docked artifact"
                     @click="close()">&times;</button>
         </div>
         <div class="art-dock-actions">
@@ -26,11 +44,20 @@
             <button type="button" class="art-button art-btn-xs" @click="download()">Download</button>
         </div>
     </div>
+    <div class="art-dock-note" x-show="isOld">
+        <span>This is an older version.</span>
+        <button type="button" class="art-button art-btn-xs" @click="load(item.id)">Show latest</button>
+        <button type="button" class="art-button art-btn-xs art-primary" @click="restore()">Restore this one</button>
+    </div>
+    <div class="art-dock-note art-dock-problem" x-show="problems.length" role="status">
+        <span x-text="problems[0] + (problems.length > 1 ? ` (+${problems.length - 1} more)` : '')"></span>
+        <button type="button" class="art-button art-btn-xs art-primary" @click="askForFix()">Fix with AI</button>
+    </div>
     <div class="art-dock-body">
         <template x-if="item && mode === 'preview'">
             <div class="art-dock-preview">
                 <template x-if="item.kind === 'html'">
-                    <iframe class="art-frame" sandbox="allow-scripts" :srcdoc="htmlSrcdoc" title="Docked HTML preview"></iframe>
+                    <iframe class="art-frame" sandbox="allow-scripts allow-modals allow-forms" :srcdoc="htmlSrcdoc" title="Docked HTML preview"></iframe>
                 </template>
                 <template x-if="item.kind === 'svg'">
                     <iframe class="art-frame" sandbox="" :srcdoc="svgSrcdoc" title="Docked SVG preview"></iframe>

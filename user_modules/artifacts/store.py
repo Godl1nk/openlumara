@@ -52,6 +52,19 @@ CODE_EXTENSIONS = {
     "c": "c", "cpp": "cpp", "rust": "rs", "go": "go", "java": "java",
 }
 FIELDS = "id, title, kind, language, revision, modified, length(CAST(content AS BLOB)) AS size"
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 15:40 +08:00 harness:Claude
+EVERY_REVISION = """(
+    SELECT artifact_id, revision, modified, content FROM published_artifacts
+    UNION ALL SELECT artifact_id, revision, modified, content FROM artifact_revisions
+    UNION ALL SELECT id, revision, modified, content FROM artifacts
+)"""
+SCRIPT_TAG = re.compile(r"<script\b([^>]*)>(.*?)</script", re.I | re.S)
+SCRIPT_SOURCE = re.compile(r"""\bsrc\s*=\s*["']([^"']+)""", re.I)
+SCRIPT_IMPORT = re.compile(r"""\bimport\b(?:[^;'"()]*?\bfrom)?\s*\(?\s*["']([^"']+)""")
+# chat_visuals.js brings its own copy of these
+LOCAL_LIBRARY = re.compile(
+    r"^(three|chart\.js|d3|mermaid)(/|$)|/(three(\.js)?|chart\.js|d3|mermaid)([@/?]|$)|threejs\.org|d3js\.org|cdn\.tailwindcss\.com|@tailwindcss/browser|^(data|blob):",
+    re.I)
 
 
 class ArtifactError(ValueError):
@@ -111,6 +124,13 @@ def artifact_info(row):
     info["label"] = KIND_INFO[info["kind"]]["label"]
     info["link"] = f"#artifacts/{info['id']}"
     return info
+
+
+def scripts_that_cannot_load(html):
+    sources = set()
+    for attributes, code in SCRIPT_TAG.findall(html):
+        sources.update(SCRIPT_SOURCE.findall(attributes) or SCRIPT_IMPORT.findall(code))
+    return sorted(source for source in sources if not LOCAL_LIBRARY.search(source))
 
 
 def download_filename(title, kind, language=""):
@@ -178,6 +198,11 @@ class ArtifactStore:
             )
             info["published_revision"] = info["revision"]
             info["link"] += f"/{info['revision']}"
+            if info["kind"] == "html":
+                content = connection.execute("SELECT content FROM artifacts WHERE id = ?", (artifact_id,)).fetchone()["content"]
+                blocked = scripts_that_cannot_load(content)
+                if blocked:
+                    info["warning"] = "Broken preview: these scripts cannot load, there is no internet: " + ", ".join(blocked)
         return info
 
     def _snapshot_previous(self, connection, artifact_id):
@@ -199,8 +224,8 @@ class ArtifactStore:
             row = connection.execute(
                 "SELECT art.id, art.title, art.kind, art.language, saved.revision, saved.modified, "
                 "length(CAST(saved.content AS BLOB)) AS size, saved.content AS content, art.revision AS latest_revision "
-                "FROM published_artifacts AS saved JOIN artifacts AS art ON art.id = saved.artifact_id "
-                "WHERE art.id = ? AND saved.revision = ?",
+                f"FROM {EVERY_REVISION} AS saved JOIN artifacts AS art ON art.id = saved.artifact_id "
+                "WHERE art.id = ? AND saved.revision = ? LIMIT 1",
                 (artifact_id, published_revision),
             ).fetchone()
         else:
@@ -297,13 +322,12 @@ class ArtifactStore:
         with closing(self.connect()) as connection:
             row = self._lookup(connection, artifact_id)
             history = connection.execute(
-                "SELECT revision, modified, length(CAST(content AS BLOB)) AS size "
-                "FROM artifact_revisions WHERE artifact_id = ? ORDER BY revision DESC",
+                f"SELECT revision, MIN(modified) AS modified FROM {EVERY_REVISION} "
+                "WHERE artifact_id = ? GROUP BY revision ORDER BY revision DESC",
                 (artifact_id,),
             ).fetchall()
         return {
             "id": row["id"],
-            "current": row["revision"],
             "revisions": [dict(item) for item in history],
         }
 
@@ -313,13 +337,7 @@ class ArtifactStore:
             connection.execute("BEGIN IMMEDIATE")
             row = self._lookup(connection, artifact_id)
             self._check_revision(row, revision)
-            prev = connection.execute(
-                "SELECT content FROM artifact_revisions WHERE artifact_id = ? AND revision = ?",
-                (artifact_id, target),
-            ).fetchone()
-            if prev is None:
-                raise ArtifactError(f"Revision {target} is no longer stored.")
-            restored = prev["content"]
+            restored = self._lookup(connection, artifact_id, target)["content"]
             digest = hashlib.sha256(restored.encode("utf-8")).hexdigest()
             self._snapshot_previous(connection, artifact_id)
             connection.execute(

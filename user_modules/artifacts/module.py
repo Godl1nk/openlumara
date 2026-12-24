@@ -131,15 +131,6 @@ class Artifacts(core.module.Module):
         query = query or {}
         return await self._result(self.store.revisions, query.get("id"))
 
-    @webui.route("create", method="POST", admin_only=True)
-    async def _route_create(self, body=None, query=None):
-        body = body if isinstance(body, dict) else {}
-        self.store.max_bytes = self._max_bytes()
-        return await self._result(
-            self.store.create, body.get("title"), body.get("kind"), body.get("content", ""),
-            language=body.get("language", ""),
-        )
-
     @webui.route("update", method="POST", admin_only=True)
     async def _route_update(self, body=None, query=None):
         body = body if isinstance(body, dict) else {}

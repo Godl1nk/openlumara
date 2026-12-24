@@ -1,23 +1,30 @@
 # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 11:28 +08:00 harness:Antigravity
-"""Sandboxed Python data analysis & math runner with resource caps, network blocking and plot capture."""
+"""Keeps one sandboxed Python per chat (sandbox.py) and stores what each run made."""
 
+import base64
 import hashlib
+import io
 import json
 import os
 import re
+import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from uuid import uuid4
 
-DEFAULT_TIMEOUT_SEC = 15
-MAX_OUTPUT_CHARS = 16000
+MAX_SESSIONS = 3
+MAX_REPLY_BYTES = 1024 * 1024
+STOP_GRACE_SEC = 3
 MAX_PLOTS_PER_RUN = 6
+MAX_PLOTS_SHOWN_TO_MODEL = 3
 MAX_PLOT_BYTES = 8 * 1024 * 1024
 MAX_FILES_PER_RUN = 6
 MAX_FILE_BYTES = 16 * 1024 * 1024
@@ -35,260 +42,6 @@ EXPORT_MIMES = {
     "svg": "image/svg+xml; charset=utf-8",
 }
 DOC_IMPORTABLE_EXTS = {"csv", "tsv", "txt", "md", "xlsx", "docx", "pptx", "pdf"}
-
-CHILD_HARNESS = r'''
-import builtins
-import io
-import json
-import math
-import os
-import pathlib
-import sys
-import traceback
-
-try:
-    import resource
-except ImportError:
-    resource = None
-
-# openpyxl and python-pptx import urllib, http and socket. Opening a connection is refused below.
-BLOCKED_ROOTS = {
-    "requests", "aiohttp", "httpx", "websockets",
-    "ftplib", "smtplib", "poplib", "imaplib", "telnetlib", "xmlrpc", "paramiko",
-    "subprocess", "multiprocessing", "ctypes", "cffi", "pty", "termios", "fcntl",
-    "_ctypes", "_posixsubprocess", "webbrowser", "antigravity", "venv", "pip", "ensurepip", "distutils", "setuptools",
-}
-
-class _SandboxImportBlocker:
-    def find_spec(self, fullname, path=None, target=None):
-        root = fullname.split(".", 1)[0]
-        if root in BLOCKED_ROOTS:
-            raise ImportError(f"Module '{root}' is disabled in the Analyst sandbox.")
-        return None
-
-def _apply_limits(timeout_sec, max_mem_mb):
-    if resource is None:
-        return
-    try:
-        resource.setrlimit(resource.RLIMIT_CPU, (timeout_sec, timeout_sec + 1))
-    except (OSError, ValueError):
-        pass
-    try:
-        resource.setrlimit(resource.RLIMIT_FSIZE, (16 * 1024 * 1024, 16 * 1024 * 1024))
-    except (OSError, ValueError):
-        pass
-    try:
-        # Cap writable data/heap rather than virtual address space so numpy/matplotlib shared libs load cleanly
-        limit_bytes = max(256, int(max_mem_mb)) * 1024 * 1024
-        resource.setrlimit(resource.RLIMIT_DATA, (limit_bytes, limit_bytes))
-    except (OSError, ValueError):
-        pass
-
-# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 10:20 +08:00 harness:Claude
-BLOCKED_EVENTS = (
-    "socket.", "ctypes.", "subprocess.", "pty.", "webbrowser.", "os.system", "os.exec", "os.fork", "os.posix_spawn",
-    "os.spawn", "os.startfile", "os.kill", "signal.pthread_kill",
-)
-READ_EVENTS = {"os.listdir", "os.scandir"}
-WRITE_EVENTS = {
-    "os.remove", "os.rename", "os.mkdir", "os.rmdir", "os.chmod", "os.chown", "os.link", "os.symlink", "os.truncate",
-    "sqlite3.connect",
-}
-SYSTEM_READS = ("/usr/share", "/usr/lib", "/lib", "/lib64", "/etc/fonts", "/etc/localtime", "/etc/ld.so.cache", "/etc/mime.types", "/proc/cpuinfo")
-
-def _readable_roots(work_root):
-    candidates = [work_root, sys.prefix, sys.base_prefix, *(entry for entry in sys.path if entry), *SYSTEM_READS]
-    return {os.path.realpath(entry) for entry in candidates if os.path.exists(entry)}
-
-def _apply_landlock(work_root, readable):
-    """Let the Linux kernel enforce the file, program and TCP limits, so C libraries are covered too."""
-    if not sys.platform.startswith("linux"):
-        return
-    import ctypes
-    libc = ctypes.CDLL(None, use_errno=True)
-    create_ruleset, add_rule, restrict_self = 444, 445, 446
-    version = libc.syscall(create_ruleset, None, 0, 1)
-    if version < 1:
-        return
-    execute, write_file, read_file, read_dir, truncate = 1, 2, 4, 8, 1 << 14
-    rights = (1 << 13) - 1
-    if version >= 2:
-        rights |= 1 << 13
-    if version >= 3:
-        rights |= truncate
-
-    class Ruleset(ctypes.Structure):
-        _fields_ = [("files", ctypes.c_uint64), ("tcp", ctypes.c_uint64), ("scopes", ctypes.c_uint64)]
-
-    class PathRule(ctypes.Structure):
-        _pack_ = 1
-        _fields_ = [("rights", ctypes.c_uint64), ("directory", ctypes.c_int32)]
-
-    ruleset = Ruleset(rights, 3 if version >= 4 else 0, 3 if version >= 6 else 0)
-    size = 24 if version >= 6 else 16 if version >= 4 else 8
-    ruleset_fd = libc.syscall(create_ruleset, ctypes.byref(ruleset), size, 0)
-    if ruleset_fd < 0:
-        raise OSError(ctypes.get_errno(), "Could not create the sandbox")
-    grants = {root: read_file | read_dir for root in readable}
-    grants[work_root] = rights & ~execute
-    grants[os.devnull] = read_file | write_file
-    for path, allowed in grants.items():
-        if not os.path.isdir(path):
-            allowed &= read_file | write_file | truncate
-        path_fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
-        rule = PathRule(allowed, path_fd)
-        failed = libc.syscall(add_rule, ruleset_fd, 1, ctypes.byref(rule), 0)
-        os.close(path_fd)
-        if failed:
-            raise OSError(ctypes.get_errno(), f"Could not allow {path} in the sandbox")
-    no_new_privileges = 38
-    if libc.prctl(no_new_privileges, 1, 0, 0, 0) or libc.syscall(restrict_self, ruleset_fd, 0):
-        raise OSError(ctypes.get_errno(), "Could not start the sandbox")
-    os.close(ruleset_fd)
-
-def _harden(work_dir):
-    work_root = os.path.realpath(work_dir)
-    readable = _readable_roots(work_root)
-    _apply_landlock(work_root, readable)
-    realpath, fsdecode, separator, devnull = os.path.realpath, os.fsdecode, os.sep, os.devnull
-    write_flags = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
-
-    def inside(path, roots):
-        return any(path == root or path.startswith(root.rstrip(separator) + separator) for root in roots)
-
-    def guard(event, args):
-        if event.startswith(BLOCKED_EVENTS):
-            raise PermissionError(f"'{event}' is disabled in the Analyst sandbox.")
-        if event == "open":
-            writing = bool((args[2] or 0) & write_flags)
-        elif event in WRITE_EVENTS:
-            writing = True
-        elif event in READ_EVENTS:
-            writing = False
-        else:
-            return
-        paths = args[:2] if event in ("os.rename", "os.link") else args[:1]
-        for raw in paths:
-            if not isinstance(raw, (str, bytes, os.PathLike)) or raw in (devnull, ":memory:"):
-                continue
-            path = realpath(fsdecode(raw))
-            if writing and not inside(path, (work_root,)):
-                raise PermissionError("Writing outside the sandbox working directory is blocked.")
-            if not writing and not inside(path, readable):
-                raise PermissionError(f"Reading '{path}' is blocked in the Analyst sandbox.")
-
-    # Unlike a patched open(), an audit hook also sees pathlib, io and os.open, and cannot be removed.
-    sys.addaudithook(guard)
-
-def main():
-    work_dir = sys.argv[1]
-    timeout_sec = int(sys.argv[2])
-    max_mem_mb = int(sys.argv[3])
-    code_path = pathlib.Path(work_dir) / "_script.py"
-    out_dir = pathlib.Path(work_dir) / "outputs"
-    out_dir.mkdir(exist_ok=True)
-    os.chdir(work_dir)
-
-    source = code_path.read_text(encoding="utf-8")
-    _apply_limits(timeout_sec, max_mem_mb)
-
-    # Only pre-import matplotlib when the script uses plotting (~10x faster for non-plot scripts)
-    plt = None
-    wants_plot = any(token in source for token in ("matplotlib", "plt", "save_plot", "pyplot"))
-    if wants_plot:
-        try:
-            import matplotlib
-            matplotlib.use("Agg")
-            import matplotlib.pyplot as plt
-        except Exception:
-            plt = None
-
-    _harden(work_dir)
-    for mod_name in list(sys.modules):
-        if mod_name.split(".", 1)[0] in BLOCKED_ROOTS:
-            sys.modules.pop(mod_name, None)
-
-    sys.meta_path.insert(0, _SandboxImportBlocker())
-    real_import = builtins.__import__
-    def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
-        if level == 0 and name.split(".", 1)[0] in BLOCKED_ROOTS:
-            raise ImportError(f"Module '{name.split('.', 1)[0]}' is disabled in the Analyst sandbox.")
-        return real_import(name, globals, locals, fromlist, level)
-    builtins.__import__ = _safe_import
-
-    saved_plots = []
-    def save_plot(fig=None, name=""):
-        if plt is None and fig is None:
-            return
-        idx = len(saved_plots) + 1
-        safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(name or f"plot_{idx}.png")).strip("._-")
-        if not safe.lower().endswith(".png"):
-            safe = (safe or f"plot_{idx}") + ".png"
-        target = out_dir / safe
-        fig = fig or plt.gcf()
-        background = fig.get_facecolor()
-        fig.savefig(target, format="png", dpi=160, bbox_inches="tight", facecolor=background if background[3] else "#FFFFFF")
-        saved_plots.append(safe)
-        return str(target)
-
-    os.environ["INPUT_DIR"] = str(pathlib.Path(work_dir) / "inputs")
-    os.environ["OUTPUT_DIR"] = str(out_dir)
-
-    namespace = {
-        "__name__": "__main__",
-        "INPUT_DIR": str(pathlib.Path(work_dir) / "inputs"),
-        "OUTPUT_DIR": str(out_dir),
-        "save_plot": save_plot,
-        "math": math,
-    }
-
-    stdout_buf = io.StringIO()
-    stderr_buf = io.StringIO()
-    ok = True
-    old_out, old_err = sys.stdout, sys.stderr
-    sys.stdout, sys.stderr = stdout_buf, stderr_buf
-    try:
-        compiled = compile(source, "<analyst>", "exec")
-        exec(compiled, namespace)
-        if plt is not None:
-            for fig_num in plt.get_fignums():
-                fig = plt.figure(fig_num)
-                if fig.get_axes():
-                    save_plot(fig, f"figure_{fig_num}.png")
-            plt.close("all")
-    except BaseException:
-        ok = False
-        traceback.print_exc(file=stderr_buf)
-    finally:
-        sys.stdout, sys.stderr = old_out, old_err
-
-    # Discover PNG plots and exported data files written into outputs/
-    discovered = []
-    seen = set()
-    for folder in (out_dir, pathlib.Path(work_dir)):
-        for png in sorted(folder.glob("*.png")):
-            if png.name not in seen and png.is_file():
-                seen.add(png.name)
-                discovered.append(str(png))
-
-    exported = []
-    allowed_exts = {".csv", ".tsv", ".json", ".txt", ".md", ".xlsx", ".docx", ".pptx", ".pdf", ".svg"}
-    for item in sorted(out_dir.iterdir()):
-        if item.is_file() and item.suffix.lower() in allowed_exts and not item.name.startswith("_"):
-            exported.append(str(item))
-
-    summary = {
-        "ok": ok,
-        "stdout": stdout_buf.getvalue(),
-        "stderr": stderr_buf.getvalue(),
-        "plots": discovered[:6],
-        "files": exported[:6],
-    }
-    (pathlib.Path(work_dir) / "_result.json").write_text(json.dumps(summary), encoding="utf-8")
-
-if __name__ == "__main__":
-    main()
-'''
 
 
 class AnalystError(ValueError):
@@ -316,14 +69,178 @@ def _parse_doc_ids(raw):
     return [doc_id for doc_id in parts if re.fullmatch(r"[a-f0-9]{32}", doc_id)][:8]
 
 
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 14:40 +08:00 harness:Claude
+def read_output(path, max_bytes):
+    """The sandbox controls this folder, so never follow a link out of it."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb") as file:
+        return file.read(max_bytes + 1)
+
+
+def picture_for_model(png):
+    """A small copy of a chart, so looking at it costs the model few tokens."""
+    from PIL import Image
+    with Image.open(io.BytesIO(png)) as chart:
+        if chart.width * chart.height > 40_000_000:
+            return None
+        small, picture = chart.convert("RGB"), io.BytesIO()
+        small.thumbnail((768, 768))
+        small.save(picture, "JPEG", quality=80)
+    return "data:image/jpeg;base64," + base64.b64encode(picture.getvalue()).decode()
+
+
+class Session:
+    """A Python process that stays open, with its own folder, so later runs can build on earlier ones."""
+
+    def __init__(self, sessions_dir, font_cache, max_mem_mb):
+        self.root = Path(tempfile.mkdtemp(dir=sessions_dir))
+        self.inputs, self.outputs = self.root / "inputs", self.root / "outputs"
+        self.inputs.mkdir()
+        self.outputs.mkdir()
+        self.staged = {}
+        self.seen_outputs = {}
+        self.runs = 0
+        self.busy = False
+        self.stop_reason = ""
+        self.lock = threading.Lock()
+        self.expiry = None
+        environment = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": str(self.root),
+            "TMPDIR": str(self.root),
+            "TEMP": str(self.root),
+            "MPLCONFIGDIR": str(font_cache),
+            "MPLBACKEND": "Agg",
+            "OPENBLAS_NUM_THREADS": "2",
+            "OMP_NUM_THREADS": "2",
+            "PYTHONNOUSERSITE": "1",
+            "PYTHONUTF8": "1",
+            **{key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR") if key in os.environ},
+        }
+        self.process = subprocess.Popen(
+            [sys.executable, "-I", str(Path(__file__).with_name("sandbox.py")), str(self.root), str(max_mem_mb)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=environment, cwd=self.root,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+    def stage(self, documents):
+        names = []
+        for document in documents:
+            version, name = self.staged.get(document["id"], (None, None))
+            if version != document["revision"]:
+                name = re.sub(r"[^A-Za-z0-9._ -]+", "_", document["name"]).strip() or f"{document['id']}.bin"
+                if any(name == used for _version, used in self.staged.values()):
+                    name = f"{document['id'][:6]}_{name}"
+                target = self.inputs / name
+                target.unlink(missing_ok=True)
+                with target.open("xb") as file:
+                    file.write(document["content"])
+                self.staged[document["id"]] = (document["revision"], name)
+            names.append({"id": document["id"], "name": name})
+        return names
+
+    def interrupt(self, reason):
+        """Stop the running code, but keep the process and its variables if it listens."""
+        self.stop_reason = reason
+        if os.name == "nt":
+            self.process.kill()
+            return
+        self.process.send_signal(signal.SIGINT)
+        force = threading.Timer(STOP_GRACE_SEC, self._kill_if_running, [self.runs])
+        force.daemon = True
+        force.start()
+
+    def _kill_if_running(self, run_number):
+        if self.busy and self.runs == run_number:
+            self.process.kill()
+
+    def execute(self, code, timeout_sec):
+        self.runs += 1
+        self.stop_reason = ""
+        self.busy = True
+        if self.runs == 1:
+            self.process.stdout.readline()  # starting up does not count towards the limit
+        timeout = threading.Timer(timeout_sec, self.interrupt, [f"it passed the {timeout_sec}s limit"])
+        timeout.daemon = True
+        timeout.start()
+        reply = b""
+        try:
+            self.process.stdin.write(json.dumps({"code": code, "timeout": timeout_sec}).encode() + b"\n")
+            self.process.stdin.flush()
+            reply = self.process.stdout.readline(MAX_REPLY_BYTES)
+        except (OSError, ValueError):
+            pass
+        finally:
+            timeout.cancel()
+            self.busy = False
+        if not reply.endswith(b"\n"):
+            self.process.kill()
+            exit_code = self.process.wait()
+            reason = f"Stopped: {self.stop_reason}." if self.stop_reason else f"Python ended unexpectedly (code {exit_code})."
+            return {"ok": False, "stdout": "", "stderr": f"{reason} Its variables are gone."}
+        result = json.loads(reply)
+        if self.stop_reason and not result["ok"]:
+            result["stderr"] = f"Stopped: {self.stop_reason}. Variables set before that are kept.\n" + result["stderr"]
+        return result
+
+    def new_outputs(self):
+        """PNG plots and exported files that are new or changed since the last run."""
+        plots, files, skipped = [], [], []
+        for folder in (self.outputs, self.root):
+            for entry in sorted(os.scandir(folder), key=lambda entry: entry.name):
+                if entry.name.startswith("_") or not entry.is_file(follow_symlinks=False):
+                    continue
+                details = entry.stat(follow_symlinks=False)
+                version = (details.st_mtime_ns, details.st_size)
+                if self.seen_outputs.get(entry.path) == version:
+                    continue
+                self.seen_outputs[entry.path] = version
+                extension = Path(entry.name).suffix.lower().removeprefix(".")
+                if extension == "png" and len(plots) < MAX_PLOTS_PER_RUN:
+                    content = read_output(entry.path, MAX_PLOT_BYTES)
+                    if content.startswith(b"\x89PNG\r\n\x1a\n") and len(content) <= MAX_PLOT_BYTES:
+                        plots.append((entry.name, content))
+                        continue
+                elif extension in EXPORT_MIMES and folder == self.outputs and len(files) < MAX_FILES_PER_RUN:
+                    content = read_output(entry.path, MAX_FILE_BYTES)
+                    if len(content) <= MAX_FILE_BYTES:
+                        files.append((entry.name, extension, EXPORT_MIMES[extension], content))
+                        continue
+                if folder == self.outputs:
+                    skipped.append(entry.name)
+        return plots, files, skipped
+
+    def close(self):
+        if self.expiry:
+            self.expiry.cancel()
+        self.process.kill()
+        self.process.wait()
+        self.process.stdout.close()
+        try:
+            self.process.stdin.close()
+        except OSError:
+            pass
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
 class AnalystRunner:
-    def __init__(self, data_root, timeout_sec=DEFAULT_TIMEOUT_SEC, max_mem_mb=1024):
-        self.data_root = Path(data_root)
+    # the module fills these in from its settings
+    timeout_sec = 15
+    max_mem_mb = 1024
+    keep_minutes = 10
+    storage_mb = 2048
+
+    def __init__(self, data_root):
+        self.data_root = Path(data_root).resolve()
         self.store_dir = self.data_root / "analyst"
-        self.store_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path = self.store_dir / "analyst.sqlite3"
-        self.timeout_sec = max(3, min(60, int(timeout_sec or DEFAULT_TIMEOUT_SEC)))
-        self.max_mem_mb = max(256, min(4096, int(max_mem_mb or 1024)))
+        self.sessions_dir = self.store_dir / "sessions"
+        self.font_cache = self.store_dir / "fonts"
+        shutil.rmtree(self.sessions_dir, ignore_errors=True)
+        for folder in (self.sessions_dir, self.font_cache):
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.sessions = {}
+        self.sessions_lock = threading.Lock()
         with closing(self.connect()) as connection:
             connection.execute("PRAGMA journal_mode = WAL")
             connection.execute("PRAGMA synchronous = NORMAL")
@@ -358,6 +275,8 @@ class AnalystRunner:
                     content BLOB NOT NULL
                 )
             """)
+            for table in ("plots", "output_files"):
+                connection.execute(f"CREATE INDEX IF NOT EXISTS {table}_by_run ON {table}(run_id)")
 
     def connect(self):
         connection = sqlite3.connect(self.path, timeout=5)
@@ -365,35 +284,68 @@ class AnalystRunner:
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
 
-    def _stage_documents(self, inputs_dir, doc_ids):
-        staged = []
-        if not doc_ids:
-            return staged
+    def _load_documents(self, doc_ids):
         docs_db = self.data_root / "documents" / "library.sqlite3"
-        if not docs_db.is_file():
-            return staged
-        with closing(sqlite3.connect(f"file:{docs_db}?mode=ro", uri=True, timeout=3)) as doc_conn:
-            doc_conn.row_factory = sqlite3.Row
-            total_staged = 0
+        if not doc_ids or not docs_db.is_file():
+            return []
+        documents = []
+        with closing(sqlite3.connect(f"file:{docs_db}?mode=ro", uri=True, timeout=3)) as connection:
+            connection.row_factory = sqlite3.Row
             for doc_id in doc_ids:
-                row = doc_conn.execute(
-                    "SELECT id, name, content FROM documents WHERE id = ?", (doc_id,)
-                ).fetchone()
-                if not row:
-                    continue
-                payload = bytes(row["content"])
-                if total_staged + len(payload) > 48 * 1024 * 1024:
-                    raise AnalystError("Mounted documents exceed the 48 MiB sandbox input limit.")
-                total_staged += len(payload)
-                safe_name = re.sub(r"[^A-Za-z0-9._ -]+", "_", row["name"]).strip() or f"{doc_id}.bin"
-                target = inputs_dir / safe_name
-                if target.exists():
-                    target = inputs_dir / f"{doc_id[:6]}_{safe_name}"
-                target.write_bytes(payload)
-                staged.append({"id": row["id"], "name": target.name})
-        return staged
+                row = connection.execute("SELECT id, name, revision, content FROM documents WHERE id = ?", (doc_id,)).fetchone()
+                if row:
+                    documents.append(dict(row))
+        if sum(len(document["content"]) for document in documents) > 48 * 1024 * 1024:
+            raise AnalystError("Mounted documents exceed the 48 MiB sandbox input limit.")
+        return documents
 
-    def run(self, code, title="", document_ids="", publish=False):
+    @contextmanager
+    def _open_session(self, chat_id):
+        """The chat's own Python, or a new one. It closes when idle, or right away when there is no chat to keep it for."""
+        key = chat_id or uuid4().hex
+        with self.sessions_lock:
+            session = self.sessions.pop(key, None)
+            if session:
+                session.lock.acquire()
+                if session.expiry:
+                    session.expiry.cancel()
+                if session.process.poll() is not None:
+                    session.close()
+                    session = None
+            if not session:
+                for other_key, other in list(self.sessions.items()):
+                    if len(self.sessions) >= MAX_SESSIONS and not other.lock.locked():
+                        self.sessions.pop(other_key).close()
+                session = Session(self.sessions_dir, self.font_cache, self.max_mem_mb)
+                session.lock.acquire()
+            self.sessions[key] = session  # last in the dict means used last
+        try:
+            yield session
+        finally:
+            session.lock.release()
+            if chat_id and self.keep_minutes and session.process.poll() is None:
+                session.expiry = threading.Timer(self.keep_minutes * 60, self._close_idle, [key, session])
+                session.expiry.daemon = True
+                session.expiry.start()
+            else:
+                self._close_idle(key, session)
+
+    def _close_idle(self, key, session):
+        with self.sessions_lock:
+            if self.sessions.get(key) is session and not session.lock.locked():
+                self.sessions.pop(key).close()
+
+    def stop(self, chat_id):
+        session = self.sessions.get(chat_id)
+        if session and session.busy:
+            session.interrupt("you pressed Stop")
+
+    def close(self):
+        with self.sessions_lock:
+            while self.sessions:
+                self.sessions.popitem()[1].close()
+
+    def run(self, code, title="", document_ids="", publish=False, chat_id=""):
         if not isinstance(code, str) or not code.strip():
             raise AnalystError("Provide Python code to run.")
         if len(code) > MAX_CODE_CHARS:
@@ -402,79 +354,18 @@ class AnalystRunner:
             raise AnalystError("Code must not contain null bytes.")
 
         run_title = _clean_title(title, code)
-        doc_ids = _parse_doc_ids(document_ids)
+        documents = self._load_documents(_parse_doc_ids(document_ids))
         started = time.perf_counter()
-
-        with tempfile.TemporaryDirectory(prefix="openlumara-analyst-") as tmp_dir:
-            work_path = Path(tmp_dir)
-            inputs_dir = work_path / "inputs"
-            inputs_dir.mkdir(exist_ok=True)
-            staged_docs = self._stage_documents(inputs_dir, doc_ids)
-
-            (work_path / "_script.py").write_text(code, encoding="utf-8")
-            (work_path / "_harness.py").write_text(CHILD_HARNESS, encoding="utf-8")
-
-            clean_env = {
-                "PATH": os.environ.get("PATH", ""),
-                "HOME": str(work_path),
-                "TMPDIR": str(work_path),
-                "TEMP": str(work_path),
-                "MPLCONFIGDIR": str(work_path / ".mpl"),
-                "MPLBACKEND": "Agg",
-                "OPENBLAS_NUM_THREADS": "2",
-                "OMP_NUM_THREADS": "2",
-                "PYTHONNOUSERSITE": "1",
-                "PYTHONUTF8": "1",
-            }
-            if os.name == "nt":
-                for key in ("SYSTEMROOT", "WINDIR"):
-                    if key in os.environ:
-                        clean_env[key] = os.environ[key]
-
-            ok = False
-            stdout_text = ""
-            stderr_text = ""
-            plot_blobs = []
-            file_blobs = []
-
-            try:
-                proc = subprocess.run(
-                    [sys.executable, "-I", str(work_path / "_harness.py"),
-                     str(work_path), str(self.timeout_sec), str(self.max_mem_mb)],
-                    capture_output=True,
-                    text=True,
-                    timeout=self.timeout_sec + 2,
-                    env=clean_env,
-                    cwd=str(work_path),
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-                result_file = work_path / "_result.json"
-                if result_file.is_file():
-                    payload = json.loads(result_file.read_text(encoding="utf-8"))
-                    ok = bool(payload.get("ok"))
-                    stdout_text = str(payload.get("stdout") or "")
-                    stderr_text = str(payload.get("stderr") or "")
-                    for plot_path_str in (payload.get("plots") or [])[:MAX_PLOTS_PER_RUN]:
-                        plot_path = Path(plot_path_str)
-                        if plot_path.is_file() and plot_path.stat().st_size <= MAX_PLOT_BYTES:
-                            raw = plot_path.read_bytes()
-                            if raw.startswith(b"\x89PNG\r\n\x1a\n"):
-                                plot_blobs.append((plot_path.name, raw))
-                    for file_path_str in (payload.get("files") or [])[:MAX_FILES_PER_RUN]:
-                        file_path = Path(file_path_str)
-                        ext = file_path.suffix.lower().removeprefix(".")
-                        if ext in EXPORT_MIMES and file_path.is_file() and file_path.stat().st_size <= MAX_FILE_BYTES:
-                            file_blobs.append((file_path.name, ext, EXPORT_MIMES[ext], file_path.read_bytes()))
-                else:
-                    stderr_text = (proc.stderr or proc.stdout or f"Sandbox exited with code {proc.returncode}.").strip()
-            except subprocess.TimeoutExpired:
-                stderr_text = f"Execution timed out after {self.timeout_sec}s."
-            except OSError as error:
-                stderr_text = f"Sandbox failed to start: {error}"
-
+        try:
+            with self._open_session(chat_id) as session:
+                is_new = session.runs == 0
+                staged_docs = session.stage(documents)
+                result = session.execute(code, self.timeout_sec)
+                plot_blobs, file_blobs, skipped = session.new_outputs()
+        except OSError as error:
+            raise AnalystError(f"The sandbox failed: {error}") from error
+        ok, stdout_text, stderr_text = result["ok"], result["stdout"], result["stderr"]
         duration_ms = max(1, int((time.perf_counter() - started) * 1000))
-        stdout_text = stdout_text[:MAX_OUTPUT_CHARS]
-        stderr_text = stderr_text[:MAX_OUTPUT_CHARS]
 
         run_id = uuid4().hex
         now = time.time()
@@ -512,10 +403,7 @@ class AnalystRunner:
                     "can_save_doc": ext in DOC_IMPORTABLE_EXTS,
                     "url": f"/api/ext/analyst/file?id={file_id}",
                 })
-            # Keep most recent 100 runs
-            connection.execute(
-                "DELETE FROM runs WHERE id NOT IN (SELECT id FROM runs ORDER BY created DESC LIMIT 100)"
-            )
+            self._drop_oldest(connection)
         if ok and publish:
             for saved_file in saved_files:
                 if not saved_file["can_save_doc"]:
@@ -536,7 +424,23 @@ class AnalystRunner:
             "plots": saved_plots,
             "files": saved_files,
             "published": bool(publish),
+            "python": "new" if is_new else "continued",
+            **({"not_exported": skipped} if skipped else {}),
         }
+
+    def _drop_oldest(self, connection):
+        """Chats keep showing their charts, so old runs go only when the storage limit is reached."""
+        used_bytes = (
+            "SELECT (page_count - freelist_count) * page_size FROM pragma_page_count, pragma_freelist_count, pragma_page_size"
+        )
+        while connection.execute(used_bytes).fetchone()[0] > self.storage_mb * 1024 * 1024:
+            oldest = "SELECT id FROM runs WHERE created < (SELECT MAX(created) FROM runs) ORDER BY created LIMIT 10"
+            if not connection.execute(f"DELETE FROM runs WHERE id IN ({oldest})").rowcount:
+                break
+
+    def pictures_for_model(self, plots):
+        pictures = [picture_for_model(self.plot(plot["id"])[1]) for plot in plots[:MAX_PLOTS_SHOWN_TO_MODEL]]
+        return [picture for picture in pictures if picture]
 
     def history(self, limit=25):
         cap = max(1, min(100, int(limit or 25)))
@@ -661,25 +565,3 @@ class AnalystRunner:
                 (file_id, row["name"], ext, time.time(), digest, payload),
             )
         return {"id": file_id, "name": row["name"], "link": f"#documents/{file_id}"}
-
-    def remove(self, run_id):
-        if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id):
-            raise AnalystError("Use a valid analysis run ID.")
-        with closing(self.connect()) as connection, connection:
-            if connection.execute("DELETE FROM runs WHERE id = ?", (run_id,)).rowcount != 1:
-                raise AnalystError("Analysis run not found.")
-        return {"id": run_id}
-
-    def list_available_documents(self):
-        docs_db = self.data_root / "documents" / "library.sqlite3"
-        if not docs_db.is_file():
-            return []
-        try:
-            with closing(sqlite3.connect(f"file:{docs_db}?mode=ro", uri=True, timeout=3)) as doc_conn:
-                doc_conn.row_factory = sqlite3.Row
-                rows = doc_conn.execute(
-                    "SELECT id, name, extension FROM documents WHERE extension != 'png' ORDER BY modified DESC LIMIT 40"
-                ).fetchall()
-            return [dict(row) for row in rows]
-        except sqlite3.Error:
-            return []

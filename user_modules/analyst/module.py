@@ -29,7 +29,10 @@ class Analyst(core.module.Module):
     """Run sandboxed Python for math, statistics, data analysis and matplotlib plots without Docker."""
 
     category = "utilities"
-    dependencies = ["numpy>=1.26.0"]
+    dependencies = [
+        "numpy>=1.26.0", "pandas>=2.2.0", "scipy>=1.13.0", "sympy>=1.13", "matplotlib>=3.9.0", "seaborn>=0.13.2",
+        "openpyxl>=3.1.5", "tabulate>=0.9.0",
+    ]
     settings = {
         "timeout_seconds": {
             "default": 15,
@@ -39,31 +42,41 @@ class Analyst(core.module.Module):
             "default": 1024,
             "description": "Maximum heap memory limit in MiB for sandboxed runs (256–4096).",
         },
+        "keep_minutes": {
+            "default": 10,
+            "description": "Minutes a chat's Python stays open after a run, so the next run still has its variables and files (0–120). 0 starts fresh every time.",
+        },
+        "storage_mb": {
+            "default": 2048,
+            "description": "Space for charts and files of past runs in MiB (100–20480). The oldest go when it is full.",
+        },
+        "show_ai_charts": {
+            "default": True,
+            "description": "Let the AI look at the charts it makes, so it can fix bad ones. Needs a model that can see pictures.",
+        },
+    }
+    limits = {
+        "timeout_seconds": ("timeout_sec", 3, 60),
+        "max_memory_mb": ("max_mem_mb", 256, 4096),
+        "keep_minutes": ("keep_minutes", 0, 120),
+        "storage_mb": ("storage_mb", 100, 20480),
     }
 
     def _sync_settings(self):
-        if getattr(self, "runner", None):
+        for name, (attribute, lowest, highest) in self.limits.items():
             try:
-                self.runner.timeout_sec = max(3, min(60, int(self.config.get("timeout_seconds") or 15)))
+                value = int(self.config.get(name))
             except (TypeError, ValueError):
-                self.runner.timeout_sec = 15
-            try:
-                self.runner.max_mem_mb = max(256, min(4096, int(self.config.get("max_memory_mb") or 1024)))
-            except (TypeError, ValueError):
-                self.runner.max_mem_mb = 1024
+                value = self.settings[name]["default"]
+            setattr(self.runner, attribute, max(lowest, min(highest, value)))
 
     async def on_ready(self):
         if getattr(self, "_worker", None):
-            self._sync_settings()
             return
-        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="analyst")
+        # charts and files still open while every chat's Python is busy
+        self._worker = ThreadPoolExecutor(max_workers=runner.MAX_SESSIONS + 1, thread_name_prefix="analyst")
         try:
-            self.runner = await self._run(
-                runner.AnalystRunner,
-                core.get_data_path(""),
-                timeout_sec=int(self.config.get("timeout_seconds") or 15),
-                max_mem_mb=int(self.config.get("max_memory_mb") or 1024),
-            )
+            self.runner = await self._run(runner.AnalystRunner, core.get_data_path(""))
         except BaseException:
             await self.on_shutdown()
             raise
@@ -71,6 +84,8 @@ class Analyst(core.module.Module):
     async def on_shutdown(self):
         worker = getattr(self, "_worker", None)
         self._worker = None
+        if getattr(self, "runner", None):
+            await asyncio.to_thread(self.runner.close)
         if worker:
             await asyncio.to_thread(worker.shutdown, cancel_futures=True)
 
@@ -82,7 +97,6 @@ class Analyst(core.module.Module):
         )
 
     async def _result(self, operation, *args, **kwargs):
-        self._sync_settings()
         try:
             return self.result(await self._run(operation, *args, **kwargs))
         except runner.AnalystError as error:
@@ -90,17 +104,29 @@ class Analyst(core.module.Module):
 
     async def on_system_prompt(self):
         return (
-            "analyst: offline Python sandbox (pymupdf, openpyxl, python-docx, python-pptx, numpy, matplotlib, csv; no subprocess/network). "
+            "analyst: offline Python sandbox (numpy, pandas, scipy, sympy, matplotlib, seaborn, openpyxl, pymupdf, python-docx, python-pptx; no subprocess/network). "
+            "Works like a notebook: variables and files last between runs in a chat until python is \"new\" again. "
             "Pass document_ids to mount Documents in INPUT_DIR. "
             "For large PDF/table/data extraction or bulk spreadsheets, write output files (.xlsx/.csv/.pdf/.docx/.pptx) directly to OUTPUT_DIR (auto-shown in chat and saved to Documents) instead of printing large datasets to stdout."
         )
 
-    @core.module.tool
-    async def run(self, code: str, title: str = "", document_ids: str = ""):
-        """Execute offline Python (pymupdf, openpyxl, docx, pptx, numpy, matplotlib; no subprocess/network). Optional comma-separated document_ids mount library files in INPUT_DIR. Save deliverable files to OUTPUT_DIR; matplotlib figures display inline."""
-        channel = getattr(self, "channel", None)
-        publish = getattr(channel, "name", None) == "webui"
-        return await self._result(self.runner.run, code, title=title, document_ids=document_ids, publish=publish)
+    @core.module.tool(bypass_timeout=True)
+    async def run(self, code: str, title: str = "", document_ids: str = "", chat=None):
+        """Execute offline Python (pandas, scipy, sympy, matplotlib, seaborn, openpyxl, pymupdf, docx, pptx; no subprocess/network). Optional comma-separated document_ids mount library files in INPUT_DIR. Save deliverable files to OUTPUT_DIR; matplotlib figures display inline."""
+        publish = getattr(getattr(self, "channel", None), "name", None) == "webui"
+        chat_id = str(chat.get("id") or "") if chat is not None and not chat.temporary else ""
+        self._sync_settings()
+        try:
+            output = await self._run(self.runner.run, code, title, document_ids, publish, chat_id)
+            # the original OpenLumara would send the model their raw data as text
+            if output["plots"] and self.config.get("show_ai_charts") and hasattr(core.chat.Chat, "set_ephemeral_tool_images"):
+                output["_images"] = await self._run(self.runner.pictures_for_model, output["plots"])
+            return self.result(output)
+        except runner.AnalystError as error:
+            return self.result(str(error), success=False)
+        except asyncio.CancelledError:
+            self.runner.stop(chat_id)
+            raise
 
     @core.module.tool
     async def history(self, limit: int = 10):
@@ -112,35 +138,10 @@ class Analyst(core.module.Module):
         """Read full code, stdout, stderr and plots of a previous Analyst run."""
         return await self._result(self.runner.get, run_id)
 
-    @webui.route("history", admin_only=True)
-    async def _route_history(self, body=None, query=None):
-        query = query or {}
-        return await self._result(self.runner.history, query.get("limit", 30))
-
-    @webui.route("docs", admin_only=True)
-    async def _route_docs(self, body=None, query=None):
-        return await self._result(self.runner.list_available_documents)
-
     @webui.route("open", admin_only=True)
     async def _route_open(self, body=None, query=None):
         query = query or {}
         return await self._result(self.runner.get, query.get("id"))
-
-    @webui.route("run", method="POST", admin_only=True)
-    async def _route_run(self, body=None, query=None):
-        body = body if isinstance(body, dict) else {}
-        return await self._result(
-            self.runner.run,
-            body.get("code", ""),
-            title=body.get("title", ""),
-            document_ids=body.get("document_ids", ""),
-            publish=False,
-        )
-
-    @webui.route("remove", method="POST", admin_only=True)
-    async def _route_remove(self, body=None, query=None):
-        body = body if isinstance(body, dict) else {}
-        return await self._result(self.runner.remove, body.get("id"))
 
     @webui.route("plot", admin_only=True)
     async def _route_plot(self, body=None, query=None):

@@ -2,7 +2,7 @@
 {% macro before_timestamp(ctx) %}
 {% if ctx.config.get("enable_admin_settings", true) %}
 <template x-for="item in $store.artifacts.outputs(turn)" :key="item.link">
-    <div class="art-output-row">
+    <div class="art-output-row" x-init="$dispatch('artifact-made', item)">
         <div class="art-chat-card" :data-art-kind="item.kind">
             <a class="art-chat-open" :href="item.link" :aria-label="'Open artifact ' + item.title"
                @click.prevent="$store.artifacts.open(item.id, item.published_revision)">

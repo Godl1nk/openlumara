@@ -146,7 +146,7 @@ body.art-dock-open #main-wrapper { padding-inline-end: var(--art-dock-w); box-si
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
-    padding: 9px 12px;
+    padding: calc(9px + env(safe-area-inset-top, 0px)) 12px 9px;
     border-bottom: 1px solid var(--art-border);
     background: var(--bg-secondary);
 }
@@ -165,7 +165,34 @@ body.art-dock-open #main-wrapper { padding-inline-end: var(--art-dock-w); box-si
     white-space: nowrap;
 }
 .art-dock-rev { flex-shrink: 0; white-space: nowrap; }
-.art-dock-close { flex-shrink: 0; min-width: 28px; padding: 3px 7px; font-size: 1rem; line-height: 1; }
+select.art-dock-rev { max-width: 11rem; min-width: 0; text-overflow: ellipsis; }
+.art-icon { flex-shrink: 0; width: 28px; padding: 0; }
+.art-icon svg { width: 15px; height: 15px; }
+.art-dock-close { font-size: 1.1rem; line-height: 1; }
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 15:50 +08:00 harness:Claude */
+.art-dock-resize {
+    position: absolute;
+    inset: 0 auto 0 -4px;
+    width: 9px;
+    z-index: 1;
+    cursor: col-resize;
+    touch-action: none;
+}
+.art-dock-resize:is(:hover, :active) { background: linear-gradient(90deg, transparent 4px, var(--accent) 4px 6px, transparent 6px); }
+/* the preview would catch the mouse */
+.art-dock-resize:active ~ .art-dock-body { pointer-events: none; }
+.art-dock.is-full { width: 100%; }
+.art-dock-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--art-border);
+    background: var(--bg-secondary);
+}
+.art-dock-note span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.art-dock-problem { background: color-mix(in srgb, #ef4444 14%, var(--bg-secondary)); }
+.art-dock-problem span { font-size: .78rem; max-height: 4.5em; overflow: auto; }
 .art-dock-actions {
     display: flex;
     align-items: center;
@@ -201,4 +228,10 @@ body.art-dock-open #main-wrapper { padding-inline-end: var(--art-dock-w); box-si
 @media (max-width: 920px) {
     body.art-dock-open #main-wrapper { padding-inline-end: 0; }
     .art-dock { width: 100%; }
+    .art-dock :is(.art-dock-resize, .art-dock-full) { display: none; }
+    select.art-dock-rev { max-width: 6.5rem; }
+}
+@media (hover: none) {
+    .art-dock .art-button { min-height: 36px; }
+    .art-icon { width: 36px; }
 }
