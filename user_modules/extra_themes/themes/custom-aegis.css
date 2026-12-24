@@ -1,7 +1,9 @@
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 21:10 +08:00 harness:Claude */
 /* Aegis: cracked stone with gold in the cracks, thin gold line drawings, a Spartan warrior.
- * Built on the Claude theme, so only what differs is here. aegis_art_v1.js draws the cracks, the emblem
- * and the spear; claude_working_v2.js has the words of the working line. */
+ * Built on the Claude theme, so only what differs is here. aegis_shapes_v1.js draws the cracks, the emblem and
+ * the pillar, aegis_theme_v1.js puts them on the page; claude_working_v2.js has the words of the working line.
+ * What moves all the time only moves, turns or fades, so the graphics card does it alone. Those moves use no
+ * variables: working them out again for every frame of a reply costs more than the move. */
 @import url("custom-claude.css");
 
 :root {
@@ -26,11 +28,21 @@
     --aegis-tone-3: #fbf0d2;
     --aegis-foil: linear-gradient(100deg, #d8b56a, #fff3cf 32%, #fffaf0 48%, #ecd092 68%, #d0a657);
     --aegis-gleam: #fffaf0;
+    /* gold with a light beside it, that aegis_theme_v1.js slides over */
+    --aegis-leaf: linear-gradient(100deg, transparent 20%, var(--aegis-glint) 50%, transparent 80%) -150% 0 / 60% 100% no-repeat, var(--aegis-foil) 0 0 / 100% 100% no-repeat;
+    --aegis-glint: #ffffff;
+    --aegis-smoke: url("/ext-assets/extra_themes/img/aegis_smoke_dark_v1.webp");
+    --aegis-ember: #f3c66b;
+    --aegis-fire-1: #b9782a;
+    --aegis-fire-2: #ecc069;
+    --aegis-fire-3: #fffaf0;
+    --aegis-marble: linear-gradient(90deg, #14110f, #46413a 34%, #35302b 58%, #12100e);
+    --aegis-marble-flat: #2b2723;
     --aegis-orb: radial-gradient(circle at 36% 28%, #f6f2ea, #d9d3c7 46%, #a19a8c);
     --aegis-wall: url("/ext-assets/extra_themes/img/aegis_wall_dark_v1.webp");
     /* how much plain colour lies over the wall: start page, chat, sidebar */
     --aegis-veil-start: 18%;
-    --aegis-veil-chat: 58%;
+    --aegis-veil-chat: 50%;
     --aegis-veil-side: 56%;
     --aegis-veil-page: 72%;
     --aegis-icon-helmet: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4.200c-4 0-6.500 2.800-6.500 7v3.400c0 2.300.9 4.400 2.700 6.200l2.300-1.700v-4.300l-2.700-1.700c1-1 2.700-1.100 3.500-.3l.7 1 .7-1c.8-.8 2.500-.7 3.500.3l-2.700 1.700v4.300l2.300 1.700c1.800-1.800 2.700-3.900 2.700-6.200v-3.400c0-4.200-2.500-7-6.500-7Z'/%3E%3Cpath d='M5.200 6.600C6.500 3.600 9 1.900 12 1.900s5.500 1.700 6.800 4.700M12 4.200v5.600'/%3E%3C/svg%3E");
@@ -50,7 +62,7 @@
     --aegis-icon-axe: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='translate(12 12.500)'%3E%3Cpath d='M0 10.500V-9M0-8.200C1.800-8.200 3.800-9.400 5.200-10.600 7-8 7-4.600 5.200-2 3.800-3.200 1.800-4.400 0-4.400'/%3E%3C/g%3E%3C/svg%3E");
     --aegis-icon-spark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 1.500V6M12 18v4.500M1.500 12H6M18 12h4.500M4.600 4.600 7.800 7.800M16.200 16.200l3.200 3.200M19.400 4.600 16.200 7.800M7.800 16.200 4.600 19.400'/%3E%3C/svg%3E");
     --aegis-spear-tip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 34' fill='none' stroke='%23000' stroke-width='1' stroke-linejoin='round'%3E%3Cpath d='M6 1C8.800 6 10.500 11 10.500 16L7.500 22H4.500L1.500 16C1.500 11 3.200 6 6 1ZM6 6V22M3.500 25H8.500M3.500 27.500H8.500M4.500 22V34M7.500 22V34'/%3E%3C/svg%3E");
-    --aegis-spear-end: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 20' fill='none' stroke='%23000' stroke-width='1' stroke-linejoin='round'%3E%3Cpath d='M4.500 0V6M7.500 0V6M3.500 6H8.500L6 19Z'/%3E%3C/svg%3E");
+    --aegis-icon-lambda: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%238a5f17' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='10' cy='10' r='8.200' stroke-width='.900'/%3E%3Cpath d='M6.200 14 10 5.400 13.800 14' stroke-width='1.700'/%3E%3C/svg%3E");
     --aegis-rule-axes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 26' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 13H122M280 13H178M20 13 9 9.600 1 13 9 16.400ZM24 10.500V15.500M280 13 291 9.600 299 13 291 16.400ZM276 10.500V15.500'/%3E%3Cg transform='translate(137 0) scale(1.08)' stroke-width='1.100'%3E%3Cg transform='translate(12 13) rotate(38) scale(1 1)'%3E%3Cpath d='M0 9.500V-9M0-8.200C1.800-8.200 3.800-9.400 5.200-10.600 7-8 7-4.600 5.200-2 3.800-3.200 1.800-4.400 0-4.400'/%3E%3C/g%3E%3Cg transform='translate(12 13) rotate(-38) scale(-1 1)'%3E%3Cpath d='M0 9.500V-9M0-8.200C1.800-8.200 3.800-9.400 5.200-10.600 7-8 7-4.600 5.200-2 3.800-3.200 1.800-4.400 0-4.400'/%3E%3C/g%3E%3C/g%3E%3Cpath d='M125 13 128.500 10 132 13 128.500 16ZM175 13 171.500 10 168 13 171.500 16Z' fill='%23000' stroke='none'/%3E%3C/svg%3E");
     --aegis-rule-shield: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 26' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 13H122M280 13H178M20 13 9 9.600 1 13 9 16.400ZM24 10.500V15.500M280 13 291 9.600 299 13 291 16.400ZM276 10.500V15.500'/%3E%3Cg transform='translate(138 1) scale(1)' stroke-width='1.100'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M17.2 12L21 12M15.7 15.7L18.4 18.4M12 17.2L12 21M8.3 15.7L5.6 18.4M6.8 12L3 12M8.3 8.3L5.6 5.6M12 6.8L12 3M15.7 8.3L18.4 5.6'/%3E%3C/g%3E%3Cpath d='M125 13 128.500 10 132 13 128.500 16ZM175 13 171.500 10 168 13 171.500 16Z' fill='%23000' stroke='none'/%3E%3C/svg%3E");
     --aegis-rule-laurel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 26' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 13H122M280 13H178M20 13 9 9.600 1 13 9 16.400ZM24 10.500V15.500M280 13 291 9.600 299 13 291 16.400ZM276 10.500V15.500'/%3E%3Cg transform='translate(137 0) scale(1.08)' stroke-width='1.100'%3E%3Cpath d='M10.500 20.500C6 19 3.800 15.500 4 11.500c.1-2.600 1-4.800 2.700-6.700M13.500 20.500c4.500-1.500 6.700-5 6.500-9-.1-2.600-1-4.800-2.700-6.700M10.500 20.500l3 0'/%3E%3Cpath d='M6.700 4.800C8.700 5 9.400 6.300 9 8.200 7.200 8 6.300 6.800 6.700 4.800ZM4.300 9.700c2-.3 3.300.6 3.500 2.600-1.900.4-3.200-.6-3.500-2.600ZM5.300 15.300c1.800-.9 3.300-.4 4.100 1.400-1.700 1-3.300.5-4.100-1.400ZM17.300 4.800C15.300 5 14.600 6.300 15 8.200c1.800-.2 2.700-1.400 2.300-3.400ZM19.700 9.700c-2-.3-3.300.6-3.500 2.600 1.900.4 3.200-.6 3.500-2.600ZM18.700 15.300c-1.800-.9-3.300-.4-4.100 1.400 1.700 1 3.300.5 4.100-1.400Z'/%3E%3C/g%3E%3Cpath d='M125 13 128.500 10 132 13 128.500 16ZM175 13 171.500 10 168 13 171.500 16Z' fill='%23000' stroke='none'/%3E%3C/svg%3E");
@@ -82,10 +94,18 @@ html[data-theme-mode="light"] {
     --aegis-tone-3: #7d5812;
     --aegis-foil: linear-gradient(100deg, #7a5210, #9a6c1b 24%, #b98a32 44%, #8f6518 70%, #6d4a0e);
     --aegis-gleam: #fff3cf;
+    --aegis-glint: #f3d48a;
+    --aegis-smoke: url("/ext-assets/extra_themes/img/aegis_smoke_light_v1.webp");
+    --aegis-ember: #b8842c;
+    --aegis-fire-1: #a8691c;
+    --aegis-fire-2: #dba03a;
+    --aegis-fire-3: #fff3cf;
+    --aegis-marble: linear-gradient(90deg, #b9b2a6, #fbfaf7 34%, #efece5 58%, #aaa294);
+    --aegis-marble-flat: #ece8e0;
     --aegis-orb: radial-gradient(circle at 36% 28%, #ffffff, #efece6 48%, #c9c3b8);
     --aegis-wall: url("/ext-assets/extra_themes/img/aegis_wall_light_v1.webp");
     --aegis-veil-start: 52%;
-    --aegis-veil-chat: 80%;
+    --aegis-veil-chat: 72%;
     --aegis-veil-side: 70%;
     --aegis-veil-page: 82%;
 }
@@ -122,28 +142,146 @@ html:not(.has-bg) #chat-window #messages {
     position: relative;
 }
 
-.aegis-stone svg {
+:is(.aegis-cracks, .aegis-glow) {
     position: absolute;
     top: 0;
     right: 0;
 }
 
-.aegis-stone:not(.is-start) svg {
-    opacity: 0.66;
+.aegis-stone:not(.is-start) .aegis-cracks {
+    opacity: 0.8;
 }
 
 .aegis-crack { stroke: var(--aegis-crack); }
 .aegis-crack-edge { stroke: var(--aegis-crack-edge); stroke-width: 0.9; opacity: 0.75; }
 .aegis-gold { fill: #c99a45; }
+.aegis-pour { stroke: #fff; stroke-width: 9; }
 
-.aegis-vein {
-    stroke: var(--aegis-gleam);
-    stroke-width: 2.4;
-    stroke-linecap: round;
-    stroke-dasharray: 0.12 1.2;
+/* a crack runs in from the edge, splits, and then the gold flows in */
+.aegis-main { animation: aegis-draw 1.4s cubic-bezier(0.3, 0, 0.2, 1) both; }
+:is(.aegis-hair, .aegis-crack-edge) { animation: aegis-appear 1.1s 0.8s ease-out both; }
+.aegis-pour { animation: aegis-draw 1.8s 0.7s cubic-bezier(0.4, 0, 0.3, 1) both; }
+
+/* a light runs along the gold: a round window over a bright copy of it */
+:is(.aegis-light, .aegis-torch) {
+    position: absolute;
+    top: 0;
+    left: 0;
+    overflow: hidden;
     opacity: 0;
-    filter: drop-shadow(0 0 3px #f0cf86);
+    -webkit-mask: radial-gradient(closest-side, #000, transparent);
+    mask: radial-gradient(closest-side, #000, transparent);
 }
+
+.aegis-light {
+    width: 170px;
+    height: 170px;
+}
+
+.aegis-veins {
+    display: block;
+    stroke: var(--aegis-gleam);
+    stroke-width: 2.6;
+    filter: drop-shadow(0 0 4px #f0cf86) drop-shadow(0 0 1px #f0cf86);
+}
+
+.aegis-glow {
+    stroke: #e0a94a;
+    stroke-opacity: 0.09;
+    animation: aegis-breathe 3.4s ease-in-out infinite alternate;
+}
+
+/* smoke drifts by in two layers, the far one the other way. a move is exactly one tile long */
+.aegis-smoke {
+    --tile: 1700px;
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(100% + var(--tile));
+    background: var(--aegis-smoke) 0 0 / var(--tile) 100% repeat-x;
+    opacity: 0.13;
+    animation: aegis-drift-near 75s linear infinite;
+}
+
+.aegis-smoke + .aegis-smoke {
+    --tile: 2300px;
+    scale: 1 -1;
+    opacity: 0.09;
+    animation: aegis-drift-far 130s linear infinite reverse;
+}
+
+.aegis-embers {
+    position: absolute;
+    inset: 0;
+}
+
+.aegis-embers svg {
+    position: absolute;
+    width: 240px;
+    height: 240px;
+    overflow: visible;
+    fill: var(--aegis-ember);
+    stroke: color-mix(in srgb, var(--aegis-ember) 26%, transparent);
+    stroke-width: 5;
+    opacity: 0;
+    animation: aegis-rise var(--time) var(--delay) ease-in-out infinite;
+}
+
+.aegis-embers svg:nth-child(3n) { animation-name: aegis-rise-left; }
+.aegis-embers svg:nth-child(3n + 1) { animation-name: aegis-rise-high; }
+
+/* more of them while a reply is written */
+.aegis-more-embers {
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity 1.4s ease, visibility 0s 1.4s;
+}
+
+html:not(.aegis-busy) .aegis-more-embers svg { animation-play-state: paused; }
+
+.aegis-busy .aegis-more-embers {
+    visibility: visible;
+    opacity: 1;
+    transition: opacity 1.4s ease;
+}
+
+/* the light round the mouse: a round window that shows the plates of the stone */
+.aegis-torch {
+    width: 440px;
+    height: 440px;
+    transition: opacity 0.7s ease;
+    will-change: transform;
+}
+
+.aegis-torch > div { will-change: transform; }
+.aegis-stone.is-lit .aegis-torch { opacity: 0.4; }
+.aegis-stone.is-start.is-lit .aegis-torch { opacity: 0.8; }
+.aegis-plates { display: block; stroke: var(--claude-clay); stroke-width: 0.9; }
+
+/* soldiers march along the message box */
+.aegis-march {
+    position: absolute;
+    inset: auto 0 var(--floating-input-height, 59px);
+    height: 68px;
+    overflow: hidden;
+    opacity: 0.6;
+    -webkit-mask: linear-gradient(90deg, transparent 2%, #000 22% 78%, transparent 98%);
+    mask: linear-gradient(90deg, transparent 2%, #000 22% 78%, transparent 98%);
+}
+
+.aegis-column {
+    width: max-content;
+    animation: aegis-march 24s linear infinite;
+}
+
+.aegis-column svg {
+    display: block;
+    stroke: var(--claude-clay);
+    stroke-width: 1.15;
+    animation: aegis-step 1.5s steps(4) infinite;
+}
+
+.aegis-column .aegis-fine { stroke-width: 0.8; }
+.aegis-shield { fill: var(--aegis-marble-flat); }
 
 /* ---------- letters ---------- */
 html:not(.claude-custom-font) :is(.message.assistant > .segment, .live-turn-shell > .live-answer) .content {
@@ -160,7 +298,8 @@ html:not(.claude-custom-font) :is(.message.assistant > .segment, .live-turn-shel
 .docs-modal #docs-title,
 .pi-page :is(.pi-brand, .pi-project-title, .pi-ext-head > div) > strong {
     width: fit-content;
-    background: var(--aegis-foil) 0 0 / min(100%, 420px) 100% no-repeat;
+    background: var(--aegis-leaf);
+    background-size: 60% 100%, min(100%, 420px) 100%;
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -202,7 +341,7 @@ mobile-header h1 {
     letter-spacing: 0.04em;
 }
 
-/* ---------- sidebar: a spear stands at its edge ---------- */
+/* ---------- sidebar: a pillar stands at its edge ---------- */
 #sidebar#sidebar {
     border-right: 0;
 }
@@ -212,50 +351,165 @@ mobile-header h1 {
 }
 
 /* a column of its own: pages that shut the sidebar down to its buttons hide it with the rest */
-.aegis-spear {
+.aegis-pillar {
+    --wide: 32px;
+    --thin: 1.7;
     position: relative;
-    flex: 0 0 12px;
-    margin: 8px 2px 8px 4px;
-    overflow: hidden;
+    display: flex;
+    flex: 0 0 var(--wide);
+    flex-direction: column;
+    width: var(--wide);
+    margin: 6px 2px 0 6px;
     pointer-events: none;
-    opacity: 0.7;
-    background:
-        linear-gradient(var(--claude-clay) 0 0) 4px 33px / 1px calc(100% - 52px) no-repeat,
-        linear-gradient(var(--claude-clay) 0 0) 7px 33px / 1px calc(100% - 52px) no-repeat;
 }
 
-.aegis-spear::before,
-.aegis-spear::after {
+.aegis-pillar svg {
+    display: block;
+    flex: none;
+    width: 100%;
+}
+
+.aegis-pillar :is(path, line) {
+    stroke: var(--claude-clay);
+    stroke-width: var(--thin);
+}
+
+.aegis-pillar .aegis-fine {
+    stroke-width: calc(var(--thin) * 0.65);
+    opacity: 0.75;
+}
+
+.aegis-pillar .aegis-stone-fill {
+    fill: var(--aegis-marble-flat);
+    stroke: none;
+}
+
+.aegis-shaft {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.aegis-shaft::before {
     content: "";
     position: absolute;
-    left: 0;
-    width: 12px;
-    background: var(--claude-clay);
+    inset: 0 23.3%;
+    background: var(--aegis-marble);
 }
 
-.aegis-spear::before {
-    top: 0;
-    height: 34px;
-    -webkit-mask: var(--aegis-spear-tip) center / contain no-repeat;
-    mask: var(--aegis-spear-tip) center / contain no-repeat;
-}
-
-.aegis-spear::after {
-    bottom: 0;
-    height: 20px;
-    -webkit-mask: var(--aegis-spear-end) center / contain no-repeat;
-    mask: var(--aegis-spear-end) center / contain no-repeat;
-}
-
-.aegis-spear i {
+.aegis-pillar .aegis-shaft svg {
     position: absolute;
-    top: 20px;
-    left: 3px;
-    width: 6px;
-    height: 70px;
-    border-radius: 3px;
-    background: linear-gradient(transparent, var(--aegis-gleam), transparent);
+    inset: 0;
+    height: 100%;
+}
+
+.aegis-pillar .aegis-shaft .aegis-patterns {
+    width: 0;
+    height: 0;
+}
+
+.aegis-pillar .aegis-shaft :is(.aegis-flutes, .aegis-shaft-crack) {
+    left: 23.3%;
+    width: 53.4%;
+}
+
+.aegis-pillar .aegis-flutes line {
+    stroke-width: 0.8px;
+    opacity: 0.3;
+}
+
+.aegis-pillar .aegis-flutes .aegis-side {
+    stroke-width: 1px;
+    opacity: 0.85;
+}
+
+.aegis-pillar .aegis-shaft .aegis-shaft-crack {
+    inset: auto auto 21% 23.3%;
+    height: auto;
+}
+
+.aegis-pillar .aegis-shaft-crack path {
+    stroke: #d9a748;
+    stroke-width: calc(var(--thin) * 1.3);
+}
+
+.aegis-garland path { fill: color-mix(in srgb, var(--claude-clay) 34%, var(--aegis-marble-flat)); }
+
+.aegis-pillar .aegis-garland-lit path {
+    fill: color-mix(in srgb, var(--aegis-fire-2) 75%, var(--aegis-gleam));
+    stroke: var(--aegis-gleam);
+}
+
+/* a light climbs the garland: a window that moves up, with a still picture in it */
+.aegis-climb {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    -webkit-mask: linear-gradient(transparent, #000 40% 60%, transparent) 0 0 / 100% 220px no-repeat;
+    mask: linear-gradient(transparent, #000 40% 60%, transparent) 0 0 / 100% 220px no-repeat;
+    animation: aegis-climb 8s linear infinite;
+}
+
+.aegis-pillar .aegis-shaft .aegis-climb svg {
+    animation: aegis-climb-still 8s linear infinite;
+}
+
+.aegis-fire {
+    position: relative;
+    height: calc(var(--wide) * 0.92);
+    margin-bottom: calc(var(--wide) * -0.05);
+    transform-origin: 50% 100%;
+    transition: transform 0.9s var(--claude-ease);
+}
+
+.aegis-busy .aegis-fire { transform: scale(1.18, 1.24); }
+
+.aegis-fire-light {
+    position: absolute;
+    inset: -20% -5% -30%;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--aegis-fire-2) 50%, transparent), transparent);
+    animation: aegis-breathe 1.3s ease-in-out infinite alternate;
+}
+
+.aegis-pillar .aegis-flame {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    translate: -50% 0;
+    transform-origin: 50% 100%;
+    animation: aegis-flicker 1.5s ease-in-out infinite alternate;
+}
+
+.aegis-pillar .aegis-flame-back { width: 64%; }
+.aegis-pillar .aegis-flame-back path { fill: color-mix(in srgb, var(--aegis-fire-1) 55%, transparent); stroke: var(--aegis-fire-2); }
+.aegis-pillar .aegis-flame-middle { width: 44%; animation: aegis-flicker 1.1s -0.4s ease-in-out infinite alternate-reverse; }
+.aegis-pillar .aegis-flame-middle path { fill: var(--aegis-fire-2); stroke: none; }
+.aegis-pillar .aegis-flame-front { width: 23%; animation-duration: 0.8s; }
+.aegis-pillar .aegis-flame-front path { fill: var(--aegis-fire-3); stroke: none; }
+
+.aegis-fire b {
+    position: absolute;
+    bottom: 45%;
+    left: 48%;
+    width: calc(var(--wide) * 0.055);
+    height: calc(var(--wide) * 0.055);
+    border-radius: 50%;
+    background: var(--aegis-fire-2);
     opacity: 0;
+    animation: aegis-spark-up 2.1s ease-out infinite;
+}
+
+.aegis-fire b:nth-of-type(2) { left: 34%; animation-delay: -0.5s; animation-duration: 1.7s; }
+.aegis-fire b:nth-of-type(3) { left: 62%; animation-delay: -1.1s; animation-duration: 2.5s; }
+.aegis-fire b:nth-of-type(4) { left: 42%; animation-delay: -1.5s; animation-duration: 1.9s; }
+.aegis-fire b:nth-of-type(5) { left: 57%; animation-delay: -0.8s; animation-duration: 2.8s; }
+
+/* the pillar takes some width: the words stay beside the magnifier */
+#chat-list .search input[name="search"] {
+    flex: 1 1 40px;
+    width: 0;
+    min-width: 40px;
 }
 
 .sidebar-tabbar {
@@ -328,6 +582,20 @@ body #sidebar #chat-list .new-pill {
     border-radius: 6px;
 }
 
+/* a gold line grows beside what the mouse is on */
+#chat-list .chats .item:not(.active),
+.settings-modal .body .sidebar .nav .item:not(.active) {
+    background-image: linear-gradient(var(--claude-clay) 0 0);
+    background-repeat: no-repeat;
+    background-position: 0 50%;
+    background-size: 2px 0;
+    transition: background-size 0.3s var(--claude-ease), background-color 0.15s ease, color 0.15s ease;
+}
+
+:is(#chat-list .chats, .settings-modal .body .sidebar .nav) .item:not(.active):hover {
+    background-size: 2px 70%;
+}
+
 html body #chat-list .chats .item.active,
 html body #chat-list .chats .item.active:hover {
     border-radius: 0 6px 6px 0;
@@ -368,6 +636,19 @@ html:not(.has-bg) #chat-window > .aegis-stone:not(.is-start) ~ header::after {
     background: linear-gradient(90deg, transparent, var(--aegis-line) 12% 88%, transparent);
 }
 
+/* a light runs along it now and then */
+#chat-window > .aegis-stone:not(.is-start) ~ header::before {
+    content: "";
+    position: absolute;
+    bottom: 8px;
+    left: 0;
+    width: 20%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--aegis-gleam), transparent);
+    opacity: 0;
+    animation: aegis-along 11s 2s ease-in-out infinite;
+}
+
 html:not(.has-bg) body:not(.no-frosted) mobile-header {
     border-bottom: 0;
 }
@@ -400,10 +681,14 @@ html:not(.has-bg) #chat-window > .aegis-stone.is-start ~ mobile-header::after {
     position: relative;
     width: clamp(210px, min(44vh, 62vw), 350px);
     margin-bottom: 8px;
+}
+
+/* not on the whole emblem: the ring turns without the page's help only outside of a filter */
+.aegis-emblem > svg {
     filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.8));
 }
 
-html[data-theme-mode="light"] .aegis-emblem {
+html[data-theme-mode="light"] .aegis-emblem > svg {
     filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.95));
 }
 
@@ -411,6 +696,20 @@ html[data-theme-mode="light"] .aegis-emblem {
     display: block;
     width: 100%;
     overflow: visible;
+}
+
+/* the ring of marks or the pattern on the shield turns slowly */
+.aegis-wheel {
+    position: absolute;
+    inset: 0;
+    -webkit-mask: var(--cut, none) 0 0 / 100% 100%;
+    mask: var(--cut, none) 0 0 / 100% 100%;
+}
+
+.aegis-wheel > span {
+    display: block;
+    transform-origin: 50% 50.72%;
+    animation: spin 80s linear infinite;
 }
 
 .aegis-emblem + .welcome-icon {
@@ -492,7 +791,8 @@ body .message-wrapper .message.user:not(.pending),
     right: 0;
     width: 58px;
     height: 31px;
-    background: var(--aegis-foil);
+    background: var(--aegis-leaf);
+    animation: aegis-crack-in 0.9s 0.15s cubic-bezier(0.3, 0, 0.3, 1) both;
     -webkit-mask: var(--aegis-chip-1) 100% 0 / 100% 100% no-repeat;
     mask: var(--aegis-chip-1) 100% 0 / 100% 100% no-repeat;
     pointer-events: none;
@@ -529,7 +829,7 @@ body .message-wrapper .message.user:not(.pending),
     width: min(300px, 90%);
     height: 26px;
     margin: 2em auto;
-    background: var(--aegis-foil);
+    background: var(--aegis-leaf);
     -webkit-mask: var(--aegis-rule-axes) center / contain no-repeat;
     mask: var(--aegis-rule-axes) center / contain no-repeat;
 }
@@ -656,8 +956,9 @@ body .message-wrapper .message.user:not(.pending),
     border-color: color-mix(in srgb, var(--claude-clay) 62%, transparent);
 }
 
-/* while a reply is written, light runs along the top edge. only its transform moves */
-.aegis-busy #chat-window #input .input-wrapper::before {
+/* while a reply is written, light runs along the top and bottom edge. only its transform moves */
+.aegis-busy #chat-window #input .input-wrapper::before,
+.aegis-busy #chat-window #input .input-wrapper::after {
     content: "";
     position: absolute;
     z-index: 1;
@@ -668,6 +969,12 @@ body .message-wrapper .message.user:not(.pending),
     background: linear-gradient(90deg, transparent, var(--claude-clay) 45%, var(--aegis-gleam) 50%, var(--claude-clay) 55%, transparent);
     pointer-events: none;
     animation: aegis-pass 2.8s ease-in-out infinite alternate;
+}
+
+.aegis-busy #chat-window #input .input-wrapper::after {
+    top: auto;
+    bottom: -1px;
+    animation-direction: alternate-reverse;
 }
 
 html:not(.has-bg) #chat-window #input:not(.docked)::before {
@@ -729,14 +1036,52 @@ body #chat-window #input:not(.docked) :is(.autocomplete-dropdown, .upload-queue,
 
 #chat-window #input #send:hover:not(:disabled)::before { transform: translate(1.5px, -1.5px); }
 #chat-window #input #send:active::before { transform: translate(7px, -7px); }
+.aegis-busy #chat-window #input #send::before { animation: aegis-throw 0.8s cubic-bezier(0.5, 0, 0.3, 1); }
 
 /* ---------- pages, pop-ups and cards ---------- */
+/* a light runs over the gold buttons under the mouse */
+:is(.library-btn.primary, .footer-btn.save, .update-btn.primary, .docs-primary, .pi-btn-primary, .art-primary, .confirm-modal .btn:not(.cancel), .login-card button[type="submit"]):hover:not(:disabled) {
+    background-image: linear-gradient(100deg, transparent 38%, rgba(255, 255, 255, 0.55) 50%, transparent 62%), var(--claude-depth) !important;
+    background-size: 250% 100%, 100% 100%;
+    background-position: -30% 0, 0 0;
+    animation: aegis-sheen 0.8s ease-out;
+}
+
 .modal,
 .cmd-palette,
 .model-picker-panel,
 .category-menu,
 .filter-menu {
     border-radius: 10px;
+}
+
+/* the line under a title is drawn from the middle when the page opens */
+.modal > .header {
+    position: relative;
+}
+
+.modal > .header::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--claude-clay) 30% 70%, transparent);
+    animation: aegis-unfurl 1s 0.1s cubic-bezier(0.3, 0, 0.2, 1) both;
+}
+
+/* switches are small shields that roll over */
+.modal .toggle.toggle:not(.active, .toggle-on, :hover) {
+    box-shadow: inset 0 0 0 1px var(--aegis-line);
+}
+
+.modal .toggle.toggle::before {
+    background: var(--aegis-icon-lambda) center / 100% no-repeat, var(--aegis-orb);
+    rotate: -200deg;
+    transition: all 0.4s var(--claude-ease);
+}
+
+.modal .toggle.toggle:is(.active, .toggle-on)::before {
+    rotate: 0deg;
 }
 
 html[data-theme-mode] body:not(.no-frosted) :is(.category-menu, .filter-menu, .popup-menu, .tag-popup) {
@@ -757,7 +1102,7 @@ html[data-theme-mode] body:not(.no-frosted) :is(.category-menu, .filter-menu, .p
     width: 132px;
     height: 132px;
     margin: 0 auto 20px;
-    background: var(--aegis-foil);
+    background: var(--aegis-leaf);
     -webkit-mask: var(--aegis-medal-tablets) center / contain no-repeat;
     mask: var(--aegis-medal-tablets) center / contain no-repeat;
 }
@@ -786,7 +1131,7 @@ div.humanizer-empty::before { -webkit-mask-image: var(--aegis-medal-quill); mask
     content: "";
     width: 148px;
     height: 148px;
-    background: var(--aegis-foil);
+    background: var(--aegis-leaf);
     -webkit-mask: var(--aegis-medal-axes) center / contain no-repeat;
     mask: var(--aegis-medal-axes) center / contain no-repeat;
 }
@@ -821,7 +1166,7 @@ html[data-theme-mode] body:not(.no-frosted) .modal {
     width: 84px;
     height: 84px;
     margin: 10px auto 14px;
-    background: var(--aegis-foil);
+    background: var(--aegis-leaf);
     -webkit-mask: var(--aegis-medal-calendar) center / contain no-repeat;
     mask: var(--aegis-medal-calendar) center / contain no-repeat;
 }
@@ -846,6 +1191,21 @@ html[data-theme-mode] .monitor-page {
     border-color: var(--aegis-line);
     border-radius: 10px;
     background: var(--bg-secondary);
+}
+
+.login-wrapper .aegis-march { bottom: 0; }
+
+/* one on each side of the card */
+.login-wrapper .aegis-pillar {
+    --wide: 104px;
+    --thin: 0.75;
+    position: absolute;
+    inset: 9vh auto 0 max(3vw, calc(50% - 500px));
+    margin: 0;
+}
+
+.login-wrapper .aegis-pillar + .aegis-pillar {
+    inset: 9vh max(3vw, calc(50% - 500px)) 0 auto;
 }
 
 .login-wrapper .aegis-emblem {
@@ -886,6 +1246,55 @@ html[data-theme-mode] .monitor-page {
 @keyframes aegis-draw { from { stroke-dasharray: 1 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1 1; stroke-dashoffset: 0; } }
 @keyframes aegis-swing-left { from { transform: rotate(-58deg); } }
 @keyframes aegis-swing-right { from { transform: rotate(58deg); } }
+@keyframes aegis-breathe { from { opacity: 0.3; } }
+@keyframes aegis-drift-near { to { transform: translateX(-1700px); } }
+@keyframes aegis-drift-far { to { transform: translateX(-2300px); } }
+@keyframes aegis-march { from { transform: translateX(-560px); } }
+@keyframes aegis-step { to { transform: translateY(-100%); } }
+@keyframes aegis-along { 4% { opacity: 1; } 28% { opacity: 1; } 32%, to { opacity: 0; transform: translateX(400%); } }
+@keyframes aegis-sheen { from { background-position: 130% 0, 0 0; } }
+@keyframes aegis-unfurl { from { transform: scaleX(0); } }
+@keyframes aegis-crack-in { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+@keyframes aegis-climb { from { transform: translateY(100%); } 60%, to { transform: translateY(-220px); } }
+@keyframes aegis-climb-still { from { transform: translateY(-100%); } 60%, to { transform: translateY(220px); } }
+@keyframes aegis-throw { 45% { transform: translate(26px, -26px); } 45.1% { transform: translate(-26px, 26px); } }
+
+@keyframes aegis-rise {
+    15% { opacity: 0.9; }
+    40% { opacity: 0.3; }
+    50% { transform: translate(-18px, -150px) rotate(15deg); }
+    62% { opacity: 0.95; }
+    100% { opacity: 0; transform: translate(60px, -300px) rotate(45deg); }
+}
+
+@keyframes aegis-rise-left {
+    15% { opacity: 0.9; }
+    40% { opacity: 0.3; }
+    50% { transform: translate(21px, -180px) rotate(-12deg); }
+    62% { opacity: 0.95; }
+    100% { opacity: 0; transform: translate(-70px, -360px) rotate(-36deg); }
+}
+
+@keyframes aegis-rise-high {
+    15% { opacity: 0.9; }
+    40% { opacity: 0.3; }
+    50% { transform: translate(-9px, -215px) rotate(-8deg); }
+    62% { opacity: 0.95; }
+    100% { opacity: 0; transform: translate(30px, -430px) rotate(-24deg); }
+}
+
+@keyframes aegis-flicker {
+    from { transform: scale(0.94, 0.88) skewX(-5deg); }
+    35% { transform: scale(1.03, 1) skewX(3deg); }
+    70% { transform: scale(0.97, 1.09) skewX(-2deg); }
+    to { transform: scale(1.05, 0.96) skewX(6deg); }
+}
+
+@keyframes aegis-spark-up {
+    15% { opacity: 1; }
+    100% { opacity: 0; transform: translate(220%, -1130%); }
+}
+
 @keyframes aegis-pass { to { transform: translateX(calc(280% - 20px)); } }
 @keyframes aegis-turn-over { 0%, 62% { transform: none; } 100% { transform: rotate(180deg); } }
 @keyframes aegis-clash { 40% { transform: scaleX(1.18); } 65% { transform: scaleX(0.86); } }
@@ -937,7 +1346,9 @@ html[data-theme-mode] .monitor-page {
 }
 
 @media (max-width: 768px), (orientation: portrait) and (max-width: 1024px) {
-    .aegis-spear { display: none; }
+    .aegis-pillar { display: none; }
+    .aegis-smoke { opacity: 0.16; }
+    .aegis-smoke + .aegis-smoke { display: none; }
     .aegis-lines { stroke-width: 2.5; }
     .aegis-lines .aegis-fine { stroke-width: 1.4; }
     .aegis-lines .aegis-big { stroke-width: 3.6; }
@@ -945,7 +1356,9 @@ html[data-theme-mode] .monitor-page {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    :is(.aegis-stone, .aegis-emblem, .aegis-stone *, .aegis-emblem *),
+    :is(.aegis-stone, .aegis-emblem, .aegis-pillar, .modal > .header, .message.user, #send, #chat-window > header)::before,
+    :is(.aegis-stone, .aegis-emblem, .aegis-pillar, .modal > .header, .message.user, #send)::after,
+    :is(.aegis-stone, .aegis-emblem, .aegis-pillar) :is(*, *::before),
     #chat-window #messages .welcome-panel :is(.welcome-title, .welcome-hint),
     #chat-window #input .input-wrapper::before,
     #sidebar .sidebar-tab::before,
@@ -953,5 +1366,6 @@ html[data-theme-mode] .monitor-page {
         animation: none !important;
     }
 
-    .aegis-busy #chat-window #input .input-wrapper::before { content: none; }
+    .aegis-busy #chat-window #input .input-wrapper:is(*)::before, .aegis-busy #chat-window #input .input-wrapper::after { content: none; }
+    .aegis-climb { display: none; }
 }

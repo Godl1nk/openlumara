@@ -1,17 +1,13 @@
-// -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 20:10 +08:00 harness:Claude
-/* The drawings of the Aegis theme: cracks in the stone behind the chat (each chat has its own), the
- * emblems on the start and login pages, the spear beside the sidebar, and the light that runs over their gold.
- * custom-aegis.css colours them. */
+// -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 21:40 +08:00 harness:Claude
+/* What the Aegis theme draws: cracks in the stone, emblems, the pillar, marching soldiers and embers.
+ * Nothing here touches the page: aegis_theme_v1.js puts it there, custom-aegis.css colours and moves it. */
 (() => {
-    const THEME = "custom-aegis";
-    const LIGHT_EVERY_MS = 9000;
-    const calm = matchMedia("(prefers-reduced-motion: reduce)");
+    let drawn = 0;
     const round = value => +value.toFixed(1);
     const radians = degrees => degrees * Math.PI / 180;
     const line = points => "M" + points.map(([x, y]) => `${round(x)} ${round(y)}`).join("L");
     const around = (radius, degrees, x = 262, y = 262) => [x + Math.cos(radians(degrees)) * radius, y + Math.sin(radians(degrees)) * radius];
 
-    /* ---------- cracks ---------- */
     function randomFrom(text) {
         let seed = 7;
         for (const letter of String(text)) seed = (seed * 31 + letter.charCodeAt(0)) % 2147483647;
@@ -60,15 +56,15 @@
             for (let row = 0; row < height / plate / 1.5 + 5; row++) corner(column, row);
         }
 
-        const layers = [[], [], []];
-        const gold = [];
-        const veins = [];
+        const mains = [];
+        const hairs = [[], []];
+        const fills = [];
         const spread = (from, depth) => {
             for (const to of neighbours(from)) {
                 if (random() > 0.74 - depth * 0.15 || !take(from, to)) continue;
                 const points = edge(from, to);
                 const whole = random() < 0.7;
-                layers[depth].push(line(whole ? points : points.slice(0, 5)));
+                hairs[depth - 1].push(line(whole ? points : points.slice(0, 5)));
                 if (whole && depth < 2) spread(to, depth + 1);
             }
         };
@@ -106,29 +102,44 @@
                 here = next.key;
                 passed.push(here);
             }
-            layers[0].push(line(path));
+            mains.push(line(path));
             passed.slice(0, Math.ceil(passed.length * 0.8)).forEach(key => spread(key, 1));
             if (golden) {
                 const filled = path.slice(0, Math.ceil(path.length * 0.86));
-                gold.push(ribbon(filled));
-                veins.push(line(filled));
+                fills.push({ shape: ribbon(filled), vein: line(filled) });
             }
         }
-        return `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" fill="none" stroke-linejoin="round">
-            <path class="aegis-crack-edge" d="${layers.flat().join("")}" transform="translate(.8 1)"/>
-            ${layers.map((paths, depth) => `<path class="aegis-crack" d="${paths.join("")}" stroke-width="${[1, 0.8, 0.55][depth]}" opacity="${[1, 0.8, 0.55][depth]}"/>`).join("")}
-            <path class="aegis-gold" d="${gold.join("")}"/>
-            ${veins.map(d => `<path class="aegis-vein" pathLength="1" d="${d}"/>`).join("")}
-        </svg>`;
+        // all plates, for the light that follows the mouse
+        let plates = "";
+        for (const key of [...corners.keys()]) {
+            const [column, row] = key.split(",").map(Number);
+            plates += line(edge(key, corner(column + 1, row)));
+            if ((column + row) % 2) plates += line(edge(key, corner(column, row + 1)));
+        }
+
+        const id = `aegis-${++drawn}`;
+        const sheet = (name, body) => `<svg class="${name}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" fill="none" stroke-linejoin="round" stroke-linecap="round">${body}</svg>`;
+        return {
+            cracks: sheet("aegis-cracks", `
+                <defs>${fills.map(({ vein }, i) => `<mask id="${id}-${i}" maskUnits="userSpaceOnUse" x="-99" y="-99" width="${width + 198}" height="${height + 198}"><path class="aegis-pour" pathLength="1" d="${vein}"/></mask>`).join("")}</defs>
+                <path class="aegis-crack-edge" d="${[...mains, ...hairs.flat()].join("")}" transform="translate(.8 1)"/>
+                ${mains.map(d => `<path class="aegis-crack aegis-main" pathLength="1" d="${d}"/>`).join("")}
+                ${hairs.map((paths, i) => `<path class="aegis-crack aegis-hair" d="${paths.join("")}" stroke-width="${[0.8, 0.55][i]}" opacity="${[0.8, 0.55][i]}"/>`).join("")}
+                ${fills.map(({ shape }, i) => `<path class="aegis-gold" mask="url(#${id}-${i})" d="${shape}"/>`).join("")}`),
+            veins: sheet("aegis-veins", fills.map(({ vein }) => `<path d="${vein}"/>`).join("")),
+            // wide and faint strokes over each other look like a glow and cost less than a blur
+            glow: sheet("aegis-glow", [16, 10, 5].map(wide => `<path stroke-width="${wide}" d="${fills.map(({ vein }) => vein).join("")}"/>`).join("")),
+            plates: sheet("aegis-plates", `<path d="${plates}"/>`),
+        };
     }
 
-    // where cracks come in. a chat only gets two short ones on the right, clear of the text
+    // where cracks come in. a chat only gets two on the right, clear of the text
     function crackStarts(width, random, isStart) {
         const phone = width < 700;
         const shift = () => (random() - 0.5) * 0.12;
         if (!isStart) return [
-            { x: 1, y: 0.22 + shift(), towards: 145, length: phone ? 60 : 210, golden: true },
-            { x: 1, y: 0.72 + shift(), towards: 205, length: phone ? 45 : 150, golden: random() < 0.6 },
+            { x: 1, y: 0.22 + shift(), towards: 145, length: phone ? 80 : 300, golden: true },
+            { x: 1, y: 0.72 + shift(), towards: 205, length: phone ? 60 : 230, golden: true },
         ];
         const flip = random() < 0.5;
         const side = flip ? x => 1 - x : x => x;
@@ -221,7 +232,7 @@
             const band = `${arc(134, -57, 164)}${arc(151, -57, 164)}${line([around(134, -57), around(151, -57)])}${line([around(134, 164), around(151, 164)])}`;
             return {
                 weapon: axe, angle: 43, x: 262, y: 292, scale: 1.3, strike: [262, 40],
-                back: `<path d="${arc(190)}${arc(212)}"/><path d="${ticks()}"/>`,
+                back: `<path d="${arc(190)}${arc(212)}"/>`, wheel: `<path d="${ticks()}"/>`,
                 area: `<g transform="${profile}"><path d="${HELMET}"/><path d="${crest.area}"/><path d="M246 296 382 262 398 366 372 420 350 458 300 430 290 330Z"/></g>`,
                 front: `<g transform="${profile}" class="aegis-big"><path class="aegis-fine" d="${crest.hairs}"/><path d="${band}"/><path d="${HELMET}"/><path d="${HELMET_TRIM}"/>
                     <path class="aegis-fine" d="M246 296 160 306M214 404C226 372 220 340 202 318M112 384 206 396C230 400 246 412 254 428M284 152C330 156 362 180 378 214M236 262C196 250 176 268 180 288 184 304 206 304 206 288 206 278 194 276 192 284"/></g>`,
@@ -230,9 +241,9 @@
         // round shield with the Spartan letter, two spears
         () => ({
             weapon: spear, angle: 45, x: 262, y: 262, scale: 1.02, strike: [262, 72],
-            back: "",
+            back: "", wheel: `<path class="aegis-fine" d="${keyPattern(127, 147, 30)}"/>`, wheelInFront: true,
             area: `<circle cx="262" cy="262" r="166"/>`,
-            front: `<path d="${arc(166)}${arc(156)}"/><path class="aegis-fine" d="${keyPattern(127, 147, 30)}${arc(122)}"/><path d="${arc(117)}"/>
+            front: `<path d="${arc(166)}${arc(156)}"/><path class="aegis-fine" d="${arc(122)}"/><path d="${arc(117)}"/>
                 <path d="M262 170 330 344H304L262 236 220 344H194Z"/><path class="aegis-fine" d="M262 192 318 336H309L262 215 215 336H206Z"/>`,
         }),
         // helmet from the front with a crest from ear to ear, two swords, laurel
@@ -256,9 +267,8 @@
         return `M${round(a)} ${round(b)}A${radius} ${radius} 0 0 ${to - from < 180 ? 1 : 0} ${round(c)} ${round(d)}`;
     }
 
-    let drawn = 0;
     function emblem(kind) {
-        const { weapon, angle, x, y, scale, strike, back, area, front } = EMBLEMS[kind]();
+        const { weapon, angle, x, y, scale, strike, back, wheel, wheelInFront, area, front } = EMBLEMS[kind]();
         const id = `aegis-${++drawn}`;
         const placed = turn => `translate(${x} ${y}) rotate(${turn}) scale(${scale})`;
         const outline = turn => `<path transform="${placed(turn)}" d="${weapon.area}" stroke-width="7"/>`;
@@ -268,171 +278,103 @@
         const lines = `<g mask="url(#${id}-front)"><g class="aegis-back" mask="url(#${id}-weapons)">${back}</g><g mask="url(#${id}-right)">${held("left", -angle)}</g>${held("right", angle)}</g><g class="aegis-front">${front}</g>`
             .replaceAll('<path d="', '<path pathLength="1" d="').replaceAll('class="aegis-fine" d="', 'class="aegis-fine" pathLength="1" d="');
         const svg = extra => `<svg viewBox="-22 -20 568 556" fill="none" stroke-linecap="round" stroke-linejoin="round">${extra}</svg>`;
-        return svg(`<defs><linearGradient id="${id}-gold" gradientUnits="userSpaceOnUse" x1="60" y1="20" x2="470" y2="500"><stop class="aegis-tone-1"/><stop class="aegis-tone-2" offset=".5"/><stop class="aegis-tone-3" offset="1"/></linearGradient>
+        // the turning part has a sheet of its own. what stands in front of it is cut out of that sheet
+        const all = "M-60-60H584V584H-60Z";
+        const cut = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-22 -20 568 556"><mask id="a" maskUnits="userSpaceOnUse" x="-60" y="-60" width="644" height="644"><path d="${all}" fill="#fff"/><g stroke="#000" stroke-width="14">${area}${outline(angle)}${outline(-angle)}</g></mask><path mask="url(#a)" d="${all}"/></svg>`;
+        const turning = wheel ? `<span class="aegis-wheel"${wheelInFront ? "" : ` style="--cut:url('data:image/svg+xml,${encodeURIComponent(cut)}')"`}><span>${svg(`<g class="aegis-lines" stroke="url(#${id}-gold)">${wheel}</g>`)}</span></span>` : "";
+        return (wheelInFront ? "" : turning) + svg(`<defs><linearGradient id="${id}-gold" gradientUnits="userSpaceOnUse" x1="60" y1="20" x2="470" y2="500"><stop class="aegis-tone-1"/><stop class="aegis-tone-2" offset=".5"/><stop class="aegis-tone-3" offset="1"/></linearGradient>
                 ${mask("front", area)}${mask("right", outline(angle))}${mask("weapons", outline(angle) + outline(-angle))}</defs>
                 <g class="aegis-lines" stroke="url(#${id}-gold)">${lines}</g><path class="aegis-sparks" style="transform-origin:${strike[0]}px ${strike[1]}px" d="${sparks}"/>`)
+            + (wheelInFront ? turning : "")
             // the same drawing in white, seen through a narrow window that slides over it
             + `<span class="aegis-shine"><span>${svg(`<g class="aegis-lines">${lines}</g>`)}</span></span>`;
     }
 
-    /* ---------- on the page ---------- */
-    let on = false;
-    let wanted = "";
-    let stone = null;
-    let lightTimer = 0;
-    let drawnFor = "";
-
-    const lightAllowed = () => on && !calm.matches && !document.hidden;
-
-    function runLight(within) {
-        if (!lightAllowed()) return;
-        document.querySelectorAll(".aegis-vein").forEach((vein, i) => vein.animate(
-            [{ strokeDashoffset: 0.12, opacity: 1 }, { strokeDashoffset: -1, opacity: 1 }],
-            { duration: 2400, delay: i * 350, easing: "cubic-bezier(.45, 0, .3, 1)" }));
-        if (within === "chat") return;
-        document.querySelector(".aegis-spear i")?.animate(
-            [{ transform: "translateY(0)", opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.8 }, { transform: "translateY(calc(100vh - 120px))", opacity: 0 }],
-            { duration: 2100, easing: "cubic-bezier(.5, 0, .5, 1)" });
-        const shine = document.querySelector(".aegis-shine");
-        const slide = { duration: 1700, delay: 900, easing: "ease-in-out" };
-        shine?.animate([{ transform: "translateX(-110%)", opacity: 1 }, { transform: "translateX(330%)", opacity: 1 }], slide);
-        shine?.firstElementChild.animate([{ transform: "translateX(33%)" }, { transform: "translateX(-99%)" }], slide);
+    /* ---------- a pillar with a fire on it, for a column `wide` pixels wide ---------- */
+    function spiral(x, y, radius, turns, side) {
+        const steps = Math.round(turns * 16);
+        return line(Array.from({ length: steps + 1 }, (_, i) => around(radius * (1 - i / steps * 0.86), side > 0 ? -90 + i * 22.5 : -90 - i * 22.5, x, y)));
     }
 
-    function strike(art) {
-        if (calm.matches) return;
-        for (const [side, turn] of [["left", -1], ["right", 1]]) art.querySelector(`.aegis-lines .aegis-${side}`).animate(
-            [{ transform: "none" }, { transform: `rotate(${turn * 13}deg)`, offset: 0.45, easing: "cubic-bezier(.6, 0, 1, .6)" }, { transform: `rotate(${turn * -5}deg)`, offset: 0.66 }, { transform: "none" }],
-            { duration: 760, easing: "ease-out" });
-        art.querySelector(".aegis-sparks").animate(
-            [{ opacity: 0, transform: "scale(.3)" }, { opacity: 1, transform: "scale(.8)", offset: 0.3 }, { opacity: 0, transform: "scale(1.7)" }],
-            { duration: 420, delay: 480, easing: "ease-out" });
+    const flame = "M20 0C24 12 37 21 34 37 33 46 27 52 20 52S7 46 6 37C5 28 12 24 13 14 16 18 19 13 20 0Z";
+    const LEAF = "M0 0C5-7 15-8 23-2 17 5 6 6 0 0ZM3-.500 18-1.500";
+
+    // what is seen of a garland that winds round the shaft: once up over the front in every tile
+    function garland() {
+        const at = part => [30 - Math.cos(part * Math.PI) * 18, 158 - part * 142 - Math.sin(part * Math.PI * 2) * 11];
+        let leaves = "";
+        for (let i = 1; i < 11; i++) for (const side of [1, -1]) {
+            const part = (i + (side > 0 ? 0 : 0.5)) / 11.5, [x, y] = at(part), [nextX, nextY] = at(part + 0.02);
+            const turn = Math.atan2(nextY - y, nextX - x) * 180 / Math.PI + side * 42;
+            leaves += `<path transform="translate(${round(x)} ${round(y)}) rotate(${round(turn)}) scale(${round(0.5 + Math.sin(part * Math.PI) * 0.4)})" d="${LEAF}"/>`;
+        }
+        return `<path d="${line(Array.from({ length: 25 }, (_, i) => at(i / 24)))}"/>${leaves}`;
     }
 
-    function drawStone(page, chat, isStart) {
-        const { clientWidth: width, clientHeight: height } = page;
-        const key = `${chat} ${isStart} ${width}x${Math.round(height / 120)}`;
-        if (!width || key === drawnFor) return;
-        drawnFor = key;
-        stone ??= Object.assign(document.createElement("div"), { className: "aegis-stone", ariaHidden: "true" });
-        stone.classList.toggle("is-start", isStart);
-        stone.innerHTML = cracks(width, height, crackStarts(width, randomFrom(chat), isStart), chat);
-        if (!stone.isConnected) page.prepend(stone);
+    function pillar(wide) {
+        const id = `aegis-${++drawn}`;
+        const piece = (name, height, body) => `<svg class="${name}" viewBox="0 0 60 ${height}" fill="none" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+        const eggs = Array.from({ length: 5 }, (_, i) => `M${17.500 + i * 5} 11.500a2.500 4 0 0 0 5 0`).join("");
+        const tongue = (name, body = "") => `<svg class="aegis-flame aegis-flame-${name}" viewBox="0 0 40 52"><path d="${flame}"/>${body}</svg>`;
+        const vine = lit => `<svg class="aegis-vine"><rect width="100%" height="100%" fill="url(#${id}${lit})"/></svg>`;
+        const tile = lit => `<pattern id="${id}${lit}" class="aegis-garland${lit}" patternUnits="userSpaceOnUse" width="60" height="172" patternTransform="scale(${wide / 60})" fill="none" stroke-linecap="round" stroke-linejoin="round">${garland()}</pattern>`;
+        return `<div class="aegis-fire"><span class="aegis-fire-light"></span>${tongue("back")}${tongue("middle")}${tongue("front")}${"<b></b>".repeat(5)}</div>
+            ${piece("aegis-bowl", 24, `<path class="aegis-stone-fill" d="M7 2H53V6H50C48 16 40 19 34 20L39 24H21L26 20C20 19 12 16 10 6H7Z"/><path d="M7 2H53V6H7ZM10 6C12 16 20 19 26 20H34C40 19 48 16 50 6M26 20 21 24H39L34 20M16 6C18 11 22 14 27 15M44 6C42 11 38 14 33 15"/>`)}
+            ${piece("aegis-capital", 34, `<path class="aegis-stone-fill" d="M3 1H57V6H54C60 12 56 24 48 25H46V34H14V25H12C4 24 0 12 6 6H3Z"/><path d="M3 1H57V6H3ZM13 8.500H47M14 26.500H46M14 30H46M14 34V24M46 34V24"/><path d="${spiral(12, 16, 9, 2.25, -1)}${spiral(48, 16, 9, 2.25, 1)}"/><path class="aegis-fine" d="${eggs}M21 20H39"/>`)}
+            <div class="aegis-shaft">
+                <svg class="aegis-flutes">${[2, 13, 29, 50, 71, 87, 98].map((x, i) => `<line x1="${x}%" x2="${x}%" y2="100%"${i % 6 ? "" : ' class="aegis-side"'}/>`).join("")}</svg>
+                <svg class="aegis-shaft-crack" viewBox="0 0 44 60" fill="none" stroke-linejoin="round"><path d="M0 42 6 38 9 41 15 33 21 32 24 24 31 21 34 13 40 11 44 4"/><path class="aegis-fine" d="M15 33 18 43 15 52M24 24 19 17 21 9M31 21 37 27 38 36"/></svg>
+                <svg class="aegis-patterns">${tile("")}${tile("-lit")}</svg>
+                ${vine("")}<span class="aegis-climb">${vine("-lit")}</span>
+            </div>
+            ${piece("aegis-foot", 34, `<path class="aegis-stone-fill" d="M12 1H48C54 1 54 9 48 9L52 13C58 13 58 23 52 23H57V33H3V23H8C2 23 2 13 8 13L12 9C6 9 6 1 12 1Z"/><path d="M12 1H48C54 1 54 9 48 9H12C6 9 6 1 12 1ZM11 11H49M8 13H52C58 13 58 23 52 23H8C2 23 2 13 8 13ZM3 23H57V33H3Z"/><path class="aegis-fine" d="M12 5H48M8 18H52M8 28H52"/>`)}`;
     }
 
-    function newEmblem(kind) {
-        const art = Object.assign(document.createElement("div"), { className: "aegis-emblem", ariaHidden: "true", innerHTML: emblem(kind) });
-        for (const event of ["mouseenter", "click"]) art.addEventListener(event, () => strike(art));
-        return art;
-    }
+    /* ---------- soldiers on the march, like the ones round a Greek vase ---------- */
+    const TROOP = 560;
+    const MARCH_HEIGHT = 68;
+    // hip to knee and knee to foot, in degrees from straight down, for both legs in each of the four steps
+    const STEPS = [[[30, 6], [-24, -38]], [[10, 2], [4, -52]], [[-24, -38], [30, 6]], [[4, -52], [10, 2]]];
 
-    let emblemFor = "";
-    function drawEmblem() {
-        const chat = Alpine.store("chat").selectedChat ?? "";
-        const panel = document.querySelector(".welcome-panel");
-        const icon = panel?.querySelector(".welcome-icon");
-        const old = panel?.querySelector(".aegis-emblem");
-        // not above a card that a module put there, like the tutorial
-        if (!on || !panel || (old && emblemFor === chat) || (!icon && [...panel.children].some(child => child !== old && child.offsetHeight))) return;
-        emblemFor = chat;
-        old?.remove();
-        panel.insertBefore(newEmblem(Math.floor(randomFrom(chat)() * EMBLEMS.length)), icon);
-        // core leaves its greeting out when a module has a card here, also once that card is closed.
-        // claude_theme_v6.js puts the right words in
-        if (!panel.querySelector(".welcome-title")) panel.append(Object.assign(document.createElement("h2"), { className: "welcome-title aegis-greeting", textContent: "Hello there!" }));
-    }
-    // the page puts a new panel in whenever a chat is empty again
-    const panelWatch = new MutationObserver(() => requestAnimationFrame(drawEmblem));
-
-    function draw() {
-        const chat = Alpine.store("chat");
-        const id = chat.selectedChat ?? "";
-        const isStart = chat.turnHistory.length === 0 && !Alpine.store("stream").turn.steps;
-        if (!on) return;
-        drawStone(document.getElementById("chat-window"), id, isStart);
-        if (isStart) requestAnimationFrame(drawEmblem);
-    }
-
-    let wasBusy = false;
-    function followReply() {
-        const busy = Alpine.store("stream").state !== "idle";
-        document.documentElement.classList.toggle("aegis-busy", on && busy);
-        if (wasBusy && !busy) runLight("chat");
-        wasBusy = busy;
-    }
-
-    function setTheme(family) {
-        wanted = family;
-        if (family === THEME) whenStyled(putUp);
-        else if (on) takeDown();
-    }
-
-    // lines without their colours would show as thick black ones
-    function whenStyled(then) {
-        const link = document.querySelector(`link[href$="/${THEME}.css"]`);
-        const start = () => wanted === THEME && !on && then();
-        if (!link || link.sheet) start();
-        else link.addEventListener("load", start, { once: true });
-    }
-
-    function takeDown() {
-        on = false;
-        clearInterval(lightTimer);
-        panelWatch.disconnect();
-        document.querySelectorAll(".aegis-stone, .aegis-emblem, .aegis-greeting, .aegis-spear").forEach(art => art.remove());
-        stone = null;
-        drawnFor = "";
-    }
-
-    function shineNowAndThen() {
-        lightTimer = setInterval(() => {
-            if (stone?.classList.contains("is-start") && !wasBusy) runLight();
-        }, LIGHT_EVERY_MS);
-    }
-
-    function putUp() {
-        on = true;
-        document.querySelector("#sidebar .sidebar-shell")?.append(Object.assign(document.createElement("div"), { className: "aegis-spear", ariaHidden: "true", innerHTML: "<i></i>" }));
-        panelWatch.observe(document.getElementById("messages"), { childList: true });
-        draw();
-        shineNowAndThen();
-    }
-
-    function onResize(page, redraw) {
-        let resizing = 0;
-        new ResizeObserver(() => {
-            clearTimeout(resizing);
-            resizing = setTimeout(() => on && redraw(), 250);
-        }).observe(page);
-    }
-
-    // login.html loads this too. that page has no stores, only the effect of the last theme
-    const loginPage = document.querySelector(".login-wrapper");
-    if (loginPage) {
-        const drawLoginStone = () => drawStone(loginPage, "login", true);
-        const putUpLogin = () => {
-            on = true;
-            drawLoginStone();
-            loginPage.querySelector(".login-logo").before(newEmblem(2));
-            onResize(loginPage, drawLoginStone);
-            shineNowAndThen();
+    function soldier(step, role) {
+        const leg = ([thigh, shin]) => {
+            const knee = [20 + Math.sin(radians(thigh)) * 9.5, 38 + Math.cos(radians(thigh)) * 9.5];
+            const foot = [knee[0] + Math.sin(radians(shin)) * 10.5, knee[1] + Math.cos(radians(shin)) * 10.5];
+            return `${line([[20, 38], knee, foot])}l4-.300`;
         };
-        const lookUp = type => {
-            if (type !== "aegis") return;
-            wanted = THEME;
-            whenStyled(putUpLogin);
-        };
-        lookUp(document.documentElement.dataset.themeEffect);
-        window.addEventListener("theme-effect-changed", event => lookUp(event.detail?.type));
-        return;
+        const carried = {
+            spear: "M31 56 33 4M31.800 6 33.400-3 34.600 6Z",
+            leader: "M28 24 37 17M37 17 45 1M35 13.500 40.500 16.500M38.200 14 45.500.500 41 14.800",
+            banner: "M30 56V-3M27.500-3H32.500M30-1H47V17L43.200 13.500 39.400 17 35.600 13.500 31.800 17 30 15.500M34.500 10 38.500 2 42.500 10",
+        }[role];
+        const crest = role === "leader" ? "M14 3C17-4 27-4 30 3M15.500 5C19 0 25 0 28.500 5" : "M23.500 3.500C16-1 9 5 9.500 17M22.500 6C17 3.500 12.500 8 13 15";
+        const cloak = role === "leader" ? "M16 18C10 26 9 36 4 45M16 18C14 28 14 38 11 46M4 45 11 46" : "M16.500 19 14 36";
+        const lift = step % 2 ? -1.300 : 0;
+        return `<path d="${leg(STEPS[step][0])}${leg(STEPS[step][1])}"/><g transform="translate(0 ${lift})">
+            <path d="M22 5C17 5 15.500 9 15.500 13L15 17.500H20.500L21 13.500 25 16.500 25.500 10.500 21.500 11M25.500 10.500C25.500 7 24.500 5 22 5M15.500 36H27L28.500 40.500H14ZM18.500 36V40.500M22 36V40.500M25.500 36V40.500${carried}"/><path class="aegis-fine" d="${crest}${cloak}"/>
+            ${role === "banner" ? `<path d="M17 19 16 36M25 19 26.500 36M25 21 30 27"/>` : `<path class="aegis-shield" d="${arc(9.5, undefined, undefined, 23, 27)}"/><path class="aegis-fine" d="${arc(7.3, undefined, undefined, 23, 27)}M19.500 31 23 22 26.500 31"/>`}</g>`;
     }
 
-    window.addEventListener("theme-changed", event => setTheme(event.detail.family));
-    document.addEventListener("alpine:initialized", () => {
-        setTheme(Alpine.store("theme").family);
-        Alpine.effect(draw);
-        Alpine.effect(followReply);
-        const chatWindow = document.getElementById("chat-window");
-        onResize(chatWindow, () => drawStone(chatWindow, Alpine.store("chat").selectedChat ?? "", Boolean(stone?.classList.contains("is-start"))));
-    }, { once: true });
+    // all four steps lie under each other; the page shows one of them at a time
+    function march(width) {
+        const roles = ["leader", "spear", "spear", "banner", "spear", "spear", "spear", "spear"];
+        const id = `aegis-${++drawn}`;
+        const troops = Math.ceil(width / TROOP) + 1;
+        const rows = STEPS.map((_, step) => `<g id="${id}-${step}">${roles.map((role, i) => `<g transform="translate(${(roles.length - 1 - i) * 46 + 20} ${step * MARCH_HEIGHT + 8})">${soldier(step, role)}</g>`).join("")}</g>${Array.from({ length: troops - 1 }, (_, i) => `<use href="#${id}-${step}" x="${(i + 1) * TROOP}"/>`).join("")}`).join("");
+        return `<div class="aegis-column"><svg viewBox="0 0 ${troops * TROOP} ${MARCH_HEIGHT * 4}" width="${troops * TROOP}" height="${MARCH_HEIGHT * 4}" fill="none" stroke-linecap="round" stroke-linejoin="round">${rows}</svg></div>`;
+    }
+
+    /* ---------- embers ---------- */
+    // three sparks to a swarm: every element that moves costs something while a reply is written
+    function embers(swarms) {
+        const random = randomFrom("embers");
+        const between = (low, high) => round(low + random() * (high - low));
+        return Array.from({ length: swarms }, (_, i) => {
+            const time = between(12, 22);
+            const sparks = Array.from({ length: 3 }, () => `<circle cx="${between(12, 228)}" cy="${between(12, 228)}" r="${between(0.8, 2)}"/>`).join("");
+            return `<svg viewBox="0 0 240 240" style="left:${round((i + random()) / swarms * 100 - 8)}%;top:${between(30, 92)}%;--time:${time}s;--delay:-${between(0, time)}s">${sparks}</svg>`;
+        }).join("");
+    }
+
+    window.AegisShapes = { randomFrom, cracks, crackStarts, emblem, emblemCount: EMBLEMS.length, pillar, march, embers };
 })();
