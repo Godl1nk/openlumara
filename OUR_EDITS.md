@@ -71,6 +71,7 @@ Every removed (`-`) line should be explained by this file. Skipping this check o
 - [ ] iPhone and iPad: open a long chat, wait a second, then swipe up quickly five times. It doesn't stop at "Older messages" (dozens of nonstop swipes can still get there before the next page), and the text never jumps when older messages load
 - [ ] Switch quickly between two long chats, then scroll up: older messages still load
 - [ ] PC: spin the mouse wheel up fast in a long chat. No leaps, and the scrollbar doesn't change size wildly
+- [ ] Close the thinking box while the AI is still thinking: no empty space stays below it
 - [ ] Phone: drag the chat up slowly while a long reply comes in. The page never pulls back against your finger. Merge `8250428a` silently broke this: upstream took `x-auto-scroll` off `#messages`, and our touch check lived in that directive
 - [ ] Two devices open: pick a model on one, the other shows it at once
 - [ ] Type a draft, switch chats and refresh: the draft and the open chat are still there, and a new chat gets a short name after its first reply
@@ -282,6 +283,7 @@ Every upstream file we touch. **New** means we added the file.
 | `components/settings.js` | Opens straight to a category. Knows which settings are per model |
 | `components/thinking_toggle.js` | Works on the active model instead of the global setting |
 | `directives/autoscroll.js` | Removes its `load` listener again |
+| `directives/height_ratchet.js` | Closing a box by hand while a reply is written gives its space back (`onToggle()`), upstream leaves a gap until the reply is done. An upstream bug, drop ours once they fix it |
 | `directives/markdown.js` | Loads generated images and releases them. `replaceHtml()` moves pictures along when a reply grows, so they load once and nothing jumps |
 | `keyboard_viewport.js` | Ignores page zoom, which it took for the keyboard |
 | `libs/alpine-collapse.min.js` | Patched: `out()` calls its done callback. Without it the phone sidebar stays open. Patch again if upstream updates the library |
