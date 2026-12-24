@@ -391,6 +391,11 @@ html:not(.has-bg) #chat-window > .aegis-stone.is-start ~ mobile-header::after {
     gap: 8px;
 }
 
+/* there is only room for both once the tutorial's card is closed */
+.welcome-panel:has(> .tut-panel:not([style*="none"])) > :is(.aegis-emblem, .aegis-greeting) {
+    display: none;
+}
+
 .aegis-emblem {
     position: relative;
     width: clamp(210px, min(44vh, 62vw), 350px);

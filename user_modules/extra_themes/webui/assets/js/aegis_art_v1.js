@@ -337,6 +337,9 @@
         emblemFor = chat;
         old?.remove();
         panel.insertBefore(newEmblem(Math.floor(randomFrom(chat)() * EMBLEMS.length)), icon);
+        // core leaves its greeting out when a module has a card here, also once that card is closed.
+        // claude_theme_v6.js puts the right words in
+        if (!panel.querySelector(".welcome-title")) panel.append(Object.assign(document.createElement("h2"), { className: "welcome-title aegis-greeting", textContent: "Hello there!" }));
     }
     // the page puts a new panel in whenever a chat is empty again
     const panelWatch = new MutationObserver(() => requestAnimationFrame(drawEmblem));
@@ -376,7 +379,7 @@
         on = false;
         clearInterval(lightTimer);
         panelWatch.disconnect();
-        document.querySelectorAll(".aegis-stone, .aegis-emblem, .aegis-spear").forEach(art => art.remove());
+        document.querySelectorAll(".aegis-stone, .aegis-emblem, .aegis-greeting, .aegis-spear").forEach(art => art.remove());
         stone = null;
         drawnFor = "";
     }
