@@ -4,6 +4,8 @@
     const reportLink = /^#research\/([a-f0-9]{32})$/;
     const url = (route, params = {}) => prefix + route + "?" + new URLSearchParams(params);
     const message = error => typeof error === "string" ? error : error?.message || "Research request failed.";
+    const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+    const duration = seconds => seconds < 90 ? `${Math.round(seconds)}s` : `${Math.round(seconds / 60)} min`;
 
     // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 11:45 +08:00 harness:Claude
     // the light mode colours in our styles follow this; first in line, so nothing reads the old one
@@ -61,6 +63,11 @@
                             delete this._timers[jobId];
                         }
                     } catch (error) {
+                        // no connection, such as a phone that was asleep: the research itself goes on
+                        if (error instanceof TypeError) {
+                            this._timers[jobId] = setTimeout(poll, 5000);
+                            return;
+                        }
                         delete this._timers[jobId];
                         this.jobStates = {
                             ...this.jobStates,
@@ -104,18 +111,20 @@
                 const prog = state.progress || {};
                 const parts = [];
                 if (prog.message) parts.push(prog.message);
-                if (prog.total_sources) parts.push(`${prog.total_sources} source${prog.total_sources === 1 ? "" : "s"}`);
-                if (state.elapsed_sec) parts.push(`${Math.round(state.elapsed_sec)}s`);
+                if (prog.total_sources) parts.push(plural(prog.total_sources, "source"));
+                if (state.elapsed_sec) parts.push(duration(state.elapsed_sec));
                 return parts.join(" · ") || "Planning research…";
             },
 
             statsLabel(report) {
                 const parts = [];
                 const stats = report?.stats || {};
-                if (stats.rounds) parts.push(`${stats.rounds} round${stats.rounds === 1 ? "" : "s"}`);
-                const count = report?.citation_count ?? stats.sources ?? 0;
-                parts.push(`${count} source${count === 1 ? "" : "s"}`);
-                if (stats.duration_sec) parts.push(`${Math.round(stats.duration_sec)}s`);
+                if (stats.missing) parts.push(stats.missing === "ending" ? "Ending is missing" : "Only the notes");
+                if (stats.out_of_time) parts.push(`Time ran out after round ${stats.rounds} of ${stats.max_rounds}`);
+                else if (stats.rounds) parts.push(plural(stats.rounds, "round"));
+                parts.push(plural(report?.citation_count ?? stats.sources ?? 0, "source"));
+                if (stats.duration_sec) parts.push(duration(stats.duration_sec));
+                if (stats.model) parts.push(stats.model);
                 return parts.join(" · ");
             },
 
@@ -124,8 +133,8 @@
                     ALLOWED_TAGS: ["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li",
                         "pre", "code", "strong", "em", "del", "blockquote", "table", "thead", "tbody",
                         "tr", "th", "td", "hr", "br", "a"],
-                    ALLOWED_ATTR: ["href", "target", "rel"],
-                });
+                    ALLOWED_ATTR: ["href"],
+                }).replaceAll("<a href=", '<a target="_blank" rel="noopener noreferrer" href=');
             },
 
             async toggleRead(reportId) {
