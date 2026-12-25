@@ -1,125 +1,146 @@
-# Aegis
+<h1 align="center">
+  <img src="channels/webui/pwa/icon.svg" alt="" width="96"><br>
+  Aegis
+</h1>
 
-Aegis is a self-hosted AI agent workspace: a modular, token-efficient Python agent
-core with a fast Alpine.js WebUI, a CLI, and chat-channel integrations. It talks to any OpenAI-compatible backend — local `llamacpp`,
-`llama-swap`, `ollama`, `vllm`, or a cloud provider — and keeps the system prompt
-small enough to leave most of the context for actual work.
+<p align="center">Your own AI workspace: chat, documents, research, charts and coding,<br>running on your own computer with the models you choose.</p>
 
-**Aegis is a fork of [OpenLumara](https://github.com/Rose22/openlumara) by Rose22.**
-The framework, channels and the bulk of the code are upstream work; this fork focuses
-on the WebUI experience, image tooling, and reliability. Upstream remains the source
-of truth for the framework itself.
+![The Aegis welcome page, with a golden helmet, the chat list and the message box](.github/images/welcome.webp)
 
-> Internal identifiers intentionally keep the upstream name — the `openlumara/`
-> checkout folder, config keys, module names and the `/api/ext/...` routes. Only
-> user-facing branding says Aegis, so existing installs, configs and scripts keep
-> working unchanged.
+Aegis works with any OpenAI-compatible server: `llama.cpp`, `llama-swap`, `ollama`, `vllm`, or a
+cloud provider. It is made for local models first, so it keeps its instructions and tool list short
+and leaves the context for your work.
 
-## What this fork adds
+> Aegis is a fork of [OpenLumara](https://github.com/Rose22/openlumara) by Rose22. The core, the
+> channels and most of the code are their work. The folder, settings and module names still say
+> `openlumara`, so existing installs and scripts keep working.
 
-### Image generation and editing
+## What it can do
 
-- Real generation through any OpenAI-compatible `/images/generations` endpoint, with
-  per-request model selection and an offline mock backend for testing.
-- Edited images return a ready-to-use `url` and `markdown`, so results render in chat
-  instead of a filesystem path.
-- `/api/ext/image_tools/view` streams the actual bytes — generated and edited images
-  display inline and open at full size.
-- Generation runs in an animated card: a themed placeholder with a drifting glow while
-  the request runs, then the finished image with its prompt. Steps holding an image
-  result stay expanded, so the picture is visible without opening the process block.
-- Optional approval gate before generating or editing, answered either from the inline
-  card or with a normal chat message ("yes, approve the resize" works).
-- Separate default choices for image generation and image editing; editing can follow
-  generation automatically or use a different marked image model.
+### Charts and calculations
 
-### Model management
+Give it numbers or a file. It runs Python in a locked-down process and draws the result.
+Point at a bar to see its value.
 
-- One API page for providers and models. The picture icon marks image capability.
-- Default chat, image-generation, and image-editing models are selected below the model
-  list and reflected by badges and borders on the rows.
-- Chat-only settings live on each chat model: context, temperature, thinking effort,
-  output limit, message-history limit, history trim block, developer role, and custom
-  request fields. “Default” sends no override so the host server decides.
-- Image-marked models hide chat-only settings and cannot also be the default chat model.
+![A chat with a bar chart of solar power per month, showing the value for July](.github/images/chart.webp)
 
-### Human-in-the-loop questions
+### Small apps and pages
 
-- Enable the UI module to let the AI ask questions in the WebUI and CLI. Choose from the offered options or type a free-text reply. Stable Diffusion uses the channel confirmation prompt when image approval is enabled.
-- Waiting for an approval no longer reports a stuck `0% ETA`; with no progress data the
-  indicator reads "Waiting for model…" and runs indeterminate.
+Web pages, drawings and diagrams open next to the chat, ready to use. You can go back through the
+last 15 versions.
 
-### Live telemetry and controls
+![A focus timer made in the chat, running in a panel beside it](.github/images/app.webp)
 
-- **tok/s readout** in the header next to the model picker. It uses the server's own
-  `timings` when the backend provides them (llama.cpp and compatible servers) and falls
-  back to an estimate over streamed text, which also covers vLLM and anything else.
-  The last value stays visible between turns.
-- **Reasoning effort picker** next to the model selector, editing the active model's
-  thinking effort (Default / None / Low / Medium / High / xhigh / Max).
-- **Mid-stream steering**: messages sent while the AI is working are queued and injected
-  at the next safe tool-call boundary instead of cancelling the turn.
+### Documents
 
-### Themes and animated effects
+One library for PDF, Word, Excel, PowerPoint, pictures and text files. Search looks inside every
+file, and answers link to the exact passage: tap one and the file opens there with the words marked.
 
-Three effect themes ship with the fork, in **Settings → Appearance → Effects**:
+![The document library with a PDF opened at a marked passage](.github/images/documents.webp)
 
-| Theme | Motion |
-|---|---|
-| **Hanami** | Warm washi paper with falling cherry petals that scatter away from the cursor |
-| **Ink** | White paper with ink blooms and flowing tendrils; the cursor draws a vortex |
-| **Wire** | Black room with a constellation mesh — depth, energy pulses along the links, and ripples thrown out by the cursor |
+### Research
 
-Effect themes declare their animation in the theme JSON and are rendered on a single
-canvas layer by the Extra Themes module (`theme_effects_v1.js`). Everything pauses when the tab is
-hidden, scales its particle count with the viewport, and is disabled entirely under
-`prefers-reduced-motion`. See [themes/README.md](channels/webui/themes/README.md) for
-the schema.
+It plans the questions, searches, reads the pages and writes a report with its sources. You can
+change the plan before it starts. Normal answers from the web list their sources too.
 
-### Reliability fixes
+![A research plan with four questions and the buttons Start now, Edit and Cancel](.github/images/research.webp)
 
-- Interrupted turns no longer leave an assistant `tool_calls` entry without a matching
-  tool result; missing results are filled in before the context is sent, so one canceled
-  call can't poison the rest of the conversation.
-- llama.cpp router load banners ("llama-swap loading model…") are filtered out of the
-  stream, and an empty completion is retried once the model is loaded.
-- Reasoning and content tokens in the same SSE chunk are both emitted instead of one
-  overwriting the other.
-- New settings defined in a module schema appear in the settings UI without editing the
-  config by hand.
-- Static assets carry a per-deploy version token and the theme list is never cached, so
-  updates actually reach the browser.
-- `/new` no longer leaves a dangling message in the chat it switches away from, and a
-  saved theme that was removed falls back to the default instead of bare colours.
+### Coding with Pi
+
+Hand a task to the [Pi](https://pi.dev) coding agent, watch it work, open what it made and undo it
+if you don't like it. Tasks can wait in a queue.
+
+![The Pi page with a finished project and its live preview](.github/images/pi.webp)
+
+### Monitoring
+
+Speed, context, cache, graphics cards and processor of the machine that runs your model.
+
+![The monitoring page with speeds and two graphics cards](.github/images/monitoring.webp)
+
+### On your phone
+
+The same chats, files and pages, made to fit. Add it to your home screen and it opens like an app.
+With **Phone Alerts** on, it tells you when a reply, report or reminder is ready.
+
+![Four phone screens: a chart, an answer with links, a document and the monitoring page](.github/images/phones.webp)
+
+### Themes and puppets
+
+Nine extra themes, most of them with a moving background, on top of the 53 from OpenLumara.
+The pictures above show the Aegis theme.
+
+![The same chat in the themes Claude, Hanami, Cyberdeck, Ink, Wire and Solaris](.github/images/themes.webp)
+
+Five small puppets can live on the message box. They follow what the AI is doing, walk around, nap,
+and have a few secrets.
+
+![The five puppets: Clawd, Mochi, Bolt, Ember and Ajax](.github/images/puppets.webp)
+
+### And in the chat itself
+
+- **Models:** several providers side by side, with model and thinking effort next to the message box.
+- **Pictures:** create and edit them in the chat, with a gallery and an optional question before each one.
+- **Queue:** write the next message while the AI is still working, or send it in right away.
+- **Long chats:** `/compact` sums up a chat to free its context. You still see every message.
+- **Live numbers:** tokens per second and how full the context is.
+- **Same chat everywhere:** drafts are kept, and every device shows the model in use.
+- **From OpenLumara:** memory, reminders, skills, subagents, MCP, a sandboxed shell, and channels for
+  Telegram, Discord, Matrix and the terminal.
 
 ## Install
+
+You need Git, Python 3.12 or newer, and a model server or an API key.
 
 ```bash
 git clone https://github.com/Godl1nk/openlumara
 cd openlumara
-./run.sh          # or run.bat on Windows
+./run.sh          # Windows: run.bat
 ```
 
-The scripts use [uv](https://docs.astral.sh/uv/) when it is installed and fall back to
-plain pip otherwise; the environment lives in `.venv/`. Open the URL it prints, then set
-up your API connection in the settings panel (gear icon) and save.
+1. Open <http://127.0.0.1:3000>.
+2. Open the settings (gear icon), add your provider under **API** and save.
+3. Turn on what you want under **Your Modules** and save. Aegis restarts itself when it needs to.
 
-## Updating
+The start script uses [uv](https://docs.astral.sh/uv/) if you have it and pip if not. Everything it
+installs stays in `.venv/`.
+
+**Using it from other devices:** at first, only the computer it runs on can open Aegis. Set a username
+and password in the WebUI settings before you change the network mode.
+
+### The modules
+
+They live in [`user_modules/`](user_modules) and are off until you turn them on.
+
+| Module | What it adds | Also needs |
+|---|---|---|
+| Analyst | Charts, statistics and calculations in Python | |
+| Artifacts | Small apps, pages, drawings and diagrams beside the chat | |
+| [Documents](user_modules/documents/README.md) | The document library | LibreOffice, for Excel and PowerPoint page views |
+| Extra Themes | Nine themes, Aegis among them | |
+| Humanizer | Rewrites text that sounds like AI | |
+| Llama Swap | Commands to load and unload models | A llama-swap server |
+| [Monitoring](user_modules/monitoring/README.md) | The monitoring page | A small collector on the model's machine, for hardware numbers |
+| Phone Alerts | Alerts on your phone | An HTTPS address |
+| Pi Coder | The coding page | `npm install -g @earendil-works/pi-coding-agent` |
+| [Puppets](user_modules/puppets/README.md) | The puppets | |
+| Research | Reports with sources | |
+
+## Update
+
+In the app: **Settings → Updates → Update now**. Or in a terminal, then restart Aegis:
 
 ```bash
-./update.sh       # or update.bat on Windows
+./update.sh       # Windows: update.bat
 ```
 
-The update script pulls the current branch and keeps the `.venv/` environment in sync
-(using uv when available, pip otherwise). If you run Aegis on a server, restart it after
-updating; the deployment used for development runs it inside a `screen` session with
-`./.venv/bin/python main.py`.
+## For developers
 
-Screenshots in this README are intentionally omitted — the WebUI changes often enough
-that static images go stale; the running instance is the reference.
+- [`OUR_EDITS.md`](OUR_EDITS.md) lists every difference from OpenLumara.
+- [Module guide](docs/openlumara/module_guide/modules.md) and
+  [channel guide](docs/openlumara/module_guide/channels.md) explain how to write your own.
+- [Theme guide](channels/webui/themes/README.md) explains the theme files.
 
 ## License
 
-GPLv3, inherited from OpenLumara. See [LICENSE](LICENSE).
-
-Upstream project: <https://github.com/Rose22/openlumara>
+GPLv3, like OpenLumara. See [LICENSE](LICENSE).

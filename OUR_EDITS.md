@@ -203,7 +203,7 @@ Every upstream file we touch. **New** means we added the file.
 | `.gitattributes` | LF line endings for `modules/shell/*.sh` |
 | `.gitignore` | `user_modules/` is tracked. Ignores `.config_comment_state.json` |
 | `AGENTS.md` | Personal fork policy at the top, with a pointer to this file. Agents may edit `core/` |
-| `README.md` | Rewritten for Aegis. Keep ours |
+| `README.md`, `.github/images/` | Rewritten for Aegis, with our own pictures. They were taken on a test copy with made-up chats, so never use real ones: this repository is public. Keep ours |
 | `update.sh` | Fast-forward only, stops on failure, loads `tools/venv.sh` after the pull |
 | `update.bat` | Same as `update.sh` |
 
