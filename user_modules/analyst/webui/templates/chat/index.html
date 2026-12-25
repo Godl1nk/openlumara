@@ -1,0 +1,9 @@
+{# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 12:55 +08:00 harness:Claude #}
+{% macro above_input_bar(ctx) %}
+{% if ctx.config.get("enable_admin_settings", true) %}
+<div class="anl-live" x-data="analystLive" x-show="seconds" x-cloak role="status">
+    <span x-text="stopping ? 'Stopping Python…' : `Python is running · ${seconds}s`"></span>
+    <button type="button" class="anl-small-btn" x-show="!stopping" @click="stopping = true; $store.analyst.stop({chat_id: chatId})">Stop</button>
+</div>
+{% endif %}
+{% endmacro %}

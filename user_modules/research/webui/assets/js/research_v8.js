@@ -71,6 +71,7 @@
             expanded: {},
             details: {},
             jobStates: {},
+            planDrafts: {},  // job id -> the plan being edited, one question per line
             _timers: {},
 
             jobs(turn) {
@@ -112,7 +113,7 @@
                         const state = await simpleApiFetch(url("job", {id: jobId}));
                         this.jobStates = {...this.jobStates, [jobId]: state};
                         if (state.status === "running") {
-                            this._timers[jobId] = setTimeout(poll, 2200);
+                            this._timers[jobId] = setTimeout(poll, state.plan ? 1000 : 2200);
                         } else {
                             delete this._timers[jobId];
                         }
@@ -130,6 +131,33 @@
                     }
                 };
                 poll();
+            },
+
+            // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 13:30 +08:00 harness:Claude
+            planOf(jobId) {
+                const state = this.jobStates[jobId];
+                return state?.status === "running" ? state.plan : null;
+            },
+
+            async editPlan(jobId) {
+                this.planDrafts[jobId] = this.planOf(jobId).parts.join("\n");
+                await this.answerPlan(jobId, {hold: true});
+            },
+
+            startPlan(jobId) {
+                const draft = this.planDrafts[jobId];
+                return this.answerPlan(jobId, {parts: draft === undefined ? this.planOf(jobId).parts : draft.split("\n")});
+            },
+
+            async answerPlan(jobId, answer) {
+                try {
+                    const {started} = await simpleApiPost(prefix + "plan", {id: jobId, ...answer});
+                    if (!started) return;
+                    delete this.planDrafts[jobId];
+                    delete this.jobStates[jobId].plan;
+                } catch (error) {
+                    Alpine.store("ui").toast(message(error));
+                }
             },
 
             async cancelJob(jobId) {
@@ -150,6 +178,7 @@
 
             jobBadge(jobId) {
                 const status = this.jobStates[jobId]?.status || "running";
+                if (this.planOf(jobId)) return "PLAN";
                 if (status === "running") return "RESEARCHING";
                 if (status === "cancelled") return "CANCELLED";
                 if (status === "error") return "FAILED";
@@ -162,6 +191,7 @@
                 if (state.status === "error" || state.status === "cancelled") {
                     return state.error || state.status;
                 }
+                if (state.plan) return state.plan.held ? "Waiting for your plan" : `Starts in ${state.plan.seconds_left}s`;
                 const prog = state.progress || {};
                 const parts = [];
                 if (prog.message) parts.push(prog.message);

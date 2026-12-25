@@ -28,6 +28,9 @@ if not hasattr(webui_utils, "wrap_in_json"):
         answer if isinstance(answer, Response) else webui_utils.wrap_in_json(answer, success))
 
 
+PLAN_EDITING_SECONDS = 900  # a plan left open for editing starts as it was after this
+
+
 class Research(core.module.Module):
     """Searches the web, and researches a topic in the background into a report with checked sources"""
 
@@ -36,6 +39,7 @@ class Research(core.module.Module):
     settings = {
         "max_rounds": {"default": 4, "description": "The most rounds of searching and reading in a standard research. It stops earlier when nothing is missing"},
         "time_limit_minutes": {"default": 20, "description": "After this many minutes it stops reading and writes the report from what it has, which takes a few minutes more. A quick research gets half of this, a deep one twice as much"},
+        "plan_review_seconds": {"default": 20, "description": "How long the chat shows the plan of a research before it starts by itself, so you can change it. 0 starts at once"},
         "extraction_concurrency": {"default": 2, "description": "How many pages the model reads at the same time. Use 1 or 2 with a single graphics card"},
         "searxng_url": {"default": "", "description": "Address of your own SearXNG search server. Leave empty to use free search engines"},
     }
@@ -120,6 +124,9 @@ class Research(core.module.Module):
                 "error": entry.get("error", ""),
                 "elapsed_sec": round(time.time() - entry["started_at"], 1),
             }
+            if plan := entry.get("plan"):
+                snapshot["plan"] = {"parts": plan["parts"], "held": plan["held"],
+                                    "seconds_left": max(0, round(plan["starts_at"] - time.time()))}
             return snapshot
         persisted = self.store.get_job_state(job_id)
         if not persisted:
@@ -182,7 +189,8 @@ class Research(core.module.Module):
             model, partial(reader.search_web, searxng_url=self.config.get("searxng_url") or ""), reader.read_page,
             clean_topic, plan, minutes, category=str(category or "").strip().lower(), earlier=earlier,
             reading_at_once=int(self.config.get("extraction_concurrency") or 2),
-            on_progress=lambda progress: entry.update(progress=progress))
+            on_progress=lambda progress: entry.update(progress=progress),
+            review_plan=partial(self._review_plan, entry) if self._in_webui else None)
         await self._run(self.store.save_job_state, job_id, entry["topic"], "running")
         entry["task"] = asyncio.create_task(self._research(entry, researcher))
         self._jobs[job_id] = entry
@@ -193,6 +201,42 @@ class Research(core.module.Module):
             "status": "running",
             "note": "Runs in background, often 5-30 minutes. Card in chat shows progress, so don't wait or keep checking. Finished report is saved to Documents.",
         })
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 13:30 +08:00 harness:Claude
+    @property
+    def _in_webui(self):
+        return getattr(getattr(self, "channel", None), "name", None) == "webui"
+
+    async def _review_plan(self, entry, parts):
+        """Show the plan on the chat card for a while. The research starts by itself when nobody answers."""
+        seconds = max(0, min(600, int(self.config.get("plan_review_seconds", 20) or 0)))
+        if not seconds:
+            return parts
+        answer = asyncio.get_running_loop().create_future()
+        plan = entry["plan"] = {"parts": parts, "answer": answer, "starts_at": time.time() + seconds, "held": False}
+        try:
+            while not answer.done() and (left := plan["starts_at"] - time.time()) > 0:
+                await asyncio.wait({answer}, timeout=min(1, left))
+            return answer.result() if answer.done() else parts
+        finally:
+            del entry["plan"]
+
+    @webui.route("plan", method="POST", admin_only=True)
+    async def _route_plan(self, body=None, query=None):
+        """{id, hold: true} while the user edits the plan, {id, parts} to start with it"""
+        body = body if isinstance(body, dict) else {}
+        entry = self._jobs.get(str(body.get("id") or ""))
+        plan = entry and entry.get("plan")
+        if not plan or plan["answer"].done():
+            return self.result("This research has already started.", success=False)
+        if body.get("hold"):
+            plan.update(held=True, starts_at=time.time() + PLAN_EDITING_SECONDS)
+            return self.result({"held": True})
+        parts = deep.plan_parts(body.get("parts"))
+        if not parts:
+            return self.result("Write at least one question.", success=False)
+        plan["answer"].set_result(parts)
+        return self.result({"started": True})
 
     async def _research(self, entry, researcher):
         try:

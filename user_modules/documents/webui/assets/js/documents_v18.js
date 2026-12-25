@@ -41,6 +41,8 @@
         });
     };
     const prefsKey = "documents-panel";
+    const noFolder = "/";
+    const dragType = "application/x-documents";
     const readPrefs = () => {
         try { return JSON.parse(localStorage.getItem(prefsKey)) || {}; } catch { return {}; }
     };
@@ -439,6 +441,8 @@
                 selectedIds: [],
                 lastSelectedIndex: -1,
                 kind: "",
+                folder: "",
+                folders: [],
                 sort: readPrefs().sort || "newest",
                 listHidden: Boolean(readPrefs().listHidden),
                 menu: null,
@@ -618,6 +622,63 @@
                     this.loadLibrary();
                 },
 
+                // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 13:10 +08:00 harness:Claude
+                openFolder(name) {
+                    this.folder = name;
+                    this.changeKind();
+                },
+
+                // files are uploaded and created in the folder that is open
+                get targetFolder() {
+                    return this.folder === noFolder ? "" : this.folder;
+                },
+
+                async moveFiles(ids, folder) {
+                    if (folder === null || this.working || !ids.length) return;
+                    this.working = true;
+                    try {
+                        const {moved, folder: name} = await simpleApiPost(prefix + "move", {ids, folder});
+                        this.selectMode = false;
+                        this.selectedIds = [];
+                        await this.loadLibrary();
+                        const what = moved === 1 ? "1 file" : `${moved} files`;
+                        this.status(name ? `Moved ${what} to ${name}.` : `Took ${what} out of the folder.`);
+                    } catch (error) {
+                        this.status(message(error), true);
+                    } finally {
+                        this.working = false;
+                    }
+                },
+
+                async renameFolder(name, newName) {
+                    if (newName === null || newName === name || this.working) return;
+                    this.working = true;
+                    try {
+                        const {folder} = await simpleApiPost(prefix + "rename_folder", {folder: name, name: newName});
+                        this.folder = folder;
+                        await this.loadLibrary();
+                    } catch (error) {
+                        this.status(message(error), true);
+                    } finally {
+                        this.working = false;
+                    }
+                },
+
+                askFolderName(current = "") {
+                    return prompt(current ? "Rename folder" : "New folder", current)?.trim() || null;
+                },
+
+                dragFile(event, file) {
+                    const ids = this.selectedIds.includes(file.id) ? this.selectedIds : [file.id];
+                    event.dataTransfer.setData(dragType, JSON.stringify(ids));
+                    event.dataTransfer.effectAllowed = "move";
+                },
+
+                dropOnFolder(event, folder) {
+                    const ids = event.dataTransfer.getData(dragType);
+                    if (ids) this.moveFiles(JSON.parse(ids), folder === noFolder ? "" : folder);
+                },
+
                 toggleList() {
                     this.listHidden = !this.listHidden;
                     savePrefs({listHidden: this.listHidden});
@@ -625,18 +686,19 @@
 
                 fileMeta(file) {
                     return [
-                        sizeLabel(file.size), dateLabel(file.modified), file.revision > 1 ? "Rev " + file.revision : "",
+                        this.folder ? "" : file.folder, sizeLabel(file.size), dateLabel(file.modified),
+                        file.revision > 1 ? "Rev " + file.revision : "",
                     ].filter(Boolean).join(" · ");
                 },
 
-                openMenu(event, file) {
+                openMenu(event, target) {
                     const box = this.$root.getBoundingClientRect();
                     const at = event.type === "contextmenu"
                         ? {x: event.clientX, y: event.clientY}
                         : {x: event.currentTarget.getBoundingClientRect().left, y: event.currentTarget.getBoundingClientRect().bottom};
                     const left = Math.max(8, Math.min(at.x - box.left, box.width - 188));
                     const top = Math.max(8, Math.min(at.y - box.top, box.height - 250));
-                    this.menu = {file, style: `left:${left}px;top:${top}px`};
+                    this.menu = {...target, style: `left:${left}px;top:${top}px`};
                 },
 
                 onListKeydown(event) {
@@ -1215,10 +1277,15 @@
                     try {
                         const result = this.showingArtifacts
                             ? await this.fetchArtifacts(offset)
-                            : await simpleApiFetch(url("list", {query: this.filter, offset, kind: this.kind, sort: this.sort}));
+                            : await simpleApiFetch(url("list", {query: this.filter, offset, kind: this.kind, sort: this.sort, folder: this.folder}));
                         if (request !== this.listRequest) return;
                         this.documents = offset ? [...this.documents, ...result.documents] : result.documents;
                         this.nextList = result.next;
+                        this.folders = result.folders || [];
+                        if (this.folder && !this.showingArtifacts && !this.folders.some(({name}) => (name || noFolder) === this.folder)) {
+                            this.folder = "";  // its last file is gone
+                            this.loadLibrary();
+                        }
                         this.searched = this.filter.trim();
                         if (result.unindexed) {
                             this.status(`Reading new files, ${result.unindexed} left…`);
@@ -1394,7 +1461,7 @@
                                     throw Error("The maximum size is " + Math.max(1, Math.round(limit / (1024 * 1024))) + " MiB.");
                                 }
                                 const content = await fileBase64(file);
-                                saved = await simpleApiPost(prefix + "upload", {name: file.name, content});
+                                saved = await simpleApiPost(prefix + "upload", {name: file.name, content, folder: this.targetFolder});
                             } catch (error) {
                                 const reason = error instanceof SyntaxError
                                     ? "Upload rejected by server or reverse proxy (file may exceed proxy body limit)."
@@ -1426,7 +1493,7 @@
                 async createDocument() {
                     this.working = true;
                     try {
-                        const created = await simpleApiPost(prefix + "create", {name: this.draftName, text: this.draftText});
+                        const created = await simpleApiPost(prefix + "create", {name: this.draftName, text: this.draftText, folder: this.targetFolder});
                         this.filter = this.kind = "";
                         await this.loadLibrary();
                         await this.openDocument(created.id);

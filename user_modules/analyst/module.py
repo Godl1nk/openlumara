@@ -17,6 +17,8 @@ from . import runner
 
 runner = reload(runner)
 
+RERUN_WAIT_SEC = 40
+
 # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 12:40 +08:00 harness:Claude
 # the original OpenLumara wraps every answer in JSON: let whole responses, such as files, through as they are
 if not hasattr(webui_utils, "wrap_in_json"):
@@ -36,7 +38,7 @@ class Analyst(core.module.Module):
     settings = {
         "timeout_seconds": {
             "default": 15,
-            "description": "Maximum execution time per Python run in seconds (3–60).",
+            "description": "Maximum execution time per Python run in seconds (3–600). Every run has a Stop button.",
         },
         "max_memory_mb": {
             "default": 1024,
@@ -56,7 +58,7 @@ class Analyst(core.module.Module):
         },
     }
     limits = {
-        "timeout_seconds": ("timeout_sec", 3, 60),
+        "timeout_seconds": ("timeout_sec", 3, 600),
         "max_memory_mb": ("max_mem_mb", 256, 4096),
         "keep_minutes": ("keep_minutes", 0, 120),
         "storage_mb": ("storage_mb", 100, 20480),
@@ -74,6 +76,7 @@ class Analyst(core.module.Module):
         if getattr(self, "_worker", None):
             return
         # charts and files still open while every chat's Python is busy
+        self._reruns = {}
         self._worker = ThreadPoolExecutor(max_workers=runner.MAX_SESSIONS + 1, thread_name_prefix="analyst")
         try:
             self.runner = await self._run(runner.AnalystRunner, core.get_data_path(""))
@@ -156,6 +159,42 @@ class Analyst(core.module.Module):
             "X-Content-Type-Options": "nosniff",
             "Content-Disposition": f"{disposition}; filename*=utf-8''" + quote(name, safe=""),
         })
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 12:35 +08:00 harness:Claude
+    @webui.route("marks", admin_only=True)
+    async def _route_marks(self, body=None, query=None):
+        return await self._result(self.runner.marks, (query or {}).get("id"))
+
+    @webui.route("rerun", method="POST", admin_only=True)
+    async def _route_rerun(self, body=None, query=None):
+        """Run the user's version of a run. A proxy may cut a long request off, so the page asks again until it is done."""
+        body = body if isinstance(body, dict) else {}
+        run_id, code = str(body.get("id") or ""), body.get("code")
+        job = self._reruns.get(run_id)
+        if code is not None:
+            if job:  # started before the page was reloaded
+                self.runner.stop(f"rerun-{run_id}")
+                await asyncio.wait({job})
+            self._sync_settings()
+            job = self._reruns[run_id] = asyncio.create_task(self._result(self.runner.rerun, run_id, code))
+        elif not job:
+            return self.result("The server was restarted. Run it again.", success=False)
+        done, _pending = await asyncio.wait({job}, timeout=RERUN_WAIT_SEC)
+        if not done:
+            return self.result({"running": True})
+        if self._reruns.get(run_id) is job:
+            del self._reruns[run_id]
+        return job.result()
+
+    @webui.route("running", admin_only=True)
+    async def _route_running(self, body=None, query=None):
+        return self.result({"seconds": self.runner.seconds_running(str((query or {}).get("chat_id") or ""))})
+
+    @webui.route("stop", method="POST", admin_only=True)
+    async def _route_stop(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        self.runner.stop(f"rerun-{body['run_id']}" if body.get("run_id") else str(body.get("chat_id") or ""))
+        return self.result(True)
 
     @webui.route("file", admin_only=True)
     async def _route_file(self, body=None, query=None):

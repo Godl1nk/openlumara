@@ -6,7 +6,7 @@
         <template x-for="plot in $store.analyst.plots(turn)" :key="plot.id">
             <figure class="anl-chat-plot">
                 <template x-if="!$store.analyst.inReply(turn, plot)">
-                    <img x-image-tool-file="plot.url" alt="" loading="lazy" decoding="async">
+                    <img x-image-tool-file="plot.url" :data-image-tool-view="plot.url" alt="" loading="lazy" decoding="async">
                 </template>
                 <figcaption class="anl-chat-plot-bar">
                     <span class="anl-badge" :data-ok="plot._runOk ? 'true' : 'false'">PLOT</span>
@@ -60,13 +60,68 @@
                             <span class="anl-run-toggle" x-text="$store.analyst.expanded[run.id] ? 'Hide' : 'Code'"></span>
                         </div>
                         <div class="anl-inline-inspect" x-show="$store.analyst.expanded[run.id]" x-cloak>
+                            {# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 12:55 +08:00 harness:Claude #}
                             <template x-if="$store.analyst.details[run.id]">
-                                <div>
-                                    <pre class="anl-inline-pre" x-text="$store.analyst.details[run.id].code"></pre>
-                                    <pre class="anl-inline-pre anl-inline-out" x-show="$store.analyst.details[run.id].stdout"
-                                         x-text="$store.analyst.details[run.id].stdout"></pre>
-                                    <pre class="anl-inline-pre anl-inline-err" x-show="$store.analyst.details[run.id].stderr"
-                                         x-text="$store.analyst.details[run.id].stderr"></pre>
+                                <div x-data="{ get shown() { return $store.analyst.version(run.id); }, get isEditing() { return run.id in $store.analyst.drafts; }, get isRunning() { return run.id in $store.analyst.running; } }">
+                                    <pre class="anl-inline-pre" x-show="!isEditing" x-text="shown.code"></pre>
+                                    <template x-if="isEditing">
+                                        <textarea class="anl-inline-pre anl-editor" x-model="$store.analyst.drafts[run.id]" :disabled="isRunning"
+                                                  aria-label="Python code" spellcheck="false" autocapitalize="off" autocomplete="off"
+                                                  :rows="Math.min(18, Math.max(4, $store.analyst.drafts[run.id]?.split('\n').length + 1))"
+                                                  @keydown.tab.prevent="$store.analyst.indent($el, run.id)"
+                                                  @keydown.enter="if ($event.ctrlKey || $event.metaKey) { $event.preventDefault(); $store.analyst.runDraft(run.id); }"></textarea>
+                                    </template>
+                                    <div class="anl-editor-bar">
+                                        <template x-if="!isEditing">
+                                            <button type="button" class="anl-small-btn" @click="$store.analyst.drafts[run.id] = shown.code">Edit</button>
+                                        </template>
+                                        <template x-if="isEditing && !isRunning">
+                                            <span class="anl-editor-bar">
+                                                <button type="button" class="anl-small-btn is-main" @click="$store.analyst.runDraft(run.id)">Run</button>
+                                                <button type="button" class="anl-small-btn" @click="delete $store.analyst.drafts[run.id]">Cancel</button>
+                                            </span>
+                                        </template>
+                                        <template x-if="isRunning">
+                                            <span class="anl-editor-bar">
+                                                <button type="button" class="anl-small-btn" @click="$store.analyst.stop({run_id: run.id})">Stop</button>
+                                                <small x-text="'Running · ' + $store.analyst.secondsRunning(run.id) + 's'"></small>
+                                            </span>
+                                        </template>
+                                        <template x-if="!isEditing && $store.analyst.details[run.id].edited_by_user">
+                                            <span class="anl-versions" role="group" aria-label="Version">
+                                                <button type="button" class="anl-small-btn" :aria-pressed="!$store.analyst.showsOriginal[run.id]"
+                                                        @click="$store.analyst.showsOriginal[run.id] = false">Yours</button>
+                                                <button type="button" class="anl-small-btn" :aria-pressed="!!$store.analyst.showsOriginal[run.id]"
+                                                        @click="$store.analyst.showsOriginal[run.id] = true">Original</button>
+                                            </span>
+                                        </template>
+                                    </div>
+                                    <pre class="anl-inline-pre anl-inline-out" x-show="shown.stdout" x-text="shown.stdout"></pre>
+                                    <pre class="anl-inline-pre anl-inline-err" x-show="shown.stderr" x-text="shown.stderr"></pre>
+                                    <template x-if="shown !== $store.analyst.details[run.id]">
+                                        <div class="anl-own-outputs" x-show="shown.plots.length || shown.files.length">
+                                            <template x-for="plot in shown.plots" :key="plot.id">
+                                                <figure class="anl-chat-plot">
+                                                    <img x-image-tool-file="plot.url" :data-image-tool-view="plot.url" alt="" decoding="async">
+                                                    <figcaption class="anl-chat-plot-bar">
+                                                        <span class="anl-chat-meta"><small x-text="plot.name"></small></span>
+                                                        <button type="button" class="anl-chat-dl" @click="$store.analyst.downloadPlot(plot)">Download</button>
+                                                    </figcaption>
+                                                </figure>
+                                            </template>
+                                            <template x-for="file in shown.files" :key="file.id">
+                                                <div class="anl-chat-card">
+                                                    <div class="anl-chat-head"><span class="anl-chat-meta">
+                                                        <strong x-text="file.name"></strong>
+                                                        <small x-text="$store.analyst.fileSubtitle(file)"></small>
+                                                    </span></div>
+                                                    <button type="button" class="anl-chat-dl" x-show="file.can_save_doc" @click="$store.analyst.saveToDocs(file)"
+                                                            x-text="$store.analyst.savedDocs[file.id] ? 'Saved' : 'Save to Docs'"></button>
+                                                    <button type="button" class="anl-chat-dl" @click="$store.analyst.downloadFile(file)">Download</button>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </template>
                                 </div>
                             </template>
                         </div>

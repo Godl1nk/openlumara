@@ -74,9 +74,29 @@
                         <small x-text="$store.research.jobSubtitle(job.job_id)"></small>
                     </span>
                 </div>
+                <template x-if="$store.research.planOf(job.job_id)">
+                    <button type="button" class="res-chat-action" @click="$store.research.startPlan(job.job_id)">Start now</button>
+                </template>
+                <template x-if="$store.research.planOf(job.job_id) && !(job.job_id in $store.research.planDrafts)">
+                    <button type="button" class="res-chat-action" @click="$store.research.editPlan(job.job_id)">Edit</button>
+                </template>
                 <button type="button" class="res-chat-action res-cancel-btn"
                         x-show="($store.research.jobStates[job.job_id]?.status || 'running') === 'running'"
                         @click="$store.research.cancelJob(job.job_id)">Cancel</button>
+            </div>
+        </template>
+        <template x-if="$store.research.planOf(job.job_id)">
+            <div class="res-plan">
+                <template x-if="!(job.job_id in $store.research.planDrafts)">
+                    <ol>
+                        <template x-for="part in $store.research.planOf(job.job_id).parts" :key="part"><li x-text="part"></li></template>
+                    </ol>
+                </template>
+                <template x-if="job.job_id in $store.research.planDrafts">
+                    <textarea x-model="$store.research.planDrafts[job.job_id]" aria-label="Research plan, one question per line"
+                              :rows="$store.research.planOf(job.job_id).parts.length + 3" x-init="$el.focus({ preventScroll: true })"></textarea>
+                </template>
+                <small x-show="job.job_id in $store.research.planDrafts">One question per line, up to 8.</small>
             </div>
         </template>
     </div>

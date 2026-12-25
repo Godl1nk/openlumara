@@ -21,7 +21,7 @@ from pathlib import Path
 from uuid import uuid4
 
 MAX_SESSIONS = 3
-MAX_REPLY_BYTES = 1024 * 1024
+MAX_REPLY_BYTES = 4 * 1024 * 1024
 STOP_GRACE_SEC = 3
 MAX_PLOTS_PER_RUN = 6
 MAX_PLOTS_SHOWN_TO_MODEL = 3
@@ -29,6 +29,7 @@ MAX_PLOT_BYTES = 8 * 1024 * 1024
 MAX_FILES_PER_RUN = 6
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_CODE_CHARS = 40000
+MAX_MARKS = 3000
 EXPORT_MIMES = {
     "csv": "text/csv; charset=utf-8",
     "tsv": "text/tab-separated-values; charset=utf-8",
@@ -77,6 +78,17 @@ def read_output(path, max_bytes):
         return file.read(max_bytes + 1)
 
 
+def clean_marks(marks):
+    """The values the chat shows on a chart, as JSON. They come from the sandbox, so take nothing else."""
+    try:
+        return json.dumps([
+            [*(max(0.0, min(1.0, float(place))) for place in (left, top, right, bottom)), str(text)[:200]]
+            for left, top, right, bottom, text in marks[:MAX_MARKS]
+        ], allow_nan=False)
+    except (TypeError, ValueError):
+        return "[]"
+
+
 def picture_for_model(png):
     """A small copy of a chart, so looking at it costs the model few tokens."""
     from PIL import Image
@@ -100,6 +112,7 @@ class Session:
         self.staged = {}
         self.seen_outputs = {}
         self.runs = 0
+        self.started = 0
         self.busy = False
         self.stop_reason = ""
         self.lock = threading.Lock()
@@ -157,6 +170,7 @@ class Session:
     def execute(self, code, timeout_sec):
         self.runs += 1
         self.stop_reason = ""
+        self.started = time.monotonic()
         self.busy = True
         if self.runs == 1:
             self.process.stdout.readline()  # starting up does not count towards the limit
@@ -177,7 +191,7 @@ class Session:
             self.process.kill()
             exit_code = self.process.wait()
             reason = f"Stopped: {self.stop_reason}." if self.stop_reason else f"Python ended unexpectedly (code {exit_code})."
-            return {"ok": False, "stdout": "", "stderr": f"{reason} Its variables are gone."}
+            return {"ok": False, "stdout": "", "stderr": f"{reason} Its variables are gone.", "marks": {}}
         result = json.loads(reply)
         if self.stop_reason and not result["ok"]:
             result["stderr"] = f"Stopped: {self.stop_reason}. Variables set before that are kept.\n" + result["stderr"]
@@ -275,6 +289,14 @@ class AnalystRunner:
                     content BLOB NOT NULL
                 )
             """)
+            for table, column in (
+                ("runs", "chat_id TEXT NOT NULL DEFAULT ''"), ("runs", "started_new INTEGER NOT NULL DEFAULT 1"),
+                ("runs", "rerun_of TEXT NOT NULL DEFAULT ''"), ("plots", "marks TEXT NOT NULL DEFAULT '[]'"),
+            ):
+                if not connection.execute(
+                    "SELECT 1 FROM pragma_table_info(?) WHERE name = ?", (table, column.split()[0])
+                ).fetchone():
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
             for table in ("plots", "output_files"):
                 connection.execute(f"CREATE INDEX IF NOT EXISTS {table}_by_run ON {table}(run_id)")
 
@@ -300,9 +322,8 @@ class AnalystRunner:
         return documents
 
     @contextmanager
-    def _open_session(self, chat_id):
-        """The chat's own Python, or a new one. It closes when idle, or right away when there is no chat to keep it for."""
-        key = chat_id or uuid4().hex
+    def _open_session(self, key, keep):
+        """The Python that is open under this key, or a new one. It closes when idle, or right away when not kept."""
         with self.sessions_lock:
             session = self.sessions.pop(key, None)
             if session:
@@ -323,7 +344,7 @@ class AnalystRunner:
             yield session
         finally:
             session.lock.release()
-            if chat_id and self.keep_minutes and session.process.poll() is None:
+            if keep and session.process.poll() is None:
                 session.expiry = threading.Timer(self.keep_minutes * 60, self._close_idle, [key, session])
                 session.expiry.daemon = True
                 session.expiry.start()
@@ -335,17 +356,22 @@ class AnalystRunner:
             if self.sessions.get(key) is session and not session.lock.locked():
                 self.sessions.pop(key).close()
 
-    def stop(self, chat_id):
-        session = self.sessions.get(chat_id)
+    def stop(self, key):
+        session = self.sessions.get(key)
         if session and session.busy:
-            session.interrupt("you pressed Stop")
+            session.interrupt("the user pressed Stop")
+
+    def seconds_running(self, key):
+        session = self.sessions.get(key)
+        return round(time.monotonic() - session.started) if session and session.busy else None
 
     def close(self):
         with self.sessions_lock:
             while self.sessions:
                 self.sessions.popitem()[1].close()
 
-    def run(self, code, title="", document_ids="", publish=False, chat_id=""):
+    @staticmethod
+    def _check(code):
         if not isinstance(code, str) or not code.strip():
             raise AnalystError("Provide Python code to run.")
         if len(code) > MAX_CODE_CHARS:
@@ -353,13 +379,48 @@ class AnalystRunner:
         if "\0" in code:
             raise AnalystError("Code must not contain null bytes.")
 
-        run_title = _clean_title(title, code)
-        documents = self._load_documents(_parse_doc_ids(document_ids))
-        started = time.perf_counter()
+    def run(self, code, title="", document_ids="", publish=False, chat_id=""):
+        self._check(code)
+        return self._run(
+            chat_id or uuid4().hex, bool(chat_id and self.keep_minutes), code, _clean_title(title, code),
+            self._load_documents(_parse_doc_ids(document_ids)), publish=publish, chat_id=chat_id,
+        )
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 12:30 +08:00 harness:Claude
+    def rerun(self, run_id, code):
+        """Run the user's own version of a run in a Python of its own, after the runs of the chat it builds on."""
+        self._check(code)
+        self.get(run_id)
+        with closing(self.connect()) as connection:
+            original = connection.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            earlier = connection.execute("""
+                SELECT code, attached_docs FROM runs WHERE chat_id = :chat_id AND chat_id != '' AND rerun_of = ''
+                    AND stderr NOT LIKE 'Stopped:%' AND created < :created AND created >= (
+                        SELECT MAX(created) FROM runs
+                        WHERE chat_id = :chat_id AND rerun_of = '' AND started_new AND created <= :created
+                    )
+                ORDER BY created
+            """, {"chat_id": original["chat_id"], "created": original["created"]}).fetchall()
+        doc_ids = [document["id"] for row in (*earlier, original) for document in json.loads(row["attached_docs"] or "[]")]
+        output = self._run(
+            f"rerun-{run_id}", False, code, original["title"], self._load_documents(dict.fromkeys(doc_ids)),
+            earlier=[row["code"] for row in earlier], rerun_of=run_id,
+        )
+        with closing(self.connect()) as connection, connection:
+            connection.execute("DELETE FROM runs WHERE rerun_of = ? AND id != ?", (run_id, output["id"]))
+        return self.get(output["id"])
+
+    def _run(self, key, keep, code, run_title, documents, publish=False, chat_id="", earlier=(), rerun_of=""):
         try:
-            with self._open_session(chat_id) as session:
+            with self._open_session(key, keep) as session:
                 is_new = session.runs == 0
                 staged_docs = session.stage(documents)
+                for earlier_code in earlier:
+                    session.execute(earlier_code, self.timeout_sec)
+                    if session.stop_reason:
+                        raise AnalystError(f"Stopped in an earlier run this one needs: {session.stop_reason}.")
+                    session.new_outputs()
+                started = time.perf_counter()
                 result = session.execute(code, self.timeout_sec)
                 plot_blobs, file_blobs, skipped = session.new_outputs()
         except OSError as error:
@@ -373,16 +434,16 @@ class AnalystRunner:
         saved_files = []
         with closing(self.connect()) as connection, connection:
             connection.execute(
-                "INSERT INTO runs (id, title, code, ok, duration_ms, stdout, stderr, attached_docs, created) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO runs (id, title, code, ok, duration_ms, stdout, stderr, attached_docs, created, "
+                "chat_id, started_new, rerun_of) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (run_id, run_title, code, 1 if ok else 0, duration_ms, stdout_text, stderr_text,
-                 json.dumps(staged_docs), now),
+                 json.dumps(staged_docs), now, chat_id, is_new, rerun_of),
             )
             for plot_name, raw_png in plot_blobs:
                 plot_id = uuid4().hex
                 connection.execute(
-                    "INSERT INTO plots (id, run_id, name, content) VALUES (?, ?, ?, ?)",
-                    (plot_id, run_id, plot_name, raw_png),
+                    "INSERT INTO plots (id, run_id, name, content, marks) VALUES (?, ?, ?, ?, ?)",
+                    (plot_id, run_id, plot_name, raw_png, clean_marks(result["marks"].get(plot_name, []))),
                 )
                 saved_plots.append({
                     "id": plot_id,
@@ -448,7 +509,7 @@ class AnalystRunner:
             rows = connection.execute(
                 "SELECT r.id, r.title, r.ok, r.duration_ms, r.created, "
                 "(SELECT COUNT(*) FROM plots p WHERE p.run_id = r.id) AS plot_count "
-                "FROM runs r ORDER BY r.created DESC LIMIT ?",
+                "FROM runs r WHERE r.rerun_of = '' ORDER BY r.created DESC LIMIT ?",
                 (cap,),
             ).fetchall()
         return {
@@ -483,6 +544,7 @@ class AnalystRunner:
                 "SELECT id, name, extension, length(content) AS size FROM output_files WHERE run_id = ? ORDER BY rowid",
                 (run_id,),
             ).fetchall()
+            edited = connection.execute("SELECT id FROM runs WHERE rerun_of = ? ORDER BY created DESC", (run_id,)).fetchone()
         try:
             attached = json.loads(row["attached_docs"] or "[]")
         except ValueError:
@@ -512,6 +574,7 @@ class AnalystRunner:
                 }
                 for f in file_rows
             ],
+            **({"edited_by_user": self.get(edited["id"])} if edited else {}),
         }
 
     def plot(self, plot_id):
@@ -522,6 +585,11 @@ class AnalystRunner:
         if row is None:
             raise AnalystError("Plot not found.")
         return row["name"], bytes(row["content"])
+
+    def marks(self, plot_id):
+        with closing(self.connect()) as connection:
+            row = connection.execute("SELECT marks FROM plots WHERE id = ?", (str(plot_id),)).fetchone()
+        return json.loads(row["marks"]) if row else []
 
     def output_file(self, file_id):
         if not isinstance(file_id, str) or not re.fullmatch(r"[a-f0-9]{32}", file_id):

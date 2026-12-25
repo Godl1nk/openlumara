@@ -219,3 +219,33 @@ html[data-theme-mode="light"] .res-inline-body a { color: var(--accent, #1d4ed8)
     .res-sources a > span { max-width: 100%; }
     .res-sources a > small { margin: 0; }
 }
+
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 13:30 +08:00 harness:Claude */
+.res-plan {
+    box-sizing: border-box;
+    width: min(640px, 100%);
+    padding: 10px 14px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-size: .85rem;
+}
+.res-plan ol { margin: 0; padding-inline-start: 1.5em; }
+.res-plan li { margin-block: 3px; overflow-wrap: anywhere; }
+.res-plan textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-primary);
+    color: inherit;
+    font: inherit;
+    line-height: 1.5;
+    resize: vertical;
+}
+.res-plan small { color: var(--text-secondary); }
+/* iPhones zoom in on smaller letters */
+@media (pointer: coarse) { .res-plan textarea { font-size: 16px; } }

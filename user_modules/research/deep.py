@@ -48,6 +48,19 @@ Answer with ONLY a JSON object:
 Write the queries in the language that has the best sources on this.
 """
 
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 13:30 +08:00 harness:Claude
+QUERIES = """\
+{today}
+Question: {question}
+
+Write web search queries for research on these parts of it, at least one for each part:
+{parts}
+
+Answer with ONLY a JSON object: {{"queries": [up to {count} short web search queries]}}
+Write the queries in the language that has the best sources on this.
+"""
+MAX_PARTS = 8
+
 READ = """\
 Take notes from the web page below for research on this question:
 
@@ -114,12 +127,16 @@ def _read_json(text):
         return {key: re.findall(r'"((?:[^"\\]|\\.)+)"', values) for key, values in re.findall(r'"(\w+)"\s*:\s*\[([^\]]*)', text)}
 
 
+def plan_parts(values):
+    return _texts(values)[:MAX_PARTS]
+
+
 def _texts(values):
     return [" ".join(value.split())[:200] for value in values if isinstance(value, str) and value.strip()] if isinstance(values, list) else []
 
 
 class DeepResearcher:
-    def __init__(self, model, search, read, question, depth, minutes, category="", earlier=None, reading_at_once=2, on_progress=None):
+    def __init__(self, model, search, read, question, depth, minutes, category="", earlier=None, reading_at_once=2, on_progress=None, review_plan=None):
         self.model = model
         self.search = search
         self.read = read
@@ -127,6 +144,7 @@ class DeepResearcher:
         self.depth = depth
         self.category = category if category in FORMATS else ""
         self.on_progress = on_progress or (lambda progress: None)
+        self.review_plan = review_plan  # gets the parts, returns them as the user wants them
         self.searches = asyncio.Semaphore(1)  # free search engines stop answering when asked in parallel
         self.downloads = asyncio.Semaphore(6)
         self.model_slots = asyncio.Semaphore(max(1, min(6, reading_at_once)))
@@ -146,12 +164,17 @@ class DeepResearcher:
     async def research(self):
         self._tell("Planning the research…")
         plan = _read_json((await self.model.ask(PLAN.format(today=_today(), question=self.question, count=4), 1200))[0])
-        # counted from here, because the model may first have to load
-        self.deadline = time.time() + self.minutes * 60
         self.parts = _texts(plan.get("parts"))[:6]
         if not self.category and plan.get("kind") in FORMATS:
             self.category = plan["kind"]
         queries = _texts(plan.get("queries"))[:4] or [self.question[:160]]
+        planned = self.parts
+        if self.review_plan and planned:
+            self.parts = await self.review_plan(planned)
+        # counted from here, because the model may first have to load
+        self.deadline = time.time() + self.minutes * 60
+        if self.parts != planned:
+            queries = await self._queries_for_parts()
         while queries:
             self.round += 1
             try:
@@ -168,6 +191,13 @@ class DeepResearcher:
         if not self._has_notes():
             raise ResearchError(f"No page helped with this topic. {self.problem}".strip())
         return await self._report()
+
+    async def _queries_for_parts(self):
+        self._tell("Searching for your version of the plan…")
+        parts = "\n".join(f"- {part}" for part in self.parts)
+        answer = _read_json((await self.model.ask(
+            QUERIES.format(today=_today(), question=self.question, parts=parts, count=max(4, len(self.parts))), 800))[0])
+        return _texts(answer.get("queries"))[:MAX_PARTS] or self.parts
 
     def _has_notes(self):
         return any(source["notes"] for source in self.sources)

@@ -160,11 +160,11 @@ class Documents(core.module.Module):
         )
 
     @core.module.tool
-    async def list(self, query: str = "", offset: int = 0):
+    async def list(self, query: str = "", offset: int = 0, folder: str = ""):
         """List saved documents. query searches names and contents, best first; hits give location for documents_read. Use next as next offset."""
         if query.strip():
-            return await self._with_cite(self.library.search, query, offset, limit=8)
-        return await self._result(self.library.list, offset)
+            return await self._with_cite(self.library.search, query, offset, folder=folder, limit=8)
+        return await self._result(self.library.list, offset, folder=folder)
 
     @core.module.tool
     async def read(self, document_id: str, start: int = 1, limit: int = 12, query: str = "", offset: int = 0,
@@ -186,7 +186,9 @@ class Documents(core.module.Module):
     @core.module.tool
     async def edit(self, document_id: str, revision: int, action: str, location: int = 0,
                    find: str = "", text: str = ""):
-        """Edit document at current revision. Common: replace, replace_all, append, insert_after, delete, rewrite. PDF: note, rotate, redact, fill_form, reorder, merge. DOCX: track_replace, comment, set_cell. XLSX: set_cells, format_cells, add_chart, insert_rows, add_sheet, delete_sheet. PPTX: note, replace_slide, move."""
+        """Edit document at current revision. Any: move (text=folder name). Common: replace, replace_all, append, insert_after, delete, rewrite. PDF: note, rotate, redact, fill_form, reorder, merge. DOCX: track_replace, comment, set_cell. XLSX: set_cells, format_cells, add_chart, insert_rows, add_sheet, delete_sheet. PPTX: note, replace_slide, move."""
+        if action == "move":
+            return await self._result(self.library.move, [document_id], text)
         return await self._save_tool_output(self.library.edit, document_id, revision, action, location, find, text)
 
     @core.module.tool
@@ -246,9 +248,20 @@ class Documents(core.module.Module):
         query = query or {}
         self.library.max_bytes = self._max_bytes()
         term, offset, kind = query.get("query", ""), query.get("offset", 0), query.get("kind", "")
+        folder = query.get("folder", "")
         if term.strip():
-            return await self._result(self.library.search, term, offset, kind)
-        return await self._result(self.library.list, offset, kind, query.get("sort", "newest"))
+            return await self._result(self.library.search, term, offset, kind, folder)
+        return await self._result(self.library.list, offset, kind, query.get("sort", "newest"), folder)
+
+    @webui.route("move", method="POST", admin_only=True)
+    async def _route_move(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        return await self._result(self.library.move, body.get("ids"), body.get("folder"))
+
+    @webui.route("rename_folder", method="POST", admin_only=True)
+    async def _route_rename_folder(self, body=None, query=None):
+        body = body if isinstance(body, dict) else {}
+        return await self._result(self.library.rename_folder, body.get("folder"), body.get("name"))
 
     @webui.route("open", admin_only=True)
     async def _route_open(self, body=None, query=None):
@@ -289,12 +302,12 @@ class Documents(core.module.Module):
             content = await self._run(decode_upload, body.get("content"), max_bytes)
         except formats.DocumentError as error:
             return self.result(str(error), success=False)
-        return await self._result(self.library.upload, body.get("name"), content)
+        return await self._result(self.library.upload, body.get("name"), content, body.get("folder", ""))
 
     @webui.route("create", method="POST", admin_only=True)
     async def _route_create(self, body=None, query=None):
         body = body if isinstance(body, dict) else {}
-        return await self._result(self.library.create, body.get("name"), body.get("text", ""))
+        return await self._result(self.library.create, body.get("name"), body.get("text", ""), folder=body.get("folder", ""))
 
     @webui.route("edit", method="POST", admin_only=True)
     async def _route_edit(self, body=None, query=None):

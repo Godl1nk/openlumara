@@ -55,6 +55,23 @@
                         <option value="largest">Largest</option>
                     </select>
                 </div>
+                {# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 13:10 +08:00 harness:Claude #}
+                <div class="docs-folders" role="group" aria-label="Folders" x-show="folders.length && !showingArtifacts" x-cloak>
+                    <button type="button" class="docs-folder" :aria-pressed="!folder" @click="openFolder('')">All</button>
+                    <template x-for="entry in folders" :key="entry.name">
+                        <span class="docs-folder-slot" x-data="{ get key() { return entry.name || '/'; }, isTarget: false }"
+                              :class="{ 'is-target': isTarget }"
+                              @dragover="if ($event.dataTransfer.types.includes('application/x-documents')) { $event.preventDefault(); isTarget = true; }"
+                              @dragleave="isTarget = false" @drop.prevent="isTarget = false; dropOnFolder($event, key)">
+                            <button type="button" class="docs-folder" :aria-pressed="folder === key" @click="openFolder(key)">
+                                <span x-text="entry.name || 'No folder'"></span> <small x-text="entry.count"></small>
+                            </button>
+                            <button type="button" class="docs-folder docs-folder-more" x-show="entry.name && folder === key"
+                                    title="Folder actions" :aria-label="'Actions for the folder ' + entry.name"
+                                    @click.stop="openMenu($event, {folder: entry.name})">&hellip;</button>
+                        </span>
+                    </template>
+                </div>
                 <div class="docs-bulk-bar" x-show="selectMode || selectedIds.length > 0" x-cloak>
                     <div class="docs-bulk-top">
                         <button type="button" class="docs-button docs-btn-sm" @click="toggleSelectAll()"
@@ -66,6 +83,8 @@
                                 :disabled="working || !selectedIds.length"
                                 @click="downloadSelected()"
                                 x-text="selectedIds.length > 1 ? 'Download ZIP' : 'Download'"></button>
+                        <button type="button" class="docs-button docs-btn-sm" :disabled="working || !selectedIds.length"
+                                @click.stop="openMenu($event, {moving: [...selectedIds]})">Move</button>
                         <button type="button" class="docs-button docs-btn-sm docs-danger"
                                 :disabled="working || !selectedIds.length"
                                 @click="removeSelected()">Delete</button>
@@ -73,7 +92,8 @@
                 </div>
                 <div class="docs-files" @keydown="onListKeydown($event)" @scroll.passive="menu = null">
                     <template x-for="(document, idx) in documents" :key="document.id">
-                        <div class="docs-file-row" :data-doc-index="idx" @contextmenu.prevent="openMenu($event, document)">
+                        <div class="docs-file-row" :data-doc-index="idx" @contextmenu.prevent="openMenu($event, {file: document})"
+                             :draggable="!document.artifact" @dragstart="dragFile($event, document)">
                             <button type="button" class="docs-file" :data-doc-ext="document.extension" :title="document.name"
                                     :class="{ 'is-select-mode': selectMode, 'is-checked': isSelected(document.id) }"
                                     :aria-current="!selectMode && view?.id === document.id ? 'true' : null"
@@ -88,7 +108,7 @@
                             </button>
                             <button type="button" class="docs-file-more" x-show="!selectMode" title="Actions"
                                     :aria-label="'Actions for ' + document.name"
-                                    @click.stop="openMenu($event, document)">&hellip;</button>
+                                    @click.stop="openMenu($event, {file: document})">&hellip;</button>
                             <template x-for="(hit, hitIndex) in selectMode ? [] : document.hits || []" :key="hitIndex">
                                 <button type="button" class="docs-hit" @click="openHit(document, hit)">
                                     <small x-text="document.location_name + ' ' + hit.location"></small>
@@ -439,12 +459,29 @@
         </div>
         <div class="docs-file-menu" role="menu" x-show="menu" x-cloak :style="menu?.style"
              @click="menu = null" @click.outside="menu = null">
-            <template x-if="menu">
+            <template x-if="menu?.moving">
+                <div>
+                    <template x-for="entry in folders.filter(({name}) => name)" :key="entry.name">
+                        <button type="button" role="menuitem" @click="moveFiles(menu.moving, entry.name)" x-text="entry.name"></button>
+                    </template>
+                    <button type="button" role="menuitem" @click="moveFiles(menu.moving, askFolderName())">New folder…</button>
+                    <button type="button" role="menuitem" x-show="folders.length" @click="moveFiles(menu.moving, '')">No folder</button>
+                </div>
+            </template>
+            <template x-if="menu?.folder">
+                <div>
+                    <button type="button" role="menuitem" @click="renameFolder(menu.folder, askFolderName(menu.folder))">Rename folder</button>
+                    <button type="button" role="menuitem" @click="renameFolder(menu.folder, '')">Remove folder, keep files</button>
+                </div>
+            </template>
+            <template x-if="menu?.file">
                 <div>
                     <button type="button" role="menuitem" @click="onFileClick(menu.file, 0, null)">Open</button>
                     <button type="button" role="menuitem" x-show="!menu.file.artifact" @click="askAi(menu.file)">Ask AI</button>
                     <button type="button" role="menuitem" @click="downloadEntry(menu.file)">Download</button>
                     <button type="button" role="menuitem" @click="renameFile(menu.file)">Rename <kbd>F2</kbd></button>
+                    <button type="button" role="menuitem" x-show="!menu.file.artifact"
+                            @click.stop="menu = { style: menu.style, moving: [menu.file.id] }">Move to folder…</button>
                     <button type="button" role="menuitem" x-show="!menu.file.artifact"
                             @click="selectMode = true; selectedIds = [menu.file.id]">Select</button>
                     <button type="button" role="menuitem" class="docs-danger" @click="removeFile(menu.file)">Delete <kbd>Del</kbd></button>

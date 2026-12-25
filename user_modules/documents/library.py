@@ -18,7 +18,8 @@ from uuid import uuid4
 from . import charts, convert, formats, office, scans, search
 from .formats import DocumentError
 
-FIELDS = "id, name, extension, revision, modified, length(content) AS size"
+FIELDS = "id, name, extension, revision, modified, length(content) AS size, folder"
+NO_FOLDER = "/"  # no folder can have this name
 MAX_REVISIONS_PER_DOC = 10
 MAX_PASSAGES = 60
 MAX_HISTORY_BYTES = 100 * 1024 * 1024
@@ -51,6 +52,15 @@ def filename(raw):
     return name, extension
 
 
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 13:10 +08:00 harness:Claude
+def folder_name(raw):
+    text = str(raw or "").replace("/", " ").replace("\\", " ")
+    name = " ".join("".join(char for char in text if unicodedata.category(char)[0] != "C" or char.isspace()).split())
+    if len(name) > 60:
+        raise DocumentError("Use a folder name with up to 60 characters.")
+    return name
+
+
 def integer(value, field, minimum=0):
     if type(value) is int or isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 12:
         number = int(value)
@@ -74,6 +84,8 @@ def document_info(row):
         raise DocumentError("Document not found.")
     info = {name: row[name] for name in ("id", "name", "extension", "revision", "modified", "size")}
     info["link"] = f"#documents/{info['id']}"
+    if "folder" in row.keys() and row["folder"]:
+        info["folder"] = row["folder"]
     return info
 
 
@@ -121,6 +133,8 @@ class Library:
                     pdf BLOB NOT NULL
                 )
             """)
+            if "folder" not in [column["name"] for column in connection.execute("PRAGMA table_info(documents)")]:
+                connection.execute("ALTER TABLE documents ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
             connection.executescript(search.SCHEMA)
             self._upgrade(connection)
         self.office_lock = threading.Lock()
@@ -168,38 +182,84 @@ class Library:
         return connection
 
     @staticmethod
-    def _kind_filter(kind):
-        extensions = KINDS.get(kind, ())
-        return f"WHERE extension IN ({','.join('?' for _ in extensions)}) " if extensions else "", extensions
+    def _filter(kind, folder):
+        wanted, values = [], []
+        if extensions := KINDS.get(kind):
+            wanted.append(f"extension IN ({','.join('?' for _ in extensions)})")
+            values += extensions
+        if folder:
+            wanted.append("folder = ? COLLATE NOCASE")
+            values.append("" if folder == NO_FOLDER else folder_name(folder))
+        return f"WHERE {' AND '.join(wanted)} " if wanted else "", values
 
-    def list(self, offset=0, kind="", sort="newest"):
+    @staticmethod
+    def _folders(connection):
+        """Every folder with its number of files. Nothing when no folder is used."""
+        folders = [{"name": row["folder"], "count": row["files"]} for row in connection.execute(
+            "SELECT folder, count(*) AS files FROM documents GROUP BY folder ORDER BY folder COLLATE NOCASE")]
+        return {"folders": folders} if any(folder["name"] for folder in folders) else {}
+
+    @staticmethod
+    def _folder_as_written(connection, raw):
+        """'taxes' means the folder 'Taxes' when there is one."""
+        name = folder_name(raw)
+        known = connection.execute("SELECT folder FROM documents WHERE folder = ? COLLATE NOCASE LIMIT 1", (name,)).fetchone()
+        return known["folder"] if known else name
+
+    def move(self, document_ids, folder):
+        ids = self._clean_batch_ids(document_ids)
+        with self.writing() as connection:
+            name = self._folder_as_written(connection, folder)
+            moved = connection.execute(
+                f"UPDATE documents SET folder = ? WHERE id IN ({','.join('?' for _ in ids)})", (name, *ids)).rowcount
+        if not moved:
+            raise DocumentError("Document not found.")
+        return {"moved": moved, "folder": name}
+
+    def rename_folder(self, folder, new_name):
+        """An empty new name takes the files out of the folder."""
+        with self.writing() as connection:
+            name = folder_name(new_name)
+            if name.casefold() != folder_name(folder).casefold():
+                name = self._folder_as_written(connection, name)
+            moved = connection.execute("UPDATE documents SET folder = ? WHERE folder = ? AND folder != ''",
+                                       (name, str(folder or ""))).rowcount
+        if not moved:
+            raise DocumentError("Folder not found.")
+        return {"moved": moved, "folder": name}
+
+    def list(self, offset=0, kind="", sort="newest", folder=""):
         offset = integer(offset, "offset")
-        kind_filter, extensions = self._kind_filter(kind)
+        kind_filter, values = self._filter(kind, folder)
         with closing(self.connect()) as connection:
             rows = connection.execute(
                 f"SELECT {FIELDS} FROM documents {kind_filter}"
                 f"ORDER BY {SORTS.get(sort, SORTS['newest'])}, id LIMIT 31 OFFSET ?",
-                (*extensions, offset),
+                (*values, offset),
             ).fetchall()
+            folders = self._folders(connection)
         return {
+            **folders,
             "documents": [document_info(row) for row in rows[:30]],
             "next": offset + 30 if len(rows) > 30 else None,
             "max_bytes": self.max_bytes,
         }
 
     # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 12:45 +08:00 harness:Claude
-    def search(self, query, offset=0, kind="", limit=30):
+    def search(self, query, offset=0, kind="", folder="", limit=30):
         query = text_value(query, "search text", 350)
         offset = integer(offset, "offset")
-        kind_filter, extensions = self._kind_filter(kind)
+        kind_filter, values = self._filter(kind, folder)
         self.indexer.catch_up()
         with closing(self.connect()) as connection:
             waiting = search.waiting(connection)
             rows = {row["id"]: row for row in connection.execute(
-                f"SELECT {FIELDS} FROM documents {kind_filter}", extensions,
+                f"SELECT {FIELDS} FROM documents {kind_filter}", values,
             )}
+            folders = self._folders(connection)
             ranked = search.find(connection, query, {document_id: row["name"] for document_id, row in rows.items()})
         return {
+            **folders,
             "documents": [
                 {**document_info(rows[document_id]), "hits": hits,
                  "location_name": formats.LOCATIONS.get(rows[document_id]["extension"], "line")}
@@ -252,32 +312,35 @@ class Library:
             return []
         return []
 
-    def upload(self, raw_name, content):
+    def upload(self, raw_name, content, folder=""):
         self._check_size(content)
         name, content = convert.incoming(raw_name, content)
-        info = self.add(name, content)
+        info = self.add(name, content, folder=folder)
         if name != raw_name:
             info["converted_from"] = str(raw_name).rsplit(".", 1)[-1].lower()
         return info
 
-    def add(self, raw_name, content, publish=False):
+    def add(self, raw_name, content, publish=False, folder=""):
         name, extension = filename(raw_name)
         self._validate_file(extension, content)
         digest = hashlib.sha256(content).hexdigest()
         with self.writing() as connection:
+            folder = self._folder_as_written(connection, folder)
             duplicate = connection.execute(
                 "SELECT id FROM documents WHERE name = ? AND digest = ? LIMIT 1", (name, digest)
             ).fetchone()
             if duplicate:
+                if folder:
+                    connection.execute("UPDATE documents SET folder = ? WHERE id = ?", (folder, duplicate["id"]))
                 return self.finish_write(connection, duplicate["id"], publish)
             document_id = uuid4().hex
             connection.execute(
-                "INSERT INTO documents (id, name, extension, revision, modified, digest, content) "
-                "VALUES (?, ?, ?, 1, ?, ?, ?)", (document_id, name, extension, time.time(), digest, content),
+                "INSERT INTO documents (id, name, extension, revision, modified, digest, content, folder) "
+                "VALUES (?, ?, ?, 1, ?, ?, ?, ?)", (document_id, name, extension, time.time(), digest, content, folder),
             )
             return self.finish_write(connection, document_id, publish)
 
-    def create(self, name, text, publish=False):
+    def create(self, name, text, publish=False, folder=""):
         name, extension = filename(name)
         text = text_value(text, "document text", 120000)
         if extension == "xlsx":
@@ -286,7 +349,7 @@ class Library:
             content = office.create_pptx(text, image_resolver=self._resolve_image)
         else:
             content = formats.create_content(extension, text, image_resolver=self._resolve_image)
-        info = self.add(name, content, publish)
+        info = self.add(name, content, publish, folder)
         warnings = self._audit_output(extension, content)
         if warnings:
             info["warnings"] = warnings

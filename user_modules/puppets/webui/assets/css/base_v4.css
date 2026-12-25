@@ -433,6 +433,7 @@
     font-weight: 500;
     line-height: 1.35;
     text-align: center;
+    overflow-wrap: anywhere;
     pointer-events: none;
     translate: calc(-50% + var(--shift));
     transform-origin: calc(50% - var(--shift)) 100%;

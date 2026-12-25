@@ -1,11 +1,12 @@
 # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 14:30 +08:00 harness:Claude
 """The locked-down process that runs the AI's Python. It stays open between runs, so a chat keeps its variables.
 
-After a first "ready" line, each {"code", "timeout"} line on stdin gets one {"ok", "stdout", "stderr"} line on stdout."""
+After a first "ready" line, each {"code", "timeout"} line on stdin gets one {"ok", "stdout", "stderr", "marks"} line on stdout."""
 
 import ast
 import builtins
 import contextlib
+import importlib.util
 import ctypes  # loaded before the lock: numpy, pandas and scipy import it, and it cannot load afterwards
 import io
 import json
@@ -27,6 +28,7 @@ except ImportError:
 MAX_OUTPUT_CHARS = 16000
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_AUTO_PLOTS = 6
+MAX_MARKS_PER_RUN = 3000
 
 # Only a clearer message for the AI. What these could do is refused by the audit hook and the kernel below.
 UNAVAILABLE_IMPORTS = {
@@ -181,7 +183,26 @@ def explain_unavailable_imports(namespace):
     builtins.__import__ = checked_import
 
 
-def prepare_plots():
+def load_chart_marks():
+    """The folder of this file is out of reach once the sandbox is locked."""
+    spec = importlib.util.spec_from_file_location("chart_marks", os.path.join(os.path.dirname(os.path.abspath(__file__)), "chart_marks.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def picture_area(figure, options):
+    """The part of the figure that savefig() keeps, in inches."""
+    from matplotlib import rcParams
+    from matplotlib.transforms import Bbox
+    area = options.get("bbox_inches", rcParams["savefig.bbox"])
+    if area != "tight":
+        return area or Bbox.from_bounds(0, 0, *figure.get_size_inches())
+    margin = options.get("pad_inches", rcParams["savefig.pad_inches"])
+    return figure.get_tightbbox(bbox_extra_artists=options.get("bbox_extra_artists")).padded(margin)
+
+
+def prepare_plots(chart_marks, marks):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -197,6 +218,11 @@ def prepare_plots():
     def savefig(figure, target, *args, **options):
         plain_savefig(figure, target, *args, **options)
         figure.is_saved = str(target).lower().endswith(".png")
+        if figure.is_saved:
+            # a chart without them is still a chart
+            with contextlib.suppress(Exception):
+                figure.draw_without_rendering()
+                marks[os.path.basename(target)] = chart_marks.read_marks(figure, picture_area(figure, options))
 
     def set_family(properties, family):
         families = matplotlib.rcParams["font.family"] if family is None else family
@@ -232,6 +258,11 @@ def shorten(text):
     return text if len(text) <= MAX_OUTPUT_CHARS else text[:MAX_OUTPUT_CHARS] + f"\n[cut after {MAX_OUTPUT_CHARS:,} characters]"
 
 
+def keep_some(marks):
+    share = MAX_MARKS_PER_RUN // max(1, len(marks))
+    return {name: found[::-(-len(found) // share) or 1] for name, found in marks.items()}
+
+
 def main():
     work_dir, max_mem_mb = os.path.realpath(sys.argv[1]), int(sys.argv[2])
     font_cache, output_dir = os.environ["MPLCONFIGDIR"], os.path.join(work_dir, "outputs")
@@ -248,6 +279,7 @@ def main():
     readable = [work_dir, font_cache, sys.prefix, sys.base_prefix, *filter(None, sys.path), *SYSTEM_READS]
     if os.name == "nt":
         readable.append(os.path.join(os.environ["SYSTEMROOT"], "Fonts"))
+    chart_marks = load_chart_marks()
     limit_memory(max_mem_mb)
     lock(work_dir, {os.path.realpath(path) for path in readable if os.path.exists(path)})
 
@@ -259,16 +291,17 @@ def main():
 
     results.write(b"ready\n")
     results.flush()
-    plt = None
+    plt, marks = None, {}
     for number, line in enumerate(commands, 1):
         command = json.loads(line)
         source, printed, errors, ok = command["code"], io.StringIO(), io.StringIO(), False
+        marks.clear()
         limit_cpu(command["timeout"])
         with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(errors):
             try:
                 signal.signal(signal.SIGINT, signal.default_int_handler)
                 if plt is None and any(word in source for word in ("plot", "plt", "seaborn")):
-                    plt = prepare_plots()
+                    plt = prepare_plots(chart_marks, marks)
                 execute(source, f"<run {number}>", namespace)
                 if plt:
                     save_open_figures(plt, output_dir)
@@ -282,7 +315,7 @@ def main():
                 traceback.print_exception(type(error), error, steps)
             finally:
                 signal.signal(signal.SIGINT, signal.SIG_IGN)
-        reply = {"ok": ok, "stdout": shorten(printed.getvalue()), "stderr": shorten(errors.getvalue())}
+        reply = {"ok": ok, "stdout": shorten(printed.getvalue()), "stderr": shorten(errors.getvalue()), "marks": keep_some(marks)}
         results.write(json.dumps(reply).encode() + b"\n")
         results.flush()
 

@@ -218,6 +218,8 @@
     border: 1px solid var(--docs-border);
     border-radius: var(--radius-sm);
     box-shadow: var(--shadow-strong);
+    max-height: 250px;
+    overflow-y: auto;
 }
 .docs-file-menu button {
     display: flex;
@@ -267,6 +269,37 @@
     align-items: center;
     gap: 6px;
 }
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 13:10 +08:00 harness:Claude */
+.docs-folders {
+    display: flex;
+    flex: none;
+    gap: 5px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.docs-folder-slot { display: inline-flex; flex: none; border-radius: 999px; }
+.docs-folder-slot.is-target { outline: 2px solid var(--accent); }
+.docs-folder {
+    flex: none;
+    max-width: 180px;
+    min-height: 28px;
+    padding: 3px 11px;
+    overflow: hidden;
+    border: 1px solid var(--docs-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: .78rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.docs-folder:hover { background: var(--bg-tertiary); }
+.docs-folder[aria-pressed="true"] { border-color: var(--accent); color: var(--text-primary); }
+.docs-folder small { opacity: .7; }
+.docs-folder-more { margin-inline-start: 4px; padding-inline: 9px; }
+@media (pointer: coarse) { .docs-folder { min-height: 36px; } }
 .docs-bulk-bar {
     display: flex;
     flex-direction: column;

@@ -32,7 +32,9 @@
             if (target.tagName !== "IMG" || !source.startsWith(location.origin + prefix + "plot")) return;
             if (!pictures.has(source)) pictures.set(source, loadPicture(source).catch(() => null));
             const picture = await pictures.get(source);
-            if (picture) target.src = picture;
+            if (!picture) return;
+            target.dataset.imageToolView = source.slice(location.origin.length);
+            target.src = picture;
         }, true);
     }
 
@@ -41,6 +43,10 @@
             expanded: {},
             details: {},
             savedDocs: {},
+            drafts: {},  // run id -> the code being edited
+            running: {},  // run id -> when its own version was started
+            showsOriginal: {},
+            now: Date.now(),
 
             outputs(turn) {
                 if (!turn || turn.role !== "assistant") return [];
@@ -118,6 +124,44 @@
                 }
             },
 
+            // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 12:50 +08:00 harness:Claude
+            version(runId) {
+                const original = this.details[runId];
+                return this.showsOriginal[runId] ? original : original?.edited_by_user ?? original;
+            },
+
+            secondsRunning(runId) {
+                return Math.max(0, Math.round((this.now - this.running[runId]) / 1000));
+            },
+
+            indent(field, runId) {
+                field.setRangeText("    ", field.selectionStart, field.selectionEnd, "end");
+                this.drafts[runId] = field.value;
+            },
+
+            async runDraft(runId) {
+                const code = this.drafts[runId];
+                if (this.running[runId] || !code?.trim()) return;
+                this.now = this.running[runId] = Date.now();
+                const clock = setInterval(() => { this.now = Date.now(); }, 1000);
+                try {
+                    let edited = await simpleApiPost(prefix + "rerun", {id: runId, code});
+                    while (edited.running) edited = await simpleApiPost(prefix + "rerun", {id: runId});
+                    this.details[runId].edited_by_user = edited;
+                    this.showsOriginal[runId] = false;
+                    if (edited.ok) delete this.drafts[runId];
+                } catch (error) {
+                    Alpine.store("ui").toast(message(error));
+                } finally {
+                    clearInterval(clock);
+                    delete this.running[runId];
+                }
+            },
+
+            stop(target) {
+                simpleApiPost(prefix + "stop", target).catch(error => Alpine.store("ui").toast(message(error)));
+            },
+
             async downloadPlot(plot) {
                 try {
                     const response = await fetch(url("plot", {id: plot.id, download: 1}));
@@ -158,5 +202,36 @@
                 }
             },
         });
+
+        // the AI's Python takes a while: say so, and offer to stop it
+        let liveTimer;
+        Alpine.data("analystLive", () => ({
+            seconds: null,
+            stopping: false,
+
+            get chatId() {
+                const chatId = Alpine.store("chat").selectedChat;
+                return Alpine.store("stream").chatToolNames?.[chatId] === "analyst_run" ? chatId : null;
+            },
+
+            init() {
+                this.follow(this.chatId);
+                this.$watch("chatId", chatId => this.follow(chatId));
+            },
+
+            follow(chatId) {
+                clearTimeout(liveTimer);
+                this.seconds = null;
+                this.stopping = false;
+                if (!chatId) return;
+                const ask = async () => {
+                    const answer = await simpleApiFetch(url("running", {chat_id: chatId})).catch(() => null);
+                    if (this.chatId !== chatId) return;
+                    this.seconds = answer?.seconds;
+                    liveTimer = setTimeout(ask, 1000);
+                };
+                liveTimer = setTimeout(ask, 2000);
+            },
+        }));
     });
 })();
