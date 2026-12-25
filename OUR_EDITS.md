@@ -215,7 +215,7 @@ Every upstream file we touch. **New** means we added the file.
 | `chats.py` | Checks custom chat IDs. `get_focused()` returns the chat of the running tool |
 | `commands.py` | `/new` stays out of the old chat. `/stop` stops only its own chat. `/prompt` knows its chat. Shell commands pick `shell` over `host_shell` |
 | `config.py` | Provider settings added, global model settings removed. Migrates `image_tools`, `ask_user` and `extra_allowed_origins`, drops `image_edit_model`. Safer comment saving |
-| `context.py` | Limits per model. The default of 1000 messages is upstream's, theirs is in `config.py`. Repairs unfinished tool calls. Compression can use its own model |
+| `context.py` | Limits per model. The default of 1000 messages is upstream's, theirs is in `config.py`. Repairs unfinished tool calls. Compression can use its own model. Without one, it sends the chat's own tools and keeps the frozen system prompt until the summary is stored, so the server reuses what it already read. Upstream resets the prompt first. If the model calls a tool instead, `_request_summary()` is asked again without tools |
 | `manager.py` | `update_lock`, `run_update_script()`. Removing a module keeps packages others still need |
 | `module.py` | `current_tool_channel` and `current_tool_chat`. Our user modules depend on both |
 | `module_manager.py` | `skills_root()`. `update_entry()` installs packages itself |

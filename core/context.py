@@ -341,6 +341,22 @@ class Context:
                 return None
         return None
 
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 16:41 +08:00 harness:Claude
+    async def _request_summary(self, request, model, tool_options):
+        """streams the summary into the channel. returns None if the model called a tool instead"""
+        called_tool = False
+
+        async def without_tool_calls():
+            nonlocal called_tool
+            async for token in self.channel.manager.API.send_stream(request, model=model, owner=self.chat, **tool_options):
+                if token.get("type") in ("tool_call_delta", "tool_calls"):
+                    called_tool = True
+                else:
+                    yield token
+
+        response = await self.chat.push_stream(without_tool_calls(), use_tools=False)
+        return None if called_tool else response
+
     async def compress(self):
         """compress context using the special summarization cutoff signal (reversible non-destructive compression)"""
 
@@ -351,8 +367,6 @@ class Context:
             return False
 
         self.compressing = True
-        # allow system prompt to be regenerated
-        self.chat._cached_system_prompt = None
 
         # if this chat was compacted before, its summary is merged into rather than re-summarized
         prev_summary = await self.get_latest_summary()
@@ -376,6 +390,7 @@ Hard rules:
 - NEVER restate identity, memories, tools, scheduler, or anything from the system prompt.
 - Never invent or guess details not present in the history.
 - No meta-commentary about summarizing. Output the summary only.
+- Do not call tools.
 """.strip()
 
         # merge the previous summary with the new one
@@ -411,14 +426,14 @@ Hard rules:
                 return False
 
             comp_model = core.config.get("model", "compression_model") or None
-            # request the stream
-            stream = self.channel.manager.API.send_stream(
-                compress_context + [{"role": "user", "content": compress_prompt}],
-                model=comp_model, owner=self.chat, use_tools=False
-            )
-
-            # send the stream into the current channel
-            response = await self.chat.push_stream(stream, use_tools=False)
+            request = compress_context + [{"role": "user", "content": compress_prompt}]
+            # the chat's own tools and system prompt keep the start of the request
+            # unchanged, so the server can reuse what it already read
+            tool_options = {"use_tools": comp_model is None}
+            self.channel._apply_request_tool_policy(tool_options, chat=self.chat)
+            response = await self._request_summary(request, comp_model, tool_options)
+            if response is None:
+                response = await self._request_summary(request, comp_model, {"use_tools": False})
 
             # validate the result
             if not response or not isinstance(response.get("content"), str) or not response.get("content").strip():
@@ -430,6 +445,9 @@ Hard rules:
                     response["content"] = reasoning
                 else:
                     return False
+
+            # allow system prompt to be regenerated
+            self.chat._cached_system_prompt = None
 
             # add special cutoff message that gets handled by the context manager
             await self.chat.messages.add(self.chat.context.SUMMARIZATION_CUTOFF)
