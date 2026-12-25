@@ -92,12 +92,21 @@ and have a few secrets.
 
 ## Install
 
-You need Git, Python 3.12 or newer, and a model server or an API key.
+**Not sure how?** Let your AI do it with you. [HOW_TO_SETUP.md](HOW_TO_SETUP.md) goes through everything step
+by step, with every module and its settings. Send this to an AI such as Claude Code or Codex:
+
+```text
+Set up Aegis on this computer with me. Read this whole guide first and follow it:
+https://github.com/Godl1nk/openlumara/blob/dev/HOW_TO_SETUP.md
+Ask me the questions in step 1, then do one step at a time and check that each one works.
+```
+
+**Or do it yourself.** You need Git, Python 3.12 or newer, and a model server or an API key.
 
 ```bash
 git clone https://github.com/Godl1nk/openlumara
 cd openlumara
-./run.sh          # Windows: run.bat
+./run.sh          # Windows: .\run.bat
 ```
 
 1. Open <http://127.0.0.1:3000>.
@@ -112,7 +121,8 @@ and password in the WebUI settings before you change the network mode.
 
 ### The modules
 
-They live in [`user_modules/`](user_modules) and are off until you turn them on.
+They live in [`user_modules/`](user_modules) and are off until you turn them on. The guide has
+[every setting](HOW_TO_SETUP.md#5-set-up-our-modules).
 
 | Module | What it adds | Also needs |
 |---|---|---|
