@@ -143,4 +143,4 @@ In the app: **Settings → Updates → Update now**. Or in a terminal, then rest
 
 ## License
 
-GPLv3, like OpenLumara. See [LICENSE](LICENSE).
+AGPL-3.0, like OpenLumara. See [LICENSE](LICENSE).
