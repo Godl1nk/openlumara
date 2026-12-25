@@ -1067,6 +1067,7 @@
             composer: { task: "", session: "latest", thinking: "auto", readOnly: false, model: "", shell: true, ...loadRunPrefs() },
             modelInfo: { models: [], active: "", model_override: "", provider_override: "", allow_bash: true },
             starting: false,
+            queue: {},
             _pinnedRun: false,
             _lastChatId: "",
             _watchTimer: null,
@@ -1667,6 +1668,73 @@
                     () => this.active.find(item => this._inProject(item)) || null);
             },
 
+            // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 11:50 +08:00 harness:Claude
+            projectQueue() {
+                return memo("projectQueue", [this.queue, this.workspaces, this.project], () => {
+                    const project = Object.keys(this.queue).find(path => samePath(path, this.currentProject()?.path));
+                    return project ? {project, ...this.queue[project]} : {held: "", tasks: []};
+                });
+            },
+
+            startLabel() {
+                if (this.starting) return "Starting";
+                const {held, tasks} = this.projectQueue();
+                return this.projectLiveRun() || (tasks.length && !held) ? "Queue" : "Start";
+            },
+
+            async changeQueue(change) {
+                try {
+                    this.queue = await simpleApiPost(prefix + "queue", {project: this.projectQueue().project, ...change});
+                    await this.refresh(true);
+                    return true;
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                    this.refresh(true);
+                    return false;
+                }
+            },
+
+            async editQueued(item) {
+                if (!await this.changeQueue({remove: item.id})) return;
+                this.composer.task = [item.task, this.composer.task.trim()].filter(Boolean).join("\n\n");
+                document.querySelector(".pi-composer-input")?.focus();
+            },
+
+            // "undo", "redo", "undone" or nothing
+            undoState(runId) {
+                return this.recent.find(run => run.run_id === runId)?.undo || "";
+            },
+
+            async undoRun(runId) {
+                const run = this.recent.find(item => item.run_id === runId);
+                const redo = run?.undo === "redo";
+                const word = redo ? "Redo" : "Undo";
+                try {
+                    const {restored, removed, runs} = await simpleApiPost(prefix + "undo", {id: runId, redo, preview: true});
+                    if (!restored.length && !removed.length) {
+                        Alpine.store("ui").toast(`Nothing to ${word.toLowerCase()}: the files are already like that.`);
+                        return;
+                    }
+                    const files = (title, paths) => paths.length
+                        && `${title}:\n` + paths.slice(0, 8).join("\n") + (paths.length > 8 ? `\n+ ${paths.length - 8} more` : "");
+                    const question = [
+                        `${word} this run in ${run.workspace}?`,
+                        files(`${plural(restored.length, "file")} put back`, restored),
+                        files(`${plural(removed.length, "file")} deleted`, removed),
+                        !redo && runs > 1 && `${plural(runs - 1, "later run")} in this project will be undone too.`,
+                        !redo && "You can redo this until Pi changes the project again.",
+                    ];
+                    if (!window.confirm(question.filter(Boolean).join("\n\n"))) return;
+                    await simpleApiPost(prefix + "undo", {id: runId, redo});
+                    this.filePreview = null;
+                    await this.refresh(true);
+                    if (this.filesWorkspace) this.loadFiles(this.filesWorkspace);
+                    Alpine.store("ui").toast(redo ? "The changes are back." : "Undone: the files are as they were before that run.");
+                } catch (error) {
+                    Alpine.store("ui").toast(errMsg(error));
+                }
+            },
+
             projectSessions() {
                 return memo("projectSessions", [this.sessions, this.workspaces, this.project],
                     () => this.sessions.filter(sess => this._inProject(sess)));
@@ -1680,7 +1748,8 @@
                 const when = timeAgo(run.started_at);
                 if (when) parts.push(when);
                 if (run.elapsed_sec != null) parts.push(`${Math.round(run.elapsed_sec)}s`);
-                if (run.tool_count) parts.push(`${run.tool_count} tools`);
+                if (run.tool_count) parts.push(plural(run.tool_count, "tool"));
+                if (run.undo === "redo" || run.undo === "undone") parts.push("undone");
                 return parts.join(" · ");
             },
 
@@ -1779,24 +1848,19 @@
             },
 
             canStart() {
-                return Boolean(this.currentProject() && this.composer.task.trim() && !this.starting
-                    && !this.projectLiveRun() && this.piAvailable !== false);
+                return Boolean(this.currentProject() && this.composer.task.trim() && !this.starting && this.piAvailable !== false);
             },
 
             async startRun() {
                 const project = this.currentProject();
                 if (!project || !this.canStart()) return;
-                const choice = this.composer.session;
-                const latest = this.projectSessions()[0]?.session_id || "";
-                const sessionId = choice === "latest" ? latest : (choice === "new" ? "" : choice);
                 this.starting = true;
                 try {
                     const res = await simpleApiPost(prefix + "start", {
                         chat_id: "",
                         workspace: project.scope === "allowed" ? project.path : project.name,
                         task: this.composer.task.trim(),
-                        session_id: sessionId,
-                        new_session: !sessionId,
+                        session_id: this.composer.session === "new" ? "" : this.composer.session,
                         read_only: Boolean(this.composer.readOnly),
                         thinking: this.composerThinking(),
                         model: this.modelInfo.provider_override ? "" : this.composer.model,
@@ -1804,6 +1868,10 @@
                     });
                     this.composer.task = "";
                     this.composer.session = "latest";
+                    if (res.queued) {
+                        await this.refresh(true);
+                        return;
+                    }
                     this.projectTab = "activity";
                     this._pinnedRun = false;
                     this.selectedId = res.run_id;
@@ -2288,6 +2356,7 @@
                     assignIfChanged(this, "recent", snap.recent || []);
                     assignIfChanged(this, "sessions", snap.sessions || []);
                     assignIfChanged(this, "workspaces", snap.workspaces || []);
+                    assignIfChanged(this, "queue", snap.queue || {});
                     syncSidebarButton(this);
 
                     const currentActiveId = this.activeRun?.run_id || "";

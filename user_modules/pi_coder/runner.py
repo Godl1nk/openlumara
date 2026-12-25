@@ -16,6 +16,7 @@ import zipfile
 from dataclasses import dataclass, field
 
 from .extensions import ExtensionStore, PiCoderError
+from .undo import UndoStore
 
 
 _SAFE_WORKSPACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -394,6 +395,8 @@ class PiCoderRunner:
             os.path.join(self.state_dir, "extensions"), os.path.join(self.state_dir, "extension_settings"),
             self._terminate_process,
         )
+        self.undo = UndoStore(os.path.join(self.state_dir, "undo"))
+        self.on_finished = None  # called with the state of every run that ends
         self._bin_probe_cache: dict[str, tuple[float, bool, str, str, str]] = {}
         self._cleanup_stale_run_dirs()
         self._history: list[dict] = self._load_json(self.history_path, [])
@@ -447,6 +450,11 @@ class PiCoderRunner:
             _atomic_write_json(self.history_path, self._history[:_MAX_RUN_HISTORY])
         except OSError:
             pass
+        self.undo.keep_only(self._run_ids())
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 11:25 +08:00 harness:Claude
+    def _run_ids(self) -> set:
+        return {*self._runs, *(item.get("run_id") for item in self._history[:_MAX_RUN_HISTORY])}
 
     def _persist_sessions(self):
         ordered = sorted(self._sessions.values(), key=lambda item: item.get("updated_at", 0), reverse=True)
@@ -706,6 +714,7 @@ class PiCoderRunner:
                 raise PiCoderError("Cannot delete a workspace while Pi is actively running in it.")
         ws_name = os.path.basename(target)
         shutil.rmtree(target)
+        self.undo.keep_only(self._run_ids(), except_workspace=target)
         session_dir = os.path.join(self.sessions_dir, hashlib.sha256(target.encode("utf-8")).hexdigest()[:16])
         if os.path.isdir(session_dir):
             shutil.rmtree(session_dir, ignore_errors=True)
@@ -723,7 +732,7 @@ class PiCoderRunner:
                 changed_bindings = True
         if changed_bindings:
             self._persist_bindings()
-        return {"workspace": ws_name, "deleted_sessions": removed_sessions}
+        return {"workspace": ws_name, "path": target, "deleted_sessions": removed_sessions}
 
     def list_sessions(self) -> list[dict]:
         return sorted(self._sessions.values(), key=lambda item: item.get("updated_at", 0), reverse=True)
@@ -1332,6 +1341,7 @@ class PiCoderRunner:
                     "tool_count": entry.get("tool_count", len(entry.get("tool_events", []))),
                     "files_changed": entry.get("files_changed", []),
                     "error": entry.get("error", ""),
+                    "undo": self._undo_state(entry),
                 })
         return {
             "pi_available": pi_ok,
@@ -1354,8 +1364,37 @@ class PiCoderRunner:
             return live.detail_dict()
         for entry in self._history:
             if entry.get("run_id") == run_id:
-                return entry
+                return {**entry, "undo": self._undo_state(entry)}
         return None
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 11:25 +08:00 harness:Claude
+    def _undo_state(self, entry: dict) -> str:
+        """undo or redo: what can be done now; undone: went back together with an earlier run"""
+        run_id = entry.get("run_id")
+        if entry.get("undone"):
+            return "redo" if entry["undone"] == run_id and f"{run_id}.redo" in self.undo.saved else "undone"
+        return "undo" if run_id in self.undo.saved else ""
+
+    def is_working_in(self, workspace_path: str) -> bool:
+        return any(state.status == "running" and state.workspace_path == workspace_path for state in self._runs.values())
+
+    async def undo_run(self, run_id: str, redo: bool = False, preview: bool = False) -> dict:
+        """Puts the project's files back to how they were before the run, so later runs are undone with it."""
+        entry = next((item for item in self._history if item.get("run_id") == run_id), None)
+        if entry is None or self._undo_state(entry) != ("redo" if redo else "undo"):
+            raise PiCoderError("This run can't be undone any more." if not redo else "This undo can't be taken back any more.")
+        project = entry["workspace_path"]
+        if self.is_working_in(project):
+            raise PiCoderError("Pi is working in this project right now. Stop it or wait until it has finished.")
+        together = [item for item in self._history if item.get("workspace_path") == project and (
+            item.get("undone") == run_id if redo else item["started_at"] >= entry["started_at"] and not item.get("undone"))]
+        if preview:
+            return {**await asyncio.to_thread(self.undo.preview, run_id, redo), "runs": len(together)}
+        await asyncio.to_thread(self.undo.go_back, run_id, redo)
+        for item in together:
+            item["undone"] = "" if redo else run_id
+        self._persist_history()
+        return {"run_id": run_id}
 
     async def _terminate_process(self, proc: asyncio.subprocess.Process):
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 19:26 +08:00 harness:Antigravity
@@ -1878,6 +1917,12 @@ class PiCoderRunner:
         if extension_paths:
             names = ", ".join(os.path.basename(path) for path in extension_paths)
             extra_prompts.append(f"Pi extensions loaded in this run: {names}. The user manages them in settings; 'pi list' does not show them.")
+        undone = [f'"{item["task"][:100]}"' for item in self._history
+                  if cleaned_session and item.get("undone") and item.get("session_id") == cleaned_session]
+        if undone:
+            extra_prompts.append(
+                f"The user undid all file changes of these earlier tasks in this session: {', '.join(undone[:5])}. "
+                "Read files again before relying on what you remember of them.")
         if extension_paths and run_agent_dir:
             self.extensions.copy_settings(extensions_raw, run_agent_dir)
             # an extension that replaces the system prompt drops appended text but keeps AGENTS.md
@@ -1914,13 +1959,18 @@ class PiCoderRunner:
             spawn_kwargs["start_new_session"] = True
 
         try:
+            if not read_only:
+                await asyncio.to_thread(self.undo.before_run, run_id, ws_path)
             proc = await asyncio.create_subprocess_exec(pi_bin, *cmd_args, **spawn_kwargs)
-        except OSError as error:
+        except BaseException as error:
             # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:20 +08:00 harness:Claude
             self._runs.pop(run_id, None)
+            self.undo.keep_only(self._run_ids())
             if run_agent_dir:
                 shutil.rmtree(run_agent_dir, ignore_errors=True)
-            raise PiCoderError(f"Could not start Pi: {error}") from error
+            if isinstance(error, OSError):
+                raise PiCoderError(f"Could not start Pi: {error}") from error
+            raise
         self._processes[run_id] = proc
 
         active_tools = {}
@@ -2004,8 +2054,11 @@ class PiCoderRunner:
 
             if state.status != "cancelled":
                 state.git_diff = await self._capture_git_diff(ws_path)
+                await asyncio.to_thread(self.undo.after_run, run_id)
             self._save_history(state)
             self._runs.pop(run_id, None)
+            if self.on_finished:
+                self.on_finished(state)
             if run_agent_dir:
                 shutil.rmtree(run_agent_dir, ignore_errors=True)
 

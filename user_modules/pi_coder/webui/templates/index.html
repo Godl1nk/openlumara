@@ -171,11 +171,12 @@
                 <div class="pi-meta-row">
                     <span x-text="'Model: ' + ($store.piCoder.selected.model || 'active')"></span>
                     <span x-text="($store.piCoder.selected.turns || 0) + ($store.piCoder.selected.turns === 1 ? ' turn' : ' turns')"></span>
-                    <span x-text="($store.piCoder.selected.tool_events?.length || 0) + ' tools'"></span>
+                    <span x-text="($store.piCoder.selected.tool_events?.length || 0) + ($store.piCoder.selected.tool_events?.length === 1 ? ' tool' : ' tools')"></span>
                     <span x-text="($store.piCoder.selected.elapsed_sec ?? 0) + 's'"></span>
                     <span class="pi-tag" x-show="$store.piCoder.selected.continued_session">continued</span>
                     <span class="pi-tag pi-tag-direct" x-show="!$store.piCoder.selected.chat_id">direct</span>
                     <span class="pi-tag pi-tag-direct" x-show="$store.piCoder.selected.read_only">read-only</span>
+                    <span class="pi-tag pi-tag-direct" x-show="['redo', 'undone'].includes($store.piCoder.undoState($store.piCoder.selected.run_id))">undone</span>
                     <span class="pi-tag" x-show="$store.piCoder.selected.extensions?.length" title="Pi extensions loaded in this run"
                           x-text="'+ ' + ($store.piCoder.selected.extensions || []).join(', ')"></span>
                 </div>
@@ -196,6 +197,11 @@
                             x-show="$store.piCoder.pageOpen"
                             title="Put this task back in the composer"
                             @click="$store.piCoder.reuseTask($store.piCoder.selected)">Reuse task</button>
+                    <button type="button" class="pi-btn pi-btn-xs"
+                            x-show="['undo', 'redo'].includes($store.piCoder.undoState($store.piCoder.selected.run_id))"
+                            title="Shows which files change before it does anything"
+                            @click="$store.piCoder.undoRun($store.piCoder.selected.run_id)"
+                            x-text="$store.piCoder.undoState($store.piCoder.selected.run_id) === 'redo' ? 'Redo' : 'Undo'"></button>
                     <button type="button" class="pi-btn pi-btn-xs pi-btn-danger"
                             @click="$store.piCoder.deleteRun($store.piCoder.selected.run_id)">Delete Run</button>
                 </div>
@@ -817,6 +823,23 @@
             <!-- composer: start Pi directly -->
             <form class="pi-composer" :class="{ 'is-running': $store.piCoder.projectLiveRun(), 'is-starting': $store.piCoder.starting }"
                   @submit.prevent="$store.piCoder.startRun()">
+                {# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 11:50 +08:00 harness:Claude #}
+                <div class="pi-queue" x-show="$store.piCoder.projectQueue().tasks.length" x-cloak>
+                    <div class="pi-queue-head">
+                        <span x-text="$store.piCoder.projectQueue().held ? 'Paused' : 'Next up'"></span>
+                        <span class="pi-muted" x-text="$store.piCoder.projectQueue().held || 'Starts when Pi has finished'"></span>
+                        <button type="button" class="pi-btn pi-btn-xs" x-show="$store.piCoder.projectQueue().held"
+                                @click="$store.piCoder.changeQueue({})">Continue</button>
+                    </div>
+                    <template x-for="item in $store.piCoder.projectQueue().tasks" :key="item.id">
+                        <div class="pi-queue-row">
+                            <span class="pi-queue-task" :title="item.task" x-text="item.task"></span>
+                            <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.editQueued(item)">Edit</button>
+                            <button type="button" class="pi-btn pi-btn-xs" aria-label="Remove from the queue"
+                                    @click="$store.piCoder.changeQueue({ remove: item.id })">&times;</button>
+                        </div>
+                    </template>
+                </div>
                 <div class="pi-composer-box">
                     <textarea class="pi-composer-input" rows="2" x-ref="piTask"
                               :placeholder="'Tell Pi what to build or change in ' + ($store.piCoder.currentProject()?.name || 'this project') + '…'"
@@ -878,9 +901,9 @@
                                 @click="$store.piCoder.cancel($store.piCoder.projectLiveRun().run_id)">Stop</button>
                         <button type="submit" class="pi-btn pi-btn-primary pi-start-btn"
                                 :disabled="!$store.piCoder.canStart()">
-                            <span x-text="$store.piCoder.starting ? 'Starting' : ($store.piCoder.projectLiveRun() ? 'Running' : 'Start')"></span>
-                            <span class="pi-start-dots" x-show="$store.piCoder.starting || $store.piCoder.projectLiveRun()" aria-hidden="true"><i></i><i></i><i></i></span>
-                            <svg x-show="!$store.piCoder.starting && !$store.piCoder.projectLiveRun()" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+                            <span x-text="$store.piCoder.startLabel()"></span>
+                            <span class="pi-start-dots" x-show="$store.piCoder.starting" aria-hidden="true"><i></i><i></i><i></i></span>
+                            <svg x-show="!$store.piCoder.starting" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
                         </button>
                         </div>
                     </div>

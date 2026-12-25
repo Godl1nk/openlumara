@@ -7,6 +7,59 @@
     const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
     const duration = seconds => seconds < 90 ? `${Math.round(seconds)}s` : `${Math.round(seconds / 60)} min`;
 
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 11:20 +08:00 harness:Claude
+    const readResults = new WeakMap();
+    function toolResults(turn, names) {
+        if (turn.role !== "assistant") return [];
+        const found = [];
+        for (const tool of (turn.steps ?? []).flatMap(step => step.tool_calls ?? [])) {
+            const name = toolDisplayName(tool);
+            if (!names.includes(name)) continue;
+            if (!readResults.has(tool)) {
+                const result = toolResponse(tool);
+                if (!result) continue;
+                readResults.set(tool, result);
+            }
+            const {status, content} = readResults.get(tool);
+            if (status === "success" && content) found.push({name, content, args: tool._metadata?.args_parsed ?? {}});
+        }
+        return found;
+    }
+
+    // ours and the author's web tools: pages the AI opened, and pages a search only listed
+    const openedPages = {
+        research_fetch: ({content}) => [content],
+        web_reader_read: ({content, args}) => [{url: args.path, title: content.web_content?.title}],
+        web_reader_read_multiple: ({content, args}) => [].concat(content).map((page, index) => page?.status === "success"
+            && {url: args.paths?.[index]?.path ?? args.paths?.[index], title: page.content?.web_content?.title}),
+    };
+    const listedPages = {
+        research_search: ({content}) => content.results ?? [],
+        web_search_text: ({content}) => [].concat(content).flatMap(part => part?.web_content ?? []),
+    };
+    listedPages.web_search_news = listedPages.web_search_text;
+
+    const pageKey = address => address.replace(/^https?:\/\/(www\.)?/i, "").replace(/#.*$/, "").replace(/\/$/, "");
+    function siteOf(address) {
+        try {
+            return /^https?:/i.test(address) ? new URL(address).hostname.replace(/^www\./, "") : "";
+        } catch {
+            return "";
+        }
+    }
+    function pagesOf(turn, readers) {
+        const pages = new Map();
+        for (const result of toolResults(turn, Object.keys(readers))) {
+            for (const page of readers[result.name](result)) {
+                const address = String(page?.url || page?.href || "");
+                const site = siteOf(address);
+                if (!site || pages.has(pageKey(address))) continue;
+                pages.set(pageKey(address), {url: address, site, title: String(page.title || "").trim() || site});
+            }
+        }
+        return pages;
+    }
+
     // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 11:45 +08:00 harness:Claude
     // the light mode colours in our styles follow this; first in line, so nothing reads the old one
     window.addEventListener("theme-changed", ({ detail }) => {
@@ -21,33 +74,34 @@
             _timers: {},
 
             jobs(turn) {
-                if (turn.role !== "assistant") return [];
-                const found = new Map();
-                for (const step of turn.steps ?? []) {
-                    for (const tool of step.tool_calls ?? []) {
-                        if (toolDisplayName(tool) !== "research_deep") continue;
-                        const result = toolResponse(tool);
-                        const item = result?.content;
-                        if (result?.status !== "success" || typeof item?.job_id !== "string") continue;
-                        found.set(item.job_id, item);
-                    }
-                }
-                return [...found.values()];
+                const jobs = toolResults(turn, ["research_deep"]).map(({content}) => content);
+                return [...new Map(jobs.filter(job => typeof job.job_id === "string").map(job => [job.job_id, job])).values()];
             },
 
             outputs(turn) {
-                if (turn.role !== "assistant") return [];
-                const found = new Map();
-                for (const step of turn.steps ?? []) {
-                    for (const tool of step.tool_calls ?? []) {
-                        if (toolDisplayName(tool) !== "research_save") continue;
-                        const result = toolResponse(tool);
-                        const item = result?.content;
-                        if (result?.status !== "success" || typeof item?.id !== "string" || typeof item?.link !== "string") continue;
-                        found.set(item.id, item);
-                    }
-                }
-                return [...found.values()];
+                const saved = toolResults(turn, ["research_save"]).map(({content}) => content);
+                return [...new Map(saved.filter(item => typeof item.id === "string" && typeof item.link === "string")
+                    .map(item => [item.id, item])).values()];
+            },
+
+            // pages the answer links to, then the others it opened; with neither, what its searches listed
+            sources(turn) {
+                const listed = pagesOf(turn, listedPages);
+                const opened = pagesOf(turn, openedPages);
+                if (!listed.size && !opened.size) return [];
+                const answer = (turn.final_messages ?? []).map(part => part.content || "").join("\n");
+                if (!answer.trim()) return [];
+                const linked = new Set([...answer.matchAll(/https?:\/\/[^\s<>"'\]]+/gi)]
+                    .flatMap(([address]) => [pageKey(address), pageKey(address.replace(/[).,;:!?*]+$/, ""))]));
+                const used = [...new Map([...listed, ...opened])].filter(([key]) => linked.has(key));
+                const pages = [...new Map([...used, ...opened]).values()];
+                const shown = pages.length ? pages : [...listed.values()].slice(0, 8);
+                const sites = [...new Set(shown.map(page => page.site))];
+                return [{
+                    label: pages.length ? "Sources" : "Search results",
+                    sites: sites.slice(0, 3).join(", ") + (sites.length > 3 ? ` +${sites.length - 3}` : ""),
+                    pages: shown,
+                }];
             },
 
             watchJob(job) {

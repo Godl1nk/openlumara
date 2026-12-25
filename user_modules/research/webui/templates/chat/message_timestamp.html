@@ -1,5 +1,25 @@
 {# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 14:08 +08:00 harness:Antigravity #}
 {% macro before_timestamp(ctx) %}
+{# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 11:20 +08:00 harness:Claude #}
+<template x-for="row in $store.research.sources(turn)" :key="turn.hash">
+    <div class="res-sources" x-data="{ open: false }">
+        <button type="button" class="res-sources-toggle" :aria-expanded="String(open)" @click="open = !open">
+            <span x-text="row.label"></span>
+            <span class="res-sources-sites" x-text="row.sites"></span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <template x-if="open">
+            <ol class="res-sources-list">
+                <template x-for="page in row.pages" :key="page.url">
+                    <li><a :href="page.url" target="_blank" rel="noopener noreferrer">
+                        <span x-text="page.title"></span>
+                        <small x-text="page.site"></small>
+                    </a></li>
+                </template>
+            </ol>
+        </template>
+    </div>
+</template>
 {% if ctx.config.get("enable_admin_settings", true) %}
 <template x-for="job in $store.research.jobs(turn)" :key="job.job_id">
     <div class="res-output-row" x-init="$store.research.watchJob(job)">

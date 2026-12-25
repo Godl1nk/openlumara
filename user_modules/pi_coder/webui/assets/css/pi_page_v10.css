@@ -661,7 +661,6 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
 .pi-btn-primary svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s var(--pi-ease); }
 .pi-btn-primary:hover:not(:disabled) svg { transform: translateX(3px); }
 .pi-btn-primary:disabled { opacity: .45; box-shadow: none; cursor: not-allowed; }
-.pi-composer.is-running .pi-btn-primary:disabled,
 .pi-composer.is-starting .pi-btn-primary:disabled { opacity: .85; }
 .pi-start-dots { display: inline-flex; gap: 3px; }
 .pi-start-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: pi-bounce 1.2s ease-in-out infinite; }
@@ -1057,4 +1056,23 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
         animation: none !important;
         transition: none !important;
     }
+}
+
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 11:50 +08:00 harness:Claude */
+.pi-queue {
+    margin-bottom: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg, 14px);
+    background: var(--pi-surface-strong);
+    font-size: .8rem;
+}
+.pi-queue-head, .pi-queue-row { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.pi-queue-head { font-weight: 600; }
+.pi-queue-head .pi-muted { flex: 1; min-width: 0; font-weight: 400; font-size: .74rem; }
+.pi-queue-row { margin-top: 4px; }
+.pi-queue-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pi-queue .pi-btn { flex-shrink: 0; }
+@media (max-width: 760px) {
+    .pi-queue .pi-btn { min-width: 36px; min-height: 32px; }
 }

@@ -166,6 +166,13 @@ html[data-theme-mode="light"] {
     background: var(--bg-tertiary);
     color: var(--text-primary);
 }
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 11:20 +08:00 harness:Claude */
+@media (max-width: 640px) {
+    .pi-chat-card { flex-wrap: wrap; width: 100%; }
+    .pi-chat-head { flex: 1 0 100%; box-sizing: border-box; }
+    .pi-chat-card .pi-chat-action { flex: 1; border-top: 1px solid var(--border-color); }
+    .pi-chat-head + .pi-chat-action { border-inline-start: 0; }
+}
 
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 18:00 +08:00 harness:Claude
    a run that changed no files has nothing to open, so it gets one line instead of the card */

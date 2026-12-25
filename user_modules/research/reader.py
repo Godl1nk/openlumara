@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 import zlib
 from collections import Counter
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import partial
 from itertools import accumulate
 from pathlib import PurePosixPath
@@ -44,57 +45,86 @@ HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
 BLOCKS = {*HEADINGS, "p", "pre", "blockquote", "ul", "ol", "li", "dl", "dt", "dd", "table", "tr", "td", "th", "div",
           "section", "article", "main", "header", "form", "fieldset", "figure", "figcaption", "details", "summary"}
 
-SEARCH_ENGINES = ("duckduckgo", "brave", "yahoo", "startpage", "mojeek")
+SEARCH_ENGINES = {"text": ("duckduckgo", "brave", "yahoo", "startpage", "mojeek"), "news": ("duckduckgo", "bing", "yahoo")}
+SLOW_SECONDS = 1
 _last_answer = {}
 _skip_until = {}
 
 
 # --- search
 
-def search_web(query, limit=8, searxng_url=""):
-    """the first search engine that answers wins; Wikipedia is the backup when none does"""
-    engines = [partial(_search_engine, name) for name in sorted(SEARCH_ENGINES, key=lambda name: -_last_answer.get(name, 0))]
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 11:05 +08:00 harness:Claude
+def search_web(query, limit=8, searxng_url="", kind="text", recent=""):
+    """results of the first search engine that answers; Wikipedia is the backup when none does
+
+    kind: text or news. recent: day, week, month or year"""
+    names = sorted(SEARCH_ENGINES[kind], key=lambda name: -_last_answer.get((name, kind), 0))
+    engines = [partial(_search_engine, name, kind, recent) for name in names]
     if searxng_url:
-        engines.insert(0, partial(_search_searxng, searxng_url.strip().rstrip("/")))
+        engines.insert(0, partial(_search_searxng, searxng_url.strip().rstrip("/"), kind, recent))
     without_operators = " ".join(re.sub(r'["“”]|\b(?:site|filetype|intitle|inurl):\S+', " ", query).split()) or query
+    attempts = [(query, 0, engines), (without_operators, 2, engines)]
+    if kind == "text" and not recent:
+        attempts.append((without_operators, 0, [_search_wikipedia]))
     # free engines often answer nothing at first and everything a moment later
-    for wording, pause, finders in ((query, 0, engines), (without_operators, 2, engines), (without_operators, 0, [_search_wikipedia])):
+    for wording, pause, finders in attempts:
         time.sleep(pause)
-        for find in finders:
-            try:
-                results = [_clean_result(item) for item in find(wording, limit)]
-            except Exception as error:
-                problem = error
-                continue
-            results = [item for item in results if item["url"].startswith("http") and not AD_LINK.match(item["url"])]
-            if results:
-                return results[:limit]
-            problem = "nothing found"
+        results, problem = _first_answer(finders, wording, limit)
+        if results:
+            return results[:limit]
     raise ResearchError(f"No search engine answered: {str(problem)[:160]}")
 
 
-def _clean_result(item):
-    url = str(item.get("href") or item.get("url") or "").strip()
-    return {"url": url, "title": str(item.get("title") or url).strip()[:160],
-            "snippet": str(item.get("body") or item.get("content") or "").strip()[:400]}
+def _first_answer(finders, query, limit):
+    """asks one engine after the other, without waiting long for a slow one"""
+    pool, left, asked, problem = ThreadPoolExecutor(len(finders)), list(finders), set(), "nothing found"
+    try:
+        while left or asked:
+            if left:
+                asked.add(pool.submit(_clean_results, left.pop(0), query, limit))
+            answered, asked = wait(asked, SLOW_SECONDS if left else None, FIRST_COMPLETED)
+            for answer in answered:
+                if answer.exception():
+                    problem = answer.exception()
+                elif answer.result():
+                    return answer.result(), None
+        return [], problem
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
-def _search_engine(name, query, limit):
+def _clean_results(find, query, limit):
+    results = []
+    for item in find(query, limit):
+        url = str(item.get("href") or item.get("url") or "").strip()
+        if not url.startswith(("http://", "https://")) or AD_LINK.match(url):
+            continue
+        date = str(item.get("date") or item.get("publishedDate") or "")[:10]
+        results.append({"url": url, "title": str(item.get("title") or url).strip()[:160],
+                        "snippet": str(item.get("body") or item.get("content") or "").strip()[:400],
+                        **({"date": date} if date else {})})
+    return results
+
+
+def _search_engine(name, kind, recent, query, limit):
     if time.time() < _skip_until.get(name, 0):
         raise ResearchError(f"{name} can't be reached")
     began = time.monotonic()
     try:
-        found = DDGS(timeout=6).text(query, max_results=limit, backend=name)
+        timelimit = None if (kind, recent) == ("news", "year") else recent[:1] or None  # news engines know no years
+        found = getattr(DDGS(timeout=6), kind)(query, max_results=limit, backend=name, timelimit=timelimit)
     except Exception:
         if time.monotonic() - began > 4:
             _skip_until[name] = time.time() + 600
         raise
-    _last_answer[name] = time.time()
+    _last_answer[name, kind] = time.time()
     return found
 
 
-def _search_searxng(base, query, limit):
-    request = urllib.request.Request(f"{base}/search?format=json&q={urllib.parse.quote(query)}", headers={"User-Agent": USER_AGENT})
+def _search_searxng(base, kind, recent, query, limit):
+    options = urllib.parse.urlencode({
+        "format": "json", "q": query, "categories": "news" if kind == "news" else "general", **({"time_range": recent} if recent else {})})
+    request = urllib.request.Request(f"{base}/search?{options}", headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=15) as response:
         return json.load(response).get("results") or []
 

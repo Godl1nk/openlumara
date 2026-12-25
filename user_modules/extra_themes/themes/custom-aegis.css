@@ -298,6 +298,7 @@ html:not(.claude-custom-font) :is(.message.assistant > .segment, .live-turn-shel
 .docs-modal #docs-title,
 .pi-page :is(.pi-brand, .pi-project-title, .pi-ext-head > div) > strong {
     width: fit-content;
+    max-width: 100%;
     background: var(--aegis-leaf);
     background-size: 60% 100%, min(100%, 420px) 100%;
     -webkit-background-clip: text;

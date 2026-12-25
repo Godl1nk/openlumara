@@ -15,11 +15,11 @@ import channels.webui.api as webui
 import channels.webui.utils as webui_utils
 import core
 
-from . import extensions, runner
+from . import extensions, runner, task_queue, undo
 
-# runner takes its extension code from extensions, so that one goes first
-extensions = reload(extensions)
-runner = reload(runner)
+# runner takes code from the others, so it goes last
+for part in (extensions, task_queue, undo, runner):
+    reload(part)
 
 # the original OpenLumara has no such list
 THINKING_PRESETS = getattr(core.api, "MODEL_OPTION_DEFAULTS", {}).get(
@@ -92,6 +92,9 @@ class PiCoder(core.module.Module):
     async def on_ready(self):
         if getattr(self, "runner", None) is None:
             self.runner = runner.PiCoderRunner(core.get_data_path(""))
+            self.queue = task_queue.TaskQueue(os.path.join(self.runner.state_dir, "queue.json"))
+            self.runner.on_finished = self._run_finished
+            self._start_lock = asyncio.Lock()
         # strong refs: the event loop only keeps weak ones to tasks; kept across re-readies
         if getattr(self, "_direct_runs", None) is None:
             self._direct_runs = set()
@@ -99,6 +102,7 @@ class PiCoder(core.module.Module):
     async def on_shutdown(self):
         active_runner = getattr(self, "runner", None)
         if active_runner is not None:
+            self.queue.hold_all("The server was restarted.")
             await active_runner.shutdown_all()
 
     async def on_chat_clear(self, chat):
@@ -651,32 +655,84 @@ class PiCoder(core.module.Module):
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-20 11:02 +08:00 harness:Antigravity
         detail_flag = str(query.get("detail", "1")).strip().lower()
         include_detail = detail_flag not in ("0", "false", "no")
-        return self.result(
-            self.runner.status_snapshot(
-                configured_pi=opts["configured_pi"],
-                configured_root=opts["configured_root"],
-                allowed_paths_raw=opts["allowed_paths_raw"],
-                chat_id=str(query.get("chat_id") or ""),
-                include_detail=include_detail,
-            )
+        snapshot = self.runner.status_snapshot(
+            configured_pi=opts["configured_pi"],
+            configured_root=opts["configured_root"],
+            allowed_paths_raw=opts["allowed_paths_raw"],
+            chat_id=str(query.get("chat_id") or ""),
+            include_detail=include_detail,
         )
+        return self.result({**snapshot, "queue": self.queue.projects})
 
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 11:25 +08:00 harness:Claude
     @webui.route("start", method="POST", admin_only=True)
     async def _route_start(self, body=None, query=None):
-        """Start Pi directly from the Pi page, without a chat. Returns once the run is live."""
-        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:20 +08:00 harness:Claude
+        """Start Pi directly from the Pi page, without a chat. While Pi is busy, the task waits in line."""
         if getattr(self, "runner", None) is None:
             return self.result("Pi Coder module is not initialized.", success=False)
         body = body if isinstance(body, dict) else {}
-        task = str(body.get("task") or "").strip()
-        if not task:
+        if not str(body.get("task") or "").strip():
             return self.result("Tell Pi what to do first.", success=False)
+        opts = self._runner_options()
+        try:
+            project = self.runner.resolve_workspace(
+                str(body.get("workspace") or ""), configured_root=opts["configured_root"],
+                allowed_paths_raw=opts["allowed_paths_raw"])[1]
+            async with self._start_lock:
+                busy = self.runner.is_working_in(project) or self.runner.active_count() >= opts["max_concurrent"]
+                if busy or project in self.queue.ready():
+                    self.queue.add(project, {key: body.get(key) for key in (
+                        "workspace", "task", "session_id", "read_only", "thinking", "model", "allow_bash")})
+                    return self.result({"queued": True})
+                return self.result({"run_id": await self._start_direct(project, body)})
+        except (runner.PiCoderError, OSError) as error:
+            return self.result(str(error), success=False)
+
+    @webui.route("queue", method="POST", admin_only=True)
+    async def _route_queue(self, body=None, query=None):
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        body = body if isinstance(body, dict) else {}
+        project = str(body.get("project") or "")
+        if body.get("remove"):
+            if not self.queue.remove(project, str(body["remove"])):
+                return self.result("That task has already started.", success=False)
+        else:
+            self.queue.hold(project, "")
+            await self._start_waiting()
+        return self.result(self.queue.projects)
+
+    def _run_finished(self, state):
+        if state.status != "done":
+            self.queue.hold(state.workspace_path, "You stopped Pi." if state.status == "cancelled" else "The last task failed.")
+        job = asyncio.create_task(self._start_waiting())
+        self._direct_runs.add(job)
+        job.add_done_callback(self._direct_runs.discard)
+
+    async def _start_waiting(self):
+        """The next task of every project Pi isn't working in, as far as the limit of runs at once allows."""
+        async with self._start_lock:
+            for project in self.queue.ready():
+                if self.runner.is_working_in(project):
+                    continue
+                if self.runner.active_count() >= self._runner_options()["max_concurrent"]:
+                    return
+                task = self.queue.projects[project]["tasks"][0]
+                try:
+                    await self._start_direct(project, task)
+                    self.queue.remove(project, task["id"])
+                except (runner.PiCoderError, OSError) as error:
+                    self.queue.hold(project, str(error))
+
+    async def _start_direct(self, project: str, body: dict) -> str:
+        """Returns the run's id once it is live."""
+        # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 08:20 +08:00 harness:Claude
         opts = self._runner_options()
         # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 09:10 +08:00 harness:Claude
         model = str(body.get("model") or "").strip()
         if model and not opts["provider_override"]:
             if model not in await self._chat_model_ids():
-                return self.result(f"Model '{model}' is not an enabled OpenLumara model.", success=False)
+                raise runner.PiCoderError(f"Model '{model}' is not an enabled OpenLumara model.")
             opts["model_override"] = model
         # -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:40 +08:00 harness:Claude
         # a composer pick is one of the model's thinking options from the API settings, applied as its effort
@@ -685,17 +741,21 @@ class PiCoder(core.module.Module):
         if effort and not opts["provider_override"]:
             target_model = opts["model_override"] or self._default_model()
             if effort not in self._thinking_options(self._provider_and_model(target_model)[1]):
-                return self.result(f"'{effort}' is not one of {target_model}'s thinking options.", success=False)
+                raise runner.PiCoderError(f"'{effort}' is not one of {target_model}'s thinking options.")
         opts["thinking_level"] = "auto"
         if body.get("allow_bash") is False:
             opts["allow_bash"] = False
+        session_id = str(body.get("session_id") or "").strip()
+        if session_id == "latest":
+            session_id = next((item["session_id"] for item in self.runner.list_sessions()
+                               if item.get("workspace_path") == project), "")
         run_id = uuid.uuid4().hex[:10]
         job = asyncio.create_task(self._run_direct(
             run_id=run_id,
-            task=task,
+            task=str(body["task"]).strip(),
             workspace=str(body.get("workspace") or "").strip(),
-            session_id=str(body.get("session_id") or "").strip(),
-            new_session=bool(body.get("new_session")),
+            session_id=session_id,
+            new_session=not session_id,
             read_only=bool(body.get("read_only")),
             opts=opts,
             effort=effort,
@@ -706,13 +766,13 @@ class PiCoder(core.module.Module):
         # setup errors (bad workspace, no pi binary, too many runs) surface before the run registers
         for _ in range(200):
             if self.runner.get_run(run_id) is not None:
-                return self.result({"run_id": run_id})
+                return run_id
             if job.done():
                 break
             await asyncio.sleep(0.05)
         if job.done() and not job.cancelled() and job.result():
-            return self.result(job.result(), success=False)
-        return self.result({"run_id": run_id})
+            raise runner.PiCoderError(job.result())
+        return run_id
 
     async def _chat_model_ids(self) -> list[str]:
         """Enabled, non-image model ids, as the chat model switcher offers them."""
@@ -780,6 +840,8 @@ class PiCoder(core.module.Module):
         phone_alerts, run = self.manager.modules.get("phone_alerts"), self.runner.get_run(run_id)
         if phone_alerts is None or run is None or run["status"] not in ("done", "error"):
             return
+        if run["status"] == "done" and run["workspace_path"] in self.queue.ready():
+            return  # the next task starts now: one alert, when all are done
         phone_alerts.send_alert(
             "jobs",
             f"Pi finished: {run['workspace']}" if run["status"] == "done" else f"Pi stopped with an error: {run['workspace']}",
@@ -1083,6 +1145,18 @@ class PiCoder(core.module.Module):
         except runner.PiCoderError as error:
             return self.result(str(error), success=False)
 
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 11:25 +08:00 harness:Claude
+    @webui.route("undo", method="POST", admin_only=True)
+    async def _route_undo(self, body=None, query=None):
+        if getattr(self, "runner", None) is None:
+            return self.result("Pi Coder module is not initialized.", success=False)
+        body = body if isinstance(body, dict) else {}
+        try:
+            return self.result(await self.runner.undo_run(
+                str(body.get("id") or ""), redo=bool(body.get("redo")), preview=bool(body.get("preview"))))
+        except (runner.PiCoderError, OSError) as error:
+            return self.result(str(error), success=False)
+
     @webui.route("delete_workspace", method="POST", admin_only=True)
     async def _route_delete_workspace(self, body=None, query=None):
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 19:34 +08:00 harness:Antigravity
@@ -1096,6 +1170,7 @@ class PiCoder(core.module.Module):
                 workspace,
                 configured_root=opts["configured_root"],
             )
+            self.queue.forget(result["path"])
             return self.result(result)
         except (runner.PiCoderError, OSError) as error:
             return self.result(str(error), success=False)

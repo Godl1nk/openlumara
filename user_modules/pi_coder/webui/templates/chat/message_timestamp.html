@@ -24,6 +24,10 @@
                     @click="$store.piCoder.openFiles(run.workspace_path || run.workspace)">
                 Files
             </button>
+            <button type="button" class="pi-chat-action"
+                    x-show="['undo', 'redo'].includes($store.piCoder.undoState(run.run_id))"
+                    @click="$store.piCoder.undoRun(run.run_id)"
+                    x-text="$store.piCoder.undoState(run.run_id) === 'redo' ? 'Redo' : 'Undo'"></button>
         </div>
     </div>
 </template>
