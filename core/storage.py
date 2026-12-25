@@ -152,8 +152,10 @@ class StorageList(list):
         # update mtime after saving so we know our cache is fresh
         self._update_mtime()
 
-    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 08:08 +08:00 harness:Antigravity
+    # -- AI GENERATED CODE (Qwen3.8-Flash-Next-Gufo) :: (2026-11-24) harness:openlumara
     async def save_async(self):
+        """serialize + write on a worker thread so the event loop never stalls
+        on large stores. returns save()'s result"""
         return await asyncio.to_thread(self.save)
 
     def load(self, data=None):
@@ -463,8 +465,9 @@ class StorageDict(dict):
         # update mtime after saving so we know our cache is fresh
         self._update_mtime()
 
-    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 08:08 +08:00 harness:Antigravity
+    # -- AI GENERATED CODE (Qwen3.8-Flash-Next-Gufo) :: (2026-11-24) harness:openlumara
     async def save_async(self):
+        """serialize + write on a worker thread. see StorageList.save_async"""
         return await asyncio.to_thread(self.save)
 
     def load(self, data=None):

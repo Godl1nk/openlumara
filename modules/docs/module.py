@@ -18,30 +18,31 @@ class Docs(core.module.Module):
         }
     }
 
-    # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-23 20:58 +08:00 harness:Codex
-    def _folders(self):
-        folders = self.config.get("folders") or []
-        if "openlumara_docs" in folders and os.path.isdir(core.get_path("docs")):
-            previous = core.get_path("openlumara_docs")
-            if not os.path.exists(previous) or (os.path.isdir(previous) and not os.listdir(previous)):
-                return list(dict.fromkeys("docs" if folder == "openlumara_docs" else folder for folder in folders))
-        return folders
-
     async def on_ready(self):
-        for folder in self._folders():
-            os.makedirs(core.get_path(os.path.expanduser(folder)).rstrip(os.path.sep), exist_ok=True)
+        folders = self.config.get("folders")
+        if folders:
+            for folder in folders:
+                os.makedirs(core.get_path(os.path.expanduser(folder)).rstrip(os.path.sep), exist_ok=True)
 
         if self.config.get("insert_system_prompt"):
             self.disabled_tools.append("get_topics")
 
     async def _get_folder_names(self):
         """translates the folder path list into basenames for the AI"""
-        paths = [folder.rstrip(os.path.sep) for folder in self._folders()]
+        folders = self.config.get("folders")
+        if not folders:
+            return []
+
+        paths = [f.rstrip(os.path.sep) for f in folders]
         return [os.path.basename(f) for f in paths]
 
     async def _get_folder_path(self, folder: str):
         """resolves a folder basename to its full path"""
-        for f in self._folders():
+        folders = self.config.get("folders")
+        if not folders:
+            return None
+
+        for f in folders:
             if os.path.basename(f.rstrip(os.path.sep)) == folder.rstrip(os.path.sep):
                 return core.get_path(os.path.expanduser(f)).rstrip(os.path.sep)
 

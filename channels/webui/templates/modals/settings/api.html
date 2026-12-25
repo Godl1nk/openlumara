@@ -70,13 +70,8 @@
                 >
             </div>
 
-            <!-- Row 2: Tag, API Format, API Key, and Add Button -->
+            <!-- Row 2: API Key and Add Button -->
             <div class="provider-form-row">
-                <div class="provider-badge-pill">LLM</div>
-                <select class="provider-format-select" x-model="formFormat">
-                    <option value="auto">API: Auto</option>
-                    <option value="openai">API: OpenAI</option>
-                </select>
                 <div class="provider-key-field">
                     <span class="key-icon" aria-hidden="true">
                         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -203,7 +198,7 @@
                                             type="button"
                                             class="model-circle-check"
                                             :class="{ checked: m.enabled }"
-                                            @click="toggleModelActive(prov, m)"
+                                            @click="saveModelField(prov, m, 'enabled', !m.enabled)"
                                             title="Toggle model enabled"
                                         >
                                             <svg x-show="m.enabled" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
@@ -246,7 +241,7 @@
                                             <select
                                                 class="model-pill-select temperature"
                                                 :value="(m.temperature === undefined || m.temperature === null || m.temperature === '') ? 'default' : m.temperature"
-                                                @change="updateModelTemperature(prov, m, $event.target.value)"
+                                                @change="saveModelField(prov, m, 'temperature', $event.target.value)"
                                                 title="Temperature for this model. Default sends no override, so the host server decides."
                                             >
                                                 <option value="default">Temp: Default</option>
@@ -359,7 +354,7 @@
                                             <span>Output Token Limit</span>
                                             <select class="model-advanced-input"
                                                     :value="modelAdvancedValue(m, 'max_output_tokens')"
-                                                    @change="updateModelAdvanced(prov, m, 'max_output_tokens', $event.target.value, 'int', $event.target)">
+                                                    @change="updateModelLimit(prov, m, 'max_output_tokens', $event.target)">
                                                 <option value="default">Default (host server)</option>
                                                 <option value="1024">1,024</option>
                                                 <option value="2048">2,048</option>
@@ -377,7 +372,7 @@
                                             <input type="number" min="2" step="1" class="model-advanced-input"
                                                    :value="modelAdvancedNumber(m, 'max_messages')"
                                                    placeholder="Default (1000)"
-                                                   @change="updateModelAdvanced(prov, m, 'max_messages', $event.target.value, 'int', $event.target)"/>
+                                                   @change="updateModelLimit(prov, m, 'max_messages', $event.target)"/>
                                             <small>Recent messages kept before older messages are dropped. Separate from the context-token limit.</small>
                                         </label>
 
@@ -386,7 +381,7 @@
                                             <input type="number" min="1" step="1" class="model-advanced-input"
                                                    :value="modelAdvancedNumber(m, 'evict_block')"
                                                    placeholder="Default (32)"
-                                                   @change="updateModelAdvanced(prov, m, 'evict_block', $event.target.value, 'int', $event.target)"/>
+                                                   @change="updateModelLimit(prov, m, 'evict_block', $event.target)"/>
                                             <small>How many old messages to remove at once when the history limit is hit.</small>
                                         </label>
 
@@ -394,7 +389,7 @@
                                             <span>Developer Role</span>
                                             <select class="model-advanced-input"
                                                     :value="modelDeveloperRoleValue(m)"
-                                                    @change="updateModelAdvanced(prov, m, 'use_developer_role', $event.target.value, 'developer', $event.target)">
+                                                    @change="updateModelDeveloperRole(prov, m, $event.target)">
                                                 <option value="default">Default (off)</option>
                                                 <option value="on">On</option>
                                                 <option value="off">Off</option>
@@ -407,7 +402,7 @@
                                             <textarea rows="3" class="model-advanced-input model-advanced-json"
                                                       :value="modelCustomFieldsText(m)"
                                                       placeholder='Optional JSON object, for example {"top_k": 40}'
-                                                      @change="updateModelCustomFields(prov, m, $event.target.value, $event.target)"></textarea>
+                                                      @change="updateModelCustomFields(prov, m, $event.target)"></textarea>
                                             <small>Extra fields sent only for this model. Leave empty to send nothing extra.</small>
                                         </label>
                                     </div>

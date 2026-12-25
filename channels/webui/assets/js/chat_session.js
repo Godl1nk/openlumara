@@ -7,12 +7,6 @@ const LAST_CHAT_KEY = 'chat.last_chat';
 const DRAFT_KEY = 'chat.draft.';
 const DRAFT_PAUSE_MS = 400;
 
-// drafts written while this was still the chat_extras module
-for (const key of Object.keys(localStorage).filter(key => key.startsWith('chat_extras.'))) {
-    localStorage.setItem(key.replace('chat_extras.', 'chat.'), localStorage.getItem(key));
-    localStorage.removeItem(key);
-}
-
 function keepInStorage(storage, key, value) {
     try {
         if (value) storage.setItem(key, value);

@@ -331,12 +331,6 @@
     cursor: zoom-in;
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .message.animate-in {
-        animation: none;
-    }
-}
-
 /* with a background picture on, translucent things behind messages are
    real again - restore the blur (chat mode: the picture sits inside
    #chat-window, so no bg-page qualifier needed) */

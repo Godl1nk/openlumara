@@ -12,13 +12,12 @@ class TokenThreshold(core.module.Module):
         }
     }
 
-    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:58 +08:00 harness:Antigravity
     async def on_end_prompt(self, chat=None):
-        if chat is None or not hasattr(self, 'channel'):
+        if chat is None:
             return None
 
         current = chat.get("token_usage", 0)
-        max_tokens = self.channel.manager.API.get_max_context() if (hasattr(self.channel, 'manager') and hasattr(self.channel.manager, 'API') and hasattr(self.channel.manager.API, 'get_max_context')) else int(core.config.get("api", "max_context", default=16768))
+        max_tokens = int(core.config.get("api", "max_context"))
         
         # Avoid division by zero
         if max_tokens <= 0:

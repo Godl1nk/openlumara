@@ -155,9 +155,9 @@ const FIELD_EDIT_KEYS = ['Space', 'Enter', 'Tab', 'Backspace', 'Delete'];
 
 function isTypingBinding(binding) {
     if (!binding) return false;
-    if (binding.includes('+')) return false;
-    if (binding.length === 1) return true;
-    if (/^Num/.test(binding)) return true;
+    if (binding.includes('+')) return false;  
+    if (binding.length === 1) return true;    
+    if (/^Num/.test(binding)) return true;    
     return FIELD_EDIT_KEYS.includes(binding);
 }
 

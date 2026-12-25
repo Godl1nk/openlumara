@@ -26,37 +26,19 @@ let STREAM_STORE = {
 
     // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:37 +08:00 harness:Antigravity
     willQueue(chatId) {
-        if (this.isStreamingChat(chatId)) return true;
-        return (this.streamingChatIds ?? []).length >= Math.max(1, Number(this.maxConcurrency || 1));
+        return this.isStreamingChat(chatId) || this.streamingChatIds.length >= this.maxConcurrency;
     },
 
     queuedForChat(chatId) {
-        if (!chatId) return [];
-        return (this.queuedMessages ?? []).filter(item => item.chat_id === chatId);
+        return this.queuedMessages.filter(item => item.chat_id === chatId);
     },
 
     queuedOtherChats(chatId) {
-        return (this.queuedMessages ?? []).filter(item => item.chat_id !== chatId);
+        return this.queuedMessages.filter(item => item.chat_id !== chatId);
     },
 
-    queueGlobalIndex(itemId) {
-        const idx = (this.queuedMessages ?? []).findIndex(item => item.id === itemId);
-        return idx >= 0 ? idx + 1 : 1;
-    },
-
-    async sendQueuedNow(itemId) {
-        if (!itemId) return;
-        await simpleSocketSend({ type: 'queue_send_now', id: itemId });
-    },
-
-    async removeQueued(itemId) {
-        if (!itemId) return;
-        await simpleSocketSend({ type: 'queue_remove', id: itemId });
-    },
-
-    async clearChatQueue(chatId) {
-        if (!chatId) return;
-        await simpleSocketSend({ type: 'queue_clear', chat_id: chatId });
+    queuePosition(itemId) {
+        return this.queuedMessages.findIndex(item => item.id === itemId) + 1;
     },
 
     entryVisible: {},
@@ -87,51 +69,17 @@ let STREAM_STORE = {
     finalMessage: [],
 
     // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-09 14:42 +08:00 harness:Antigravity
-    tokens_per_second: null,
+    // what the model server reports: prompt_* is reading, predicted_* writing, cache_n what it still remembered
     lastTimings: null,
 
-    resetTokenRate() {
-        this.tokens_per_second = null;
-        this.lastTimings = null;
+    applyTimings(timings) {
+        this.lastTimings = { ...this.lastTimings, ...timings };
     },
 
-    applyServerTimings(timings) {
-        if (!timings || typeof timings !== 'object') return;
-        const next = { ...(this.lastTimings || {}) };
-        for (const key of ['predicted_per_second', 'predicted_n', 'predicted_ms', 'prompt_per_second', 'prompt_n', 'prompt_ms', 'cache_n']) {
-            const val = Number(timings[key]);
-            if (Number.isFinite(val) && val >= 0) next[key] = val;
-        }
-        if (!(next.prompt_per_second > 0) && next.prompt_n > 0 && next.prompt_ms > 0) {
-            next.prompt_per_second = (next.prompt_n / next.prompt_ms) * 1000;
-        }
-        if (!(next.predicted_per_second > 0) && next.predicted_n > 0 && next.predicted_ms > 0) {
-            next.predicted_per_second = (next.predicted_n / next.predicted_ms) * 1000;
-        }
-        this.lastTimings = next;
-        const rate = next.predicted_per_second;
-        if (Number.isFinite(rate) && rate > 0) this.tokens_per_second = rate;
-    },
-
-    applyPromptProgress(progress) {
-        if (!progress || typeof progress !== 'object') return;
-        const cache = Number(progress.cache) || 0;
-        const processed = Number(progress.processed) || 0;
-        const total = Number(progress.total) || 0;
-        const timeMs = Number(progress.time_ms) || 0;
-        const newTokens = Math.max(0, processed - cache);
-        const update = {};
-        if (cache >= 0 && total > 0) update.cache_n = cache;
-        if (newTokens > 0) update.prompt_n = newTokens;
-        if (timeMs > 0) update.prompt_ms = timeMs;
-        if (newTokens > 0 && timeMs > 0) update.prompt_per_second = (newTokens / timeMs) * 1000;
-        if (Object.keys(update).length) this.applyServerTimings(update);
-    },
-
-    hydrateChatTimings(timings) {
-        if (!timings || typeof timings !== 'object') return;
-        if (this.lastTimings !== null || this.tokens_per_second !== null) return;
-        this.applyServerTimings(timings);
+    applyPromptProgress({ cache = 0, processed = 0, time_ms = 0 }) {
+        const read = processed - cache;
+        if (read <= 0 || !time_ms) return;
+        this.applyTimings({ cache_n: cache, prompt_n: read, prompt_ms: time_ms, prompt_per_second: read / time_ms * 1000 });
     },
 
     // -- AI GENERATED CODE (GPT-6) :: 2026-12-04 17:48 +08:00 harness:Codex
@@ -258,12 +206,10 @@ function tokRatePopover() {
         popupStyle: '',
 
         positionPopup() {
-            const trigger = this.$refs.tokTrigger || this.$el;
-            const rect = trigger.getBoundingClientRect();
-            const top = Math.round(rect.bottom + 10);
+            const rect = this.$refs.tokTrigger.getBoundingClientRect();
             const maxRight = Math.max(12, window.innerWidth - 310);
             const right = Math.max(12, Math.min(Math.round(window.innerWidth - rect.right), maxRight));
-            this.popupStyle = `top: ${top}px; right: ${right}px;`;
+            this.popupStyle = `top: ${Math.round(rect.bottom + 10)}px; right: ${right}px;`;
         },
 
         show() {
@@ -283,14 +229,11 @@ function tokRatePopover() {
         },
 
         togglePin() {
-            clearTimeout(this.closeTimer);
             if (this.pinned) {
-                this.pinned = false;
-                this.open = false;
+                this.closeAll();
             } else {
-                this.positionPopup();
+                this.show();
                 this.pinned = true;
-                this.open = true;
             }
         },
 
@@ -301,11 +244,11 @@ function tokRatePopover() {
         },
 
         get timings() {
-            return Alpine.store('stream').lastTimings || Alpine.store('chat').contextBreakdown?.last_timings || null;
+            return Alpine.store('stream').lastTimings ?? Alpine.store('chat').contextBreakdown?.last_timings;
         },
 
         get cacheStats() {
-            return Alpine.store('chat').contextBreakdown?.cache_stats || null;
+            return Alpine.store('chat').contextBreakdown?.cache_stats;
         },
 
         get isLive() {
@@ -313,50 +256,34 @@ function tokRatePopover() {
         },
 
         get decodeRate() {
-            const rate = Alpine.store('stream').tokens_per_second ?? this.timings?.predicted_per_second;
-            return Number.isFinite(rate) && rate > 0 ? rate : null;
-        },
-
-        get prefillRate() {
-            const rate = this.timings?.prompt_per_second;
-            return Number.isFinite(rate) && rate > 0 ? rate : null;
+            return this.timings?.predicted_per_second || null;
         },
 
         get liveCache() {
-            const t = this.timings;
-            if (t && Number.isFinite(t.cache_n) && Number.isFinite(t.prompt_n)) {
-                const total = t.cache_n + t.prompt_n;
-                if (total > 0) {
-                    return { cached: t.cache_n, total, hitRate: (t.cache_n / total) * 100 };
-                }
-            }
-            const c = this.cacheStats;
-            if (c && c.last_total > 0) {
-                return { cached: c.last_cached, total: c.last_total, hitRate: c.last_hit_rate };
-            }
-            return null;
+            const { cache_n: cached, prompt_n: read } = this.timings ?? {};
+            if (cached + read > 0) return { cached, hitRate: cached / (cached + read) * 100 };
+            const stats = this.cacheStats;
+            return stats?.last_total > 0 ? { cached: stats.last_cached, hitRate: stats.last_hit_rate } : null;
         },
 
         get timeSplit() {
-            const promptMs = this.timings?.prompt_ms || 0;
-            const genMs = this.timings?.predicted_ms || 0;
-            const total = promptMs + genMs;
-            if (total <= 0) return null;
-            const prefillPct = Math.round((promptMs / total) * 100);
-            return { promptMs, genMs, total, prefillPct, genPct: 100 - prefillPct };
+            const { prompt_ms: promptMs = 0, predicted_ms: genMs = 0 } = this.timings ?? {};
+            if (!(promptMs + genMs)) return null;
+            const prefillPct = Math.round(promptMs / (promptMs + genMs) * 100);
+            return { promptMs, genMs, prefillPct, genPct: 100 - prefillPct };
         },
 
-        fmtNum(val) {
-            return Number.isFinite(val) ? Math.round(val).toLocaleString() : '—';
+        fmtNum(value) {
+            return Number.isFinite(value) ? Math.round(value).toLocaleString() : '—';
         },
 
-        fmtRate(val) {
-            if (!Number.isFinite(val) || val <= 0) return '—';
-            return (val >= 1000 ? Math.round(val).toLocaleString() : val.toFixed(1)) + ' tok/s';
+        fmtRate(value) {
+            if (!value) return '—';
+            return (value >= 1000 ? Math.round(value).toLocaleString() : value.toFixed(1)) + ' tok/s';
         },
 
         fmtMs(ms) {
-            if (!Number.isFinite(ms) || ms <= 0) return '—';
+            if (!ms) return '—';
             return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)} ms`;
         }
     };

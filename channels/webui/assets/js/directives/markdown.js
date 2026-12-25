@@ -1,7 +1,4 @@
-// -- AI GENERATED CODE (GPT-6) :: 2026-11-21 17:42:04 +08:00 harness:Codex
-/* alpine.js directive that renders markdown into an element, but only does
- * the actual work when it matters:
- *
+/* x-md: renders markdown, doing the work only when it matters:
  *   x-md="{ message: message, live: message.is_tail === true }"
  * live paints coalesce to one per animation frame; highlighting stays live
  * (cheap: renderMarkdown caches blocks, only the growing one re-highlights).
@@ -89,7 +86,7 @@ function markdownRender(el, { expression }, { evaluateLater, effect, cleanup }) 
         }
         for (const img of el.querySelectorAll('img[data-image-tool-view]')) {
             const url = img.dataset.imageToolView;
-            if (!releaseImages.has(img) && isImageToolView(url)) releaseImages.set(img, bindImageToolFile(img, 'src', url));
+            if (!releaseImages.has(img) && isImageToolView(url)) releaseImages.set(img, bindImageToolFile(img, url));
         }
     };
 

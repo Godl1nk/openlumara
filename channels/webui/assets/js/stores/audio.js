@@ -95,7 +95,7 @@ AUDIO_STORE = {
         this.sounds[`${id}SoundUploaded`] = false;
         this.sounds[`${id}SoundName`] = null;
         localStorage.removeItem(`${id}SoundName`);
-        localStorage.removeItem(`${id}SoundData`);
+        localStorage.removeItem(`${id}SoundData`);   
 
         AudioManager.deleteFile(id);
     },

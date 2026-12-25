@@ -16,9 +16,12 @@ const PRESET_URLS = {
     mistral: "https://api.mistral.ai/v1"
 };
 function syncContextPill(maxContext) {
-    if (maxContext && Alpine.store("system") && Alpine.store("system").data) {
-        Alpine.store("system").data.max_context = Number(maxContext);
-    }
+    const data = Alpine.store("system").data;
+    if (maxContext && data) data.max_context = Number(maxContext);
+}
+
+function apiErrorText(error, fallback) {
+    return typeof error === "string" ? error : error?.error || error?.message || fallback;
 }
 
 function providerLabel(provider, providers) {
@@ -28,7 +31,7 @@ function providerLabel(provider, providers) {
 
 function syncManagedModelSetting(key, value) {
     const store = Alpine.store("settings");
-    for (const tree of [store?.categories, store?.originalCategories]) {
+    for (const tree of [store.categories, store.originalCategories]) {
         const field = tree?.model?.settings?.[key];
         if (field) field.value = value;
     }
@@ -74,7 +77,7 @@ const MODEL_MANAGER_STORE = {
     providers: [],
     currentChatModel: "",
     globalThinking: null,
-    imageModel: "dall-e-3",
+    imageModel: "",
     currentProviderId: "",
     imageProviderId: "",
     disabledModels: [],
@@ -91,18 +94,16 @@ const MODEL_MANAGER_STORE = {
         this.loading = true;
         try {
             const res = await simpleApiFetch("/api/providers");
-            if (res) {
-                this.providers = Array.isArray(res.providers) ? res.providers : [];
-                this.currentChatModel = res.current_model || this.currentChatModel || "";
-                this.globalThinking = res.enable_thinking ?? null;
-                this.imageModel = res.image_model || this.imageModel || "dall-e-3";
-                this.currentProviderId = res.provider_id || "";
-                this.imageProviderId = res.image_provider_id || "";
-                this.disabledModels = res.disabled_models || [];
-                this.modelOptionDefaults = res.model_option_defaults || {};
-                this.pickerOrder = Array.isArray(res.model_picker_order) ? res.model_picker_order : [];
-            }
-            return Boolean(res);
+            this.providers = res.providers;
+            this.currentChatModel = res.current_model || "";
+            this.globalThinking = res.enable_thinking ?? null;
+            this.imageModel = res.image_model || "";
+            this.currentProviderId = res.provider_id || "";
+            this.imageProviderId = res.image_provider_id || "";
+            this.disabledModels = res.disabled_models;
+            this.modelOptionDefaults = res.model_option_defaults;
+            this.pickerOrder = res.model_picker_order;
+            return true;
         } catch (e) {
             return false;
         } finally {
@@ -175,7 +176,7 @@ const MODEL_MANAGER_STORE = {
             }
         } else if (!image) {
             const disabled = new Set(this.disabledModels.map(name => name.toLowerCase()));
-            for (const name of Alpine.store("settings")?.cachedModels || []) {
+            for (const name of Alpine.store("settings").cachedModels || []) {
                 if (!disabled.has(name.toLowerCase())) add(name);
             }
         }
@@ -409,19 +410,15 @@ function modelQuickSwitch() {
         },
 
         get activeModelRef() {
-            return Alpine.store("modelManager")?.activeModelRef;
+            return Alpine.store("modelManager").activeModelRef;
         },
 
         get currentEffort() {
             const model = this.activeModelRef?.model;
             if (model) return modelOptionValue("thinking_effort", model.thinking_effort);
 
-            const settings = Alpine.store("settings")?.categories?.model?.settings;
-            const custom = String(settings?.custom_reasoning_effort?.value || "").trim();
-            if (custom) return custom;
-
-            const preset = String(settings?.reasoning_effort?.value || "").trim().toLowerCase();
-            return preset && preset !== "none" ? preset : "default";
+            const effort = Alpine.store("settings").categories.model?.settings.reasoning_effort?.value;
+            return effort && effort !== "none" ? effort : "default";
         },
 
         get effortOptions() {
@@ -436,7 +433,7 @@ function modelQuickSwitch() {
                 Boolean(ref && manager.isSavingOption(ref.prov, ref.model, "thinking_effort"));
         },
 
-        async setEffort(value, select) {
+        async setEffort(value) {
             if (!value || this.effortBusy) return;
             this.effortSaving = true;
             try {
@@ -447,17 +444,12 @@ function modelQuickSwitch() {
                     // no provider entry (legacy single-endpoint setup): fall
                     // back to the global reasoning effort
                     const effort = value === "default" ? "none" : value;
-                    await simpleApiPost("/api/model/effort/set", {
-                        effort,
-                        custom: ""
-                    });
+                    await simpleApiPost("/api/model/effort/set", { effort });
                     syncManagedModelSetting("reasoning_effort", effort);
-                    syncManagedModelSetting("custom_reasoning_effort", "");
                 }
             } catch (err) {
                 alert("Failed to set reasoning effort: " + err);
             } finally {
-                if (select) select.value = this.currentEffort;
                 this.effortSaving = false;
             }
         }
@@ -500,7 +492,6 @@ function providerManagerComponent() {
         preset: "custom",
         formUrl: "",
         formKey: "",
-        formFormat: "auto",
         testing: false,
         testResult: null,
         adding: false,
@@ -515,19 +506,19 @@ function providerManagerComponent() {
         },
 
         get providers() {
-            return Alpine.store("modelManager")?.providers || [];
+            return Alpine.store("modelManager").providers;
         },
 
         get providersLoading() {
-            return Alpine.store("modelManager")?.loading || false;
+            return Alpine.store("modelManager").loading;
         },
 
         get currentChatModel() {
-            return Alpine.store("modelManager")?.currentChatModel || "";
+            return Alpine.store("modelManager").currentChatModel;
         },
 
         get imageModel() {
-            return Alpine.store("modelManager")?.imageModel || "";
+            return Alpine.store("modelManager").imageModel;
         },
 
         isSelected(prov, model, image = false) {
@@ -571,70 +562,56 @@ function providerManagerComponent() {
             return JSON.stringify(value, null, 2);
         },
 
-        async updateModelAdvanced(prov, model, key, value, kind = "text", input = null) {
-            const previous = model[key];
-            let normalized = value;
-            if (kind === "int") {
-                if (value === "" || value === "default") {
-                    normalized = "default";
-                } else {
-                    const parsed = Number(value);
-                    if (!Number.isInteger(parsed) || parsed < 1) {
-                        alert("Use a whole number greater than zero, or Default.");
-                        if (input) input.value = this.modelAdvancedNumber(model, key);
-                        return;
-                    }
-                    normalized = parsed;
-                }
-            } else if (kind === "developer") {
-                normalized = value === "on" ? true : (value === "off" ? false : "default");
-            }
-
-            model[key] = normalized;
+        // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 18:20 +08:00 harness:Claude
+        async saveModelField(prov, model, field, value) {
+            const previous = model[field];
+            model[field] = value;
             try {
                 await simpleApiPost("/api/provider/model/update", {
                     provider_id: prov.id,
                     model_id: model.id,
-                    settings: { [key]: normalized }
+                    settings: { [field]: value }
                 });
-            } catch (e) {
-                model[key] = previous;
-                if (input) {
-                    input.value = kind === "developer"
-                        ? this.modelDeveloperRoleValue(model)
-                        : this.modelAdvancedNumber(model, key);
-                }
-                alert("Failed to update advanced model settings: " + e);
+                return true;
+            } catch (error) {
+                model[field] = previous;
+                alert("Failed to update model: " + error);
+                return false;
             }
         },
 
-        async updateModelCustomFields(prov, model, text, input) {
-            const previous = model.custom_fields;
-            let parsed = "default";
-            if (text.trim()) {
+        async updateModelLimit(prov, model, field, input) {
+            const value = input.value === "" || input.value === "default" ? "default" : Number(input.value);
+            const valid = value === "default" || (Number.isInteger(value) && value > 0);
+            if (!valid) alert("Use a whole number greater than zero, or Default.");
+            if (!valid || !await this.saveModelField(prov, model, field, value)) {
+                input.value = this.modelAdvancedNumber(model, field);
+            }
+        },
+
+        async updateModelDeveloperRole(prov, model, select) {
+            const value = { on: true, off: false }[select.value] ?? "default";
+            if (!await this.saveModelField(prov, model, "use_developer_role", value)) {
+                select.value = this.modelDeveloperRoleValue(model);
+            }
+        },
+
+        async updateModelCustomFields(prov, model, input) {
+            let fields = "default";
+            if (input.value.trim()) {
                 try {
-                    parsed = JSON.parse(text);
+                    fields = JSON.parse(input.value);
                 } catch {
-                    parsed = null;
+                    fields = null;
                 }
-                if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+                if (fields === null || typeof fields !== "object" || Array.isArray(fields)) {
                     alert("Custom request fields must be a JSON object, or left empty for Default.");
-                    if (input) input.value = this.modelCustomFieldsText(model);
+                    input.value = this.modelCustomFieldsText(model);
                     return;
                 }
             }
-
-            model.custom_fields = parsed;
-            try {
-                await simpleApiPost("/api/provider/model/update", {
-                    provider_id: prov.id,
-                    model_id: model.id,
-                    settings: { custom_fields: parsed }
-                });
-            } catch (e) {
-                model.custom_fields = previous;
-                if (input) input.value = this.modelCustomFieldsText(model);
-                alert("Failed to update custom request fields: " + e);
+            if (!await this.saveModelField(prov, model, "custom_fields", fields)) {
+                input.value = this.modelCustomFieldsText(model);
             }
         },
 
@@ -650,13 +627,12 @@ function providerManagerComponent() {
             this.testing = true;
             this.testResult = null;
             try {
-                const res = await simpleApiPost("/api/provider/test", {
+                this.testResult = await simpleApiPost("/api/provider/test", {
                     url: this.formUrl.trim(),
                     key: this.formKey.trim()
                 });
-                this.testResult = res;
             } catch (e) {
-                this.testResult = { success: false, error: (typeof e === "string" ? e : (e?.error || e?.message || "Connection failed")) };
+                this.testResult = { success: false, error: apiErrorText(e, "Connection failed") };
             } finally {
                 this.testing = false;
             }
@@ -666,7 +642,6 @@ function providerManagerComponent() {
             this.editingProviderId = prov.id;
             this.formUrl = prov.url || "";
             this.formKey = prov.key || "";
-            this.formFormat = prov.api_format || "auto";
             this.preset = "custom";
             this.testResult = null;
             this.formError = "";
@@ -676,7 +651,6 @@ function providerManagerComponent() {
             this.editingProviderId = null;
             this.formUrl = "";
             this.formKey = "";
-            this.formFormat = "auto";
             this.preset = "custom";
             this.testResult = null;
             this.formError = "";
@@ -692,35 +666,27 @@ function providerManagerComponent() {
                         id: this.editingProviderId,
                         updates: {
                             url: this.formUrl.trim(),
-                            key: this.formKey.trim(),
-                            api_format: this.formFormat
+                            key: this.formKey.trim()
                         }
                     });
-                    this.cancelEditProvider();
                 } else {
                     await simpleApiPost("/api/provider/add", {
                         url: this.formUrl.trim(),
                         key: this.formKey.trim(),
-                        name: this.preset !== "custom" ? this.preset.toUpperCase() : "",
-                        type: "llm",
-                        api_format: this.formFormat
+                        name: this.preset !== "custom" ? this.preset.toUpperCase() : ""
                     });
-                    // Reset form
-                    this.formUrl = "";
-                    this.formKey = "";
-                    this.preset = "custom";
-                    this.testResult = null;
                 }
+                this.cancelEditProvider();
                 await Alpine.store("modelManager").fetchProviders();
             } catch (e) {
-                this.formError = typeof e === "string" ? e : (e?.error || e?.message || "Failed to save provider");
+                this.formError = apiErrorText(e, "Failed to save provider");
             } finally {
                 this.adding = false;
             }
         },
 
         formatProviderName(prov) {
-            if (!prov || !prov.name) return "Provider";
+            if (!prov.name) return "Provider";
             if (prov.name === "API_URL_HERE") {
                 return "Default Endpoint (Setup needed)";
             }
@@ -745,7 +711,7 @@ function providerManagerComponent() {
         },
 
         enabledModelCount(prov) {
-            return (prov.models || []).filter(m => m.enabled).length;
+            return prov.models.filter(m => m.enabled).length;
         },
 
         isCollapsed(pid) {
@@ -757,10 +723,8 @@ function providerManagerComponent() {
         },
 
         filteredModels(prov) {
-            const list = prov.models || [];
             const term = (this.searchTerms[prov.id] || "").toLowerCase().trim();
-            if (!term) return list;
-            return list.filter(m => (m.id || "").toLowerCase().includes(term));
+            return term ? prov.models.filter(m => m.id.toLowerCase().includes(term)) : prov.models;
         },
 
         async toggleProviderEnabled(prov) {
@@ -795,29 +759,14 @@ function providerManagerComponent() {
         },
 
         async setAllModels(prov, enabled) {
-            const updates = (prov.models || []).map(m => {
-                m.enabled = enabled;
-                return simpleApiPost("/api/provider/model/update", {
-                    provider_id: prov.id,
-                    model_id: m.id,
-                    settings: { enabled }
-                }).catch(() => null);
-            });
-            await Promise.all(updates);
-        },
-
-        async toggleModelActive(prov, model) {
-            const nextState = !model.enabled;
-            model.enabled = nextState;
             try {
-                await simpleApiPost("/api/provider/model/update", {
-                    provider_id: prov.id,
-                    model_id: model.id,
-                    settings: { enabled: nextState }
+                await simpleApiPost("/api/provider/update", {
+                    id: prov.id,
+                    updates: { models_enabled: enabled }
                 });
+                for (const model of prov.models) model.enabled = enabled;
             } catch (e) {
-                model.enabled = !nextState;
-                alert("Failed to update model: " + e);
+                alert("Failed to update models: " + e);
             }
         },
 
@@ -830,18 +779,7 @@ function providerManagerComponent() {
                 alert("Choose a different default chat model first. A model cannot be used for both chat and images.");
                 return;
             }
-            const nextState = !model.is_image;
-            model.is_image = nextState;
-            try {
-                await simpleApiPost("/api/provider/model/update", {
-                    provider_id: prov.id,
-                    model_id: model.id,
-                    settings: { is_image: nextState }
-                });
-            } catch (e) {
-                model.is_image = !nextState;
-                alert("Failed to update image capability: " + e);
-            }
+            await this.saveModelField(prov, model, "is_image", !model.is_image);
         },
 
         async updateModelChoice(prov, model, field, select) {
@@ -852,21 +790,6 @@ function providerManagerComponent() {
                 select.value = modelOptionValue(field, model[field]);
             }
         },
-
-        async updateModelTemperature(prov, model, val) {
-            const previous = model.temperature;
-            model.temperature = val;
-            try {
-                await simpleApiPost("/api/provider/model/update", {
-                    provider_id: prov.id,
-                    model_id: model.id,
-                    settings: { temperature: val }
-                });
-            } catch (e) {
-                model.temperature = previous;
-                alert("Failed to update temperature: " + e);
-            }
-        }
     };
 }
 function imageGenSettingsComponent() {
@@ -884,26 +807,11 @@ function imageGenSettingsComponent() {
 
         async init() {
             try {
-                const res = await simpleApiFetch("/api/ext/stable_diffusion/settings");
-                if (res) {
-                    this.settings.enabled = res.enabled !== false;
-                    this.settings.selected_provider = Boolean(res.selected_provider);
-                    this.settings.ask_before_generate = Boolean(res.ask_before_generate);
-                    this.settings.endpoint = res.endpoint || "auto";
-                    this.settings.quality = res.quality || "high";
-                    this.providers = Array.isArray(res.providers) ? res.providers : [];
-                    this.error = "";
-                }
+                const { providers, ...settings } = await simpleApiFetch("/api/ext/stable_diffusion/settings");
+                this.settings = settings;
+                this.providers = providers;
             } catch (e) {
-                this.error = "Could not load image settings: " + (typeof e === "string" ? e : (e?.error || e?.message || "unknown error"));
-                const mgr = Alpine.store("modelManager");
-                if (mgr) {
-                    this.providers = (mgr.providers || []).map(p => ({
-                        id: p.id,
-                        name: p.name,
-                        enabled: p.enabled
-                    }));
-                }
+                this.error = "Could not load image settings: " + apiErrorText(e, "unknown error");
             }
         },
 
@@ -926,7 +834,7 @@ function imageGenSettingsComponent() {
                     this.error = "";
                 } while (this.pendingSave);
             } catch (e) {
-                this.error = "Could not save image settings: " + (typeof e === "string" ? e : (e?.error || e?.message || "unknown error"));
+                this.error = "Could not save image settings: " + apiErrorText(e, "unknown error");
             } finally {
                 this.saving = false;
             }

@@ -2,13 +2,9 @@
 <template x-if="$store.upload.files.length > 0">
     <div id="upload-queue-container" class="upload-queue">
         <div class="upload-section">
-            <template x-for="(file, index) in $store.upload.files" :key="file.localId || ('pending-' + index)">
+            <template x-for="(file, index) in $store.upload.files" :key="file.localId">
                 <div class="item"
-                     :class="{
-                         'is-uploading': file.status === 'uploading',
-                         'is-uploaded': file.status === 'uploaded',
-                         'is-error': file.status === 'error'
-                     }">
+                     :class="'is-' + file.status">
                     <div class="file-info">
                         <span class="file-icon">
                             <template x-if="file.name.startsWith('pasted-image-')">
@@ -32,14 +28,14 @@
                             <span class="status-uploaded" title="Uploaded and ready to send">&#10003; Ready</span>
                         </template>
                         <template x-if="file.status === 'error'">
-                            <span class="status-error" :title="file.error || 'Upload failed'">
-                                <span x-text="file.error || 'Failed'"></span>
+                            <span class="status-error" :title="file.error">
+                                <span x-text="file.error"></span>
                                 <button type="button" class="retry-btn" @click="$store.upload.retryFile(index)">Retry</button>
                             </span>
                         </template>
                         <button type="button" class="delete" @click="$store.upload.removeFile(index)" aria-label="Remove file">&times;</button>
                     </div>
-                    <div class="upload-progress-track" x-show="file.status === 'uploading' || file.status === 'uploaded' || file.status === 'error'">
+                    <div class="upload-progress-track">
                         <div class="upload-progress-bar" :style="`width: ${file.status === 'error' ? 100 : file.progress}%`"></div>
                     </div>
                 </div>

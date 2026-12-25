@@ -1,11 +1,9 @@
 """functions that help process different types of content"""
 
-# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:52 +08:00 harness:Antigravity
+import core
 import asyncio
 import base64
 import io
-
-import core
 
 def sniff_mime(data: bytes) -> str:
     """Guess mime type from magic bytes"""
@@ -86,14 +84,12 @@ async def process_multimodal(channel, message: str = None, files: list = None) -
 
     message_dict = {"role": "user"}
 
-    resolved_channel = getattr(channel, "channel", channel)
-
     for filename, file_data in files.items():
         if not file_data:
             continue
 
         # let module hooks process files in their own way
-        blocks = await module_process_upload(resolved_channel, filename, file_data)
+        blocks = await module_process_upload(channel, filename, file_data)
         if blocks:
             for module_name, block in blocks:
                 content_blocks.append(block)

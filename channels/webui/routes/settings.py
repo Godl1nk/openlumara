@@ -129,10 +129,9 @@ def register(app, channel):
         live_image = core.config.get("modules", "settings", "stable_diffusion", {}) or {}
         flat_image = (flattened.get("modules", {}).get("settings", {}) or {}).get("stable_diffusion")
         if isinstance(flat_image, dict):
-            changed = data.get("changed_image_fields", [])
             for live_key in IMAGE_CARD_FIELDS:
-                if live_key in live_image and (live_key not in changed or live_key not in flat_image):
-                    flat_image[live_key] = copy.deepcopy(live_image[live_key])
+                if live_key in live_image:
+                    flat_image.setdefault(live_key, live_image[live_key])
 
         # snapshot the pre-save config so we can tell the frontend whether
         # the changes need a server restart or an API reconnect

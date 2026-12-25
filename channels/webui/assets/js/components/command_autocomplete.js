@@ -18,37 +18,29 @@ function trimSpacers(cmds) {
 function commandAutocomplete() {
     return {
         prefix: "/",
-        commands: {},
+        commands: {},       
         loaded: false,
         loading: false,
         attempted: false,
         visible: false,
-        tabs: [],
-        activeTab: "",
-        items: [],
+        tabs: [],           
+        activeTab: "",      
+        items: [],          
         selected: 0,
-        selectedName: "",
+        selectedName: "",   
 
         init() {
             CMD_AC = this;
             this.load();
 
             const wrapper = this.$el.parentElement?.querySelector('.input-wrapper');
-            this._syncPos = () => this.syncPos();
 
             if (wrapper && typeof ResizeObserver !== 'undefined') {
-                this._posObserver = new ResizeObserver(this._syncPos);
+                this._posObserver = new ResizeObserver(() => this.syncPos());
                 this._posObserver.observe(wrapper);
             }
 
-            window.addEventListener('resize', this._syncPos);
-        },
-
-        // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-24 07:36 +08:00 harness:Codex
-        destroy() {
-            this._posObserver?.disconnect();
-            window.removeEventListener('resize', this._syncPos);
-            if (CMD_AC?.$el === this.$el) CMD_AC = null;
+            window.addEventListener('resize', () => this.syncPos());
         },
 
         syncPos() {
@@ -63,7 +55,10 @@ function commandAutocomplete() {
             this.$el.style.left = (wr.left - pr.left) + 'px';
             this.$el.style.width = wr.width + 'px';
 
+            dropdown.style.left = '0';
+            dropdown.style.width = '100%';
             dropdown.style.bottom = (pr.bottom - wr.top) + 'px';
+            dropdown.style.marginBottom = '-1px';
         },
 
         async load() {

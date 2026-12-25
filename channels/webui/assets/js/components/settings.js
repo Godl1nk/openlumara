@@ -189,8 +189,8 @@ function settingsModal() {
 
         isPerModelSetting(key) {
             return [
-                "name", "provider_id", "image_model", "image_provider_id", "disabled_models", "model_profiles",
-                "temperature", "reasoning_effort", "custom_reasoning_effort"
+                "name", "provider_id", "image_model", "image_provider_id", "disabled_models",
+                "temperature", "reasoning_effort"
             ].includes(key);
         },
 
@@ -205,12 +205,8 @@ function settingsModal() {
             }
         },
 
-        /**
-         * Checks if a setting's dependency is satisfied.
-         * @param {string|object} depends - Either a key path string (e.g., "some_field" or "parent.child") for truthy checks,
-         *                                  or an object mapping keys to expected values (e.g., {"some_field": true, "other": "value"})
-         * @returns {boolean} True if all dependencies are satisfied, or if depends is null/empty
-         */
+        // dependency check: string key path = truthy test;
+        // object = key path -> expected value (array = any of)
         checkDependency(depends, categoryKey = this.activeCategory) {
             if (!depends) return true;
             
@@ -262,10 +258,7 @@ function settingsModal() {
             return !!currentValue;
         },
 
-        /**
-         * Builds a hierarchical structure from flat settings for nested rendering.
-         * @returns {Array} Array of {setting, children: []} objects
-         */
+        // builds {setting, children: []} from flat settings for nested rendering
         getHierarchicalSettings(categoryKey = this.activeCategory) {
             const settingsStore = Alpine.store('settings');
             const category = settingsStore.categories[categoryKey];

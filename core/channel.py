@@ -194,9 +194,9 @@ class Channel:
         chat = chat or await self.chats.get_focused()
         async for token in chat.send_stream(message, **kwargs):
             yield token
-    async def push(self, message, chat=None, defer=True, add_to_context=True):
+    async def push(self, message, chat=None, defer=True):
         chat = chat or await self.chats.get_focused()
-        return await chat.push(message, defer=defer, add_to_context=add_to_context)
+        return await chat.push(message, defer=defer)
 
     @property
     def context(self):
@@ -212,11 +212,8 @@ class Channel:
     # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:48 +08:00 harness:Antigravity
     def _apply_request_tool_policy(self, options, chat=None):
         fixed = options.get("tools")
-        force_disable = getattr(chat, "force_disable_tools", False) or getattr(self, "force_disable_tools", False)
-        override = getattr(chat, "override_tools", None)
-        if override is None:
-            override = getattr(self, "override_tools", None)
-        if force_disable or not options.get("use_tools", True) or not core.config.get("model", "use_tools"):
+        override = chat.override_tools
+        if chat.force_disable_tools or not options.get("use_tools", True) or not core.config.get("model", "use_tools"):
             fixed = []
         elif override is not None:
             if fixed is None:

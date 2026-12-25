@@ -348,10 +348,8 @@ async function handleWebSocketMessage(data) {
         }
 
         case "queue_status":
-            stream.queuedMessages = Array.isArray(data.items) ? data.items : [];
-            if (Number.isFinite(Number(data.max_concurrency))) {
-                stream.maxConcurrency = Math.max(1, Number(data.max_concurrency));
-            }
+            stream.queuedMessages = data.items;
+            stream.maxConcurrency = data.max_concurrency;
             break;
 
         case "stream_state":
@@ -386,7 +384,7 @@ async function handleWebSocketMessage(data) {
                 if (data.state === "message_sending") {
                     // Settle any previous turn before a queued follow-up loads its user bubble.
                     detachLiveTurnForNextMessage(stream);
-                    stream.resetTokenRate();
+                    stream.lastTimings = null;
                 }
                 stream.state = data.state;
             }
@@ -653,8 +651,8 @@ async function handleWebSocketMessage(data) {
                     break;
                 // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-24 09:29 +08:00 harness:Codex
                 case "timings":
-                    if (token_content === null) stream.resetTokenRate();
-                    else stream.applyServerTimings(token_content);
+                    if (token_content === null) stream.lastTimings = null;
+                    else stream.applyTimings(token_content);
                     break;
                 case "tool_call_delta":
                     stream.processing = {};
@@ -692,7 +690,6 @@ async function handleWebSocketMessage(data) {
         case "context_size":
             if (!belongsToActiveChat(data)) break;
             chat.contextBreakdown = data.content;
-            if (data.content?.last_timings) stream.hydrateChatTimings(data.content.last_timings);
             break;
 
         case "sync":
@@ -793,91 +790,89 @@ async function handleWebSocketMessage(data) {
             // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-07 08:26 +08:00 harness:Codex
             const gen = stream.generation;
             const completedTurn = stream.turn;
+            // clear() ends it: it starts a new generation
             finalizingGeneration = gen;
 
-            try {
-                const foldEl = document.querySelector('.agent-chain.is-streaming .agent-chain-body');
-                if (foldEl && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                    const foldMsgs = document.getElementById('messages');
-                    foldEl.style.overflow = 'hidden';
-                    const foldBubble = foldEl.closest('.message.assistant');
-                    if (foldBubble) { foldBubble.style.minHeight = ''; }
-                    foldEl.style.minHeight = '';
-                    const fold = foldEl.animate(
-                        [{ height: foldEl.offsetHeight + 'px' }, { height: '0px' }],
-                        { duration: 250, easing: 'ease-in-out', fill: 'forwards' }
-                    );
-                    let foldCancelled = false;
-                    const cancelFoldPin = () => { foldCancelled = true; };
-                    foldMsgs.addEventListener('wheel', cancelFoldPin, { passive: true });
-                    foldMsgs.addEventListener('touchstart', cancelFoldPin, { passive: true });
-                    const pinBottom = () => {
-                        if (foldCancelled || !ui.shouldScroll || stream.generation !== gen) return;
-                        // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 00:40 +08:00 harness:Claude
-                        // still catching up with a quick reply: the pump gets there without a jump
-                        if (ui._pumpRaf === null) {
-                            foldMsgs.scrollTo({ top: foldMsgs.scrollHeight - foldMsgs.clientHeight, behavior: 'instant' });
-                        }
-                        if (fold.playState === 'running') requestAnimationFrame(pinBottom);
-                    };
-                    requestAnimationFrame(pinBottom);
-                    try { await fold.finished; } catch (err) { /* cancelled or gone: fine */ }
-                    foldMsgs.removeEventListener('wheel', cancelFoldPin);
-                    foldMsgs.removeEventListener('touchstart', cancelFoldPin);
-                    fold.cancel();
-                    foldEl.style.overflow = '';
-                }
-
-                if (stream.generation !== gen || !belongsToActiveChat(data)) {
-                    // A queued follow-up may have already started during the fold animation:
-                    // settle the old turn without touching the new live stream.
-                    if (completedTurn && completedTurn.live === true) {
-                        settleSteps(completedTurn);
-                        completedTurn.live = false;
+            const foldEl = document.querySelector('.agent-chain.is-streaming .agent-chain-body');
+            if (foldEl && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                const foldMsgs = document.getElementById('messages');
+                foldEl.style.overflow = 'hidden';
+                const foldBubble = foldEl.closest('.message.assistant');
+                if (foldBubble) { foldBubble.style.minHeight = ''; }
+                foldEl.style.minHeight = '';
+                const fold = foldEl.animate(
+                    [{ height: foldEl.offsetHeight + 'px' }, { height: '0px' }],
+                    { duration: 250, easing: 'ease-in-out', fill: 'forwards' }
+                );
+                let foldCancelled = false;
+                const cancelFoldPin = () => { foldCancelled = true; };
+                foldMsgs.addEventListener('wheel', cancelFoldPin, { passive: true });
+                foldMsgs.addEventListener('touchstart', cancelFoldPin, { passive: true });
+                const pinBottom = () => {
+                    if (foldCancelled || !ui.shouldScroll || stream.generation !== gen) return;
+                    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 00:40 +08:00 harness:Claude
+                    // still catching up with a quick reply: the pump gets there without a jump
+                    if (ui._pumpRaf === null) {
+                        foldMsgs.scrollTo({ top: foldMsgs.scrollHeight - foldMsgs.clientHeight, behavior: 'instant' });
                     }
-                    if (belongsToActiveChat(data)) {
-                        await chat.queueReloadChat();
-                    }
-                    await chat.reloadChats();
-                    break;
-                }
-                const hist = chat.turnHistory;
-                const hasLiveTail = hist.length > 0 && hist[hist.length - 1] && hist[hist.length - 1].live === true;
-                const lastTurn = hist[hist.length - 1 - (hasLiveTail ? 1 : 0)];
-                const userAlreadyShown = lastTurn && lastTurn.role === 'user' &&
-                    stream.userMsg && lastTurn.messages?.[0]?.index === stream.userMsg.index;
-
-                if (!userAlreadyShown && stream.userMsg) {
-                    const userTurn = {"role": "user", "messages": [stream.userMsg]};
-                    if (hasLiveTail) hist.splice(hist.length - 1, 0, userTurn);
-                    else hist.push(userTurn);
-                }
-
-                settleSteps(stream.turn);
-
-                if (hist.length > 0 && hist[hist.length - 1] && hist[hist.length - 1].live === true) {
-                    stream.turn.live = false;
-                } else if (stream.turn.live) {
-                    stream.turn.live = false;
-                    chat.turnHistory.push(stream.turn);
-                }
-
-                // then clear the user message placeholder and the current turn
-                await stream.clear();
-
-                // finalize the stream
-                responseSoundPlayed = false;
-                AudioManager.play("completion");
-                await ui.scrollToBottom('messages');
-
-                // and finally, sync back up with the backend
-                await chat.queueReloadChat();
-                await chat.reloadChats();
-
-                await ui.scrollToBottom('messages');
-            } finally {
-                if (finalizingGeneration === gen) finalizingGeneration = null;
+                    if (fold.playState === 'running') requestAnimationFrame(pinBottom);
+                };
+                requestAnimationFrame(pinBottom);
+                try { await fold.finished; } catch (err) { /* cancelled or gone: fine */ }
+                foldMsgs.removeEventListener('wheel', cancelFoldPin);
+                foldMsgs.removeEventListener('touchstart', cancelFoldPin);
+                fold.cancel();
+                foldEl.style.overflow = '';
             }
+
+            if (stream.generation !== gen || !belongsToActiveChat(data)) {
+                // A queued follow-up may have already started during the fold animation:
+                // settle the old turn without touching the new live stream.
+                if (completedTurn && completedTurn.live === true) {
+                    settleSteps(completedTurn);
+                    completedTurn.live = false;
+                }
+                if (belongsToActiveChat(data)) {
+                    await chat.queueReloadChat();
+                }
+                await chat.reloadChats();
+                break;
+            }
+            const hist = chat.turnHistory;
+            const hasLiveTail = hist.length > 0 && hist[hist.length - 1] && hist[hist.length - 1].live === true;
+            const lastTurn = hist[hist.length - 1 - (hasLiveTail ? 1 : 0)];
+            const userAlreadyShown = lastTurn && lastTurn.role === 'user' &&
+                stream.userMsg && lastTurn.messages?.[0]?.index === stream.userMsg.index;
+
+            if (!userAlreadyShown && stream.userMsg) {
+                const userTurn = {"role": "user", "messages": [stream.userMsg]};
+                if (hasLiveTail) hist.splice(hist.length - 1, 0, userTurn);
+                else hist.push(userTurn);
+            }
+
+            settleSteps(stream.turn);
+
+            if (hist.length > 0 && hist[hist.length - 1] && hist[hist.length - 1].live === true) {
+                stream.turn.live = false;
+            } else if (stream.turn.live) {
+                stream.turn.live = false;
+                chat.turnHistory.push(stream.turn);
+            }
+
+            // then clear the user message placeholder and the current turn
+            await stream.clear();
+
+            // finalize the stream
+            responseSoundPlayed = false;
+            AudioManager.play("completion");
+            await ui.scrollToBottom('messages');
+
+            // and finally, sync back up with the backend
+            await chat.queueReloadChat();
+            await chat.reloadChats();
+
+            await ui.scrollToBottom('messages');
+
             break;
         }
     }

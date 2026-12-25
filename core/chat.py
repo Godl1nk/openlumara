@@ -42,17 +42,6 @@ class Chat:
         # (so that reasoning from older toolcalls can be discarded)
         self.agentic_loop_start = -1
 
-    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-04 07:53 +08:00 harness:Antigravity
-    @property
-    def name(self):
-        return self.channel.name
-
-    def log(self, *args, **kwargs):
-        return self.channel.log(*args, **kwargs)
-
-    def log_error(self, *args, **kwargs):
-        return self.channel.log_error(*args, **kwargs)
-
     # --------------
     # Getters/Setters
     def get(self, key = None, default = None):
@@ -485,7 +474,6 @@ class Chat:
         fetched_token_usage = False
         round_timings = None
         round_cache = None
-        round_metrics_saved = False
         was_cancelled = False
 
         # and stream the response to the caller of this method
@@ -530,9 +518,8 @@ class Chat:
                     # yay toolcall arg streaming!
                     pass
                 elif token_type == "tool_calls":
-                    if not round_metrics_saved and (round_timings or round_cache):
-                        await self.record_request_metrics(timings=round_timings, cache=round_cache)
-                        round_metrics_saved = True
+                    await self.record_request_metrics(round_timings, round_cache)
+                    round_timings = round_cache = None
                     tool_calls_occurred = True
                     async for subtoken in self._handle_streaming_toolcalls(token, final_content, final_reasoning, fixed_tools):
                         if subtoken.get("type") == "final":
@@ -566,9 +553,7 @@ class Chat:
         except Exception as e:
             yield await self.throw_stream_error(core.detail_error(e))
 
-        if not round_metrics_saved and (round_timings or round_cache):
-            await self.record_request_metrics(timings=round_timings, cache=round_cache)
-            round_metrics_saved = True
+        await self.record_request_metrics(round_timings, round_cache)
 
         if tool_calls_occurred:
             # if tool calls occurred, tc_manager has already added the final
@@ -594,17 +579,6 @@ class Chat:
         }
 
     # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 18:59 +08:00 harness:Antigravity
-    def is_cancel_requested(self) -> bool:
-        return bool(self._cancel_requested)
-
-    def register_active_tool_task(self, task):
-        self._active_tool_task = task
-
-    def clear_active_tool_task(self, task=None):
-        if task is None or self._active_tool_task is task:
-            self._active_tool_task = None
-
-    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:28 +08:00 harness:Antigravity
     def set_ephemeral_tool_images(self, tool_call_id: str, image_blocks: list, max_images: int = 6):
         if not tool_call_id or not image_blocks:
             return
@@ -661,21 +635,21 @@ class Chat:
                 break
             except Exception as e:
                 # Always log full traceback for easier debugging
-                self.channel.log(self.name, traceback.format_exc())
-                self.channel.log(self.name, f"error in message consumer: {str(e)}")
+                self.channel.log(self.channel.name, traceback.format_exc())
+                self.channel.log(self.channel.name, f"error in message consumer: {str(e)}")
                 await asyncio.sleep(0.5)
             finally:
                 if got:
                     self.push_queue.task_done()
 
     # Pushing / announcements / notifications
-    async def push(self, message, defer=True, add_to_context=None, *, add_to_chat=True):
+    async def push(self, message, add_to_chat=True, defer=True):
         """push a message to the push queue, which will instantly display it in the current chat"""
 
-        if add_to_context is not None:
-            add_to_chat = add_to_context
-        elif not self.channel.supports_notifications:
-            add_to_chat = True
+        # if a channel explicitely states it does not support notifications, 
+        # override add_to_chat
+        if not self.channel.supports_notifications:
+            add_to_chat = bool(True)
 
         # message can be either a str or a dict.
         # if dict, just use it as-is

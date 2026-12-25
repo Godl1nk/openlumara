@@ -3,13 +3,13 @@
 What this fork (Aegis) changes compared to [upstream OpenLumara](https://github.com/Rose22/openlumara).
 Read it before merging upstream, so our edits survive and nothing gets added twice.
 
-**Compared on 2026-12-24**
+**Compared on 2026-12-25**
 
 | | |
 |---|---|
-| Ours | `dev` after `65ef5f17`, plus the change that lets `user_modules/` run on the original too |
+| Ours | `dev` after `98364d1c`, plus the big cleanup of that day |
 | Upstream | `upstream/dev` at `755e74c0`, fully merged. This is the branch we merge. `upstream/main` is older and already inside it |
-| Upstream files we changed or added | 160 (+13,341 / −2,359 lines) |
+| Upstream files we changed or added | 160 (+11,477 / −2,295 lines), without this file |
 | `user_modules/` | All ours. None of it exists upstream, but it [runs there too](#on-the-original-openlumara) |
 
 **Contents**
@@ -107,11 +107,12 @@ Our own old features that must stay gone:
 - **Research, Artifacts and Analyst panels or sidebar buttons:** Documents is the one library for all of them.
 - **Extensions button in Pi's message box:** it lives at the bottom of the project list only.
 - **Floating sidebar button:** upstream's mobile header has a back button.
-- **`image_edit_model` setting:** nothing ever used it. `core/config.py` drops it from old config files, or Settings would show it as a stray field.
+- **`image_edit_model` setting:** nothing ever used it.
+- **One-time upgrades of old configs** (`image_tools`, `ask_user`, `extra_allowed_origins`, old theme names): every install we have is past them.
 - **`/api/model/toggle`:** models are switched on and off through `/api/provider/model/update`.
 - **Animated backgrounds in core** (`theme_effects.js`, `effects.css`, `data-theme-mode` in `stores/theming.js`): the `extra_themes` module draws them, and each module that needs the light or dark mode sets `data-theme-mode` itself.
 - **`above_settings` slot in `modals/settings/modules.html`:** the puppet preview uses upstream's `settings_page` slot.
-- **`published_documents` copies in Documents:** chat cards open the file or its history. The table only holds old copies that exist nowhere else.
+- **`published_documents` copies in Documents:** chat cards open the file or its history.
 - **`chat_extras` module:** drafts, reopening the last chat, AI chat names and the phone chat menu are part of the WebUI now.
 
 ## 3. Files that conflict most
@@ -148,7 +149,7 @@ If upstream moves an extension slot, move the matching template in our user modu
 | Repair of chats with unfinished tool calls | `core/context.py` | `bbe4e0ca` |
 | llama-swap: load banner hidden, one retry after a model swap | `core/api.py` | `d9326543` `59b37a05` |
 | Questions answered in the chat they came from | `channels/webui/channel.py`, `services/prompt_forms.js` | `069b8034` |
-| Themed login page, old theme names (the animated backgrounds are in the `extra_themes` module) | `stores/theming.js`, `login.html` | `016cfeaa` `329ac8d4` `1a193fc5` |
+| Themed login page (the animated backgrounds are in the `extra_themes` module) | `stores/theming.js`, `login.html` | `016cfeaa` `329ac8d4` `1a193fc5` |
 | Aegis name and icons | See [Aegis rename](#aegis-rename) | `b99a9faf` `08a11a28` `4a1e2340` |
 | Draft per chat, reopens the chat after a refresh, chat name and finished replies in the browser tab | `chat_session.js`, `init.js` | after `650e1d3a` |
 | The AI names new chats | `chat_names.py`, `ws_manager.py`, `channel.py` (`ai_chat_names`) | after `650e1d3a` |
@@ -211,22 +212,20 @@ Every upstream file we touch. **New** means we added the file.
 | File | What we changed |
 |---|---|
 | `api.py` | Largest edit. Providers, per-model options, image models, effort, context detection. Address and key come from the active model's provider. Server-measured speed. Router loading and retry. One request slot handles concurrency |
-| `channel.py` | `on_ask`, `on_form`, `on_wizard`, `on_confirm` exist for type checking only, because modules detect them by presence. `push(add_to_context=)` |
+| `channel.py` | `on_ask`, `on_form`, `on_wizard`, `on_confirm` exist for type checking only, because modules detect them by presence. `_apply_request_tool_policy()` decides which tools one request may use |
 | `chat.py` | Cancel of the running turn and tool. One-time tool images. Cache and speed records. User's message shows before the server connects. `tools=` passed through streams. Remembers which model the frozen prompt was made for |
 | `chats.py` | Checks custom chat IDs. `get_focused()` returns the chat of the running tool |
 | `commands.py` | `/new` stays out of the old chat. `/stop` stops only its own chat. `/prompt` knows its chat. Shell commands pick `shell` over `host_shell` |
-| `config.py` | Provider settings added, global model settings removed. Migrates `image_tools`, `ask_user` and `extra_allowed_origins`, drops `image_edit_model`. Safer comment saving |
+| `config.py` | Provider settings added, global model settings removed. Safer comment saving |
 | `context.py` | Limits per model. The default of 1000 messages is upstream's, theirs is in `config.py`. Repairs unfinished tool calls. Compression can use its own model. Without one, it sends the chat's own tools and keeps the frozen system prompt until the summary is stored, so the server reuses what it already read. Upstream resets the prompt first. If the model calls a tool instead, `_request_summary()` is asked again without tools |
 | `manager.py` | `update_lock`, `run_update_script()`. Removing a module keeps packages others still need |
 | `module.py` | `current_tool_channel` and `current_tool_chat`. Our user modules depend on both |
 | `module_manager.py` | `skills_root()`. `update_entry()` installs packages itself |
 | `modules.py` | Uninstall hook runs before packages are removed. `_deps_of_enabled` removed |
-| `processors.py` | Accepts a chat. Checks upload blocks |
-| `storage.py` | Comments only. Take upstream's |
+| `processors.py` | Checks what a module's `on_upload` returns |
 | `sysprompt.py` | The frozen prompt is only reused for the model it was made for |
 | `tool_loader.py` | `limit_tools()` and `tools_for_request` limit what a request may call |
 | `toolcalls.py` | Rechecks tool permission per call. Closes every pending call on cancel. A reply that fails after a tool keeps the text it had. `_images` results shown to the model once |
-| `turns.py` | Ignores `queue_flushed` tokens |
 
 ### Channels (`channels/`)
 
@@ -248,6 +247,7 @@ Every upstream file we touch. **New** means we added the file.
 | `chat_names.py` | **New.** Asks the active model for a short name after the first reply. Uses `API._post_chat_completion()` and the automatic title rule in `core/messages.py` |
 | `chat_ops.py` | No delete while replying. Clears the queue |
 | `server.py` | Admin-only list, security headers, image caching and login, `image_tools` alias, raw file responses, registers our two route files |
+| `settings_structure.py` | Aegis name |
 | `ui_extensions.py` | `?v=<modified time>` on module assets |
 | `utils.py` | `asset_version()` |
 | `ws_manager.py` | The message queue, and `start_stream()` reworked around it. Starts the naming when a reply ends. `selected_model()` goes out with every `stream_status` |
@@ -279,7 +279,6 @@ Every upstream file we touch. **New** means we added the file.
 | `multiline_input.js` | Detects extra lines from the text itself |
 | `new_tab_links.js` | **New.** Links that lead out of the app open in a new tab, wherever they are. `#` links, downloads and links with their own `target` are left alone |
 | `components/chat_menu.js` | **New.** Phone chat menu |
-| `components/command_autocomplete.js` | Cleans up its listeners |
 | `components/command_palette.js` | Loads models from `modelManager` |
 | `components/model_switcher.js` | Rewritten, 47 lines upstream and about 930 here. `modelManager` store and pickers. `showSelected()` shows a switch made on another device |
 | `components/settings.js` | Opens straight to a category. Knows which settings are per model |
@@ -294,19 +293,16 @@ Every upstream file we touch. **New** means we added the file.
 | `services/api.js` | `logoutWebUI()`. `simpleSocketSend()` returns whether it was sent |
 | `services/prompt_forms.js` | Form gets its prompt passed in, so several chats can each have one |
 | `services/websockets.js` | Queue, timings, `pendingPrompts`, safer end of stream. `stream_status` also brings the model. While the steps fold up at the end, `pinBottom()` leaves a chat that is still catching up to the pump |
-| `stores/audio.js` | Whitespace only. Take upstream's |
 | `stores/chat.js` | Ignores late replies from another chat. Uploads and double-send guard in `send()`. Older turns load 30 screens ahead, once the chat is shown, and unload beyond 40 while it is at rest; keep the second number larger, or they undo each other. `anchorToBottom()` starts the loading and `resetWindow()` no longer clears `_olderIntersecting`, else a quick switch between two long chats loads nothing. On iPhone and iPad they also load only at rest. A question that lets go of the top keeps its own height (`releasingPromptHeight`), it took the next one's before |
 | `stores/image_viewer.js` | **New.** Full-screen images |
-| `stores/keyboard.js` | Whitespace only. Take upstream's |
 | `stores/notify.js` | Aegis name |
 | `stores/settings.js` | Hides the `model` category, which now lives in API |
 | `stores/stream.js` | Queue, tok/s and its popup, `pendingPrompts` |
 | `stores/system.js` | One update path for the app and modules |
-| `stores/theming.js` | Old theme names, fallback theme |
+| `stores/theming.js` | Falls back when the saved theme is gone. `refreshThemeList()` |
 | `stores/ui.js` | Scroll-to-bottom rewritten, stops as soon as you scroll. It follows a reply like a spring (`_springTop()`) instead of upstream's `_lerpHop()`, which starts every line with a jolt and on fast screens never quite reaches the end. `tapScrollToBottom()` for the down arrow, which also works while an iPhone is still gliding. `watchUserScrolling()` stops following a reply while a finger, a trackpad or a glide moves the chat. `chatSettled()` waits for that to end |
 | `stores/upload.js` | HTTP uploads with progress and retry |
 | `utils/command_registry.js` | Model commands from `modelManager`. `/clear` uses your command prefix |
-| `utils/shortcuts.js` | Whitespace only. Take upstream's |
 
 ### WebUI styles (`channels/webui/assets/css/`)
 
@@ -317,7 +313,6 @@ Every upstream file we touch. **New** means we added the file.
 | `base/ios_scroll.css` | **New.** iPhone and iPad only: solid bars, and no `content-visibility` or `overflow-anchor` in the chat |
 | `base/content_visibility.css` | `.turn` can't shrink. Skipped turns were squeezed to 0px, so the chat's height changed by thousands of pixels while scrolling. An upstream bug, drop ours once they fix it |
 | `base/responsive.css` | Header spacing and settings toolbar on phones. 16px fields there, so iPhones don't zoom in. On touch screens a pinch or double tap no longer zooms the page (`touch-action` on `*`) |
-| `chat/autocomplete.css` | Whitespace. `--ac-shadow` moved to `input.css` |
 | `chat/chat_menu.css` | **New.** Phone chat menu |
 | `chat/context_pill.css` | Cache hit rate |
 | `chat/custom_tool_views.css` | Image card |
@@ -345,6 +340,7 @@ Every upstream file we touch. **New** means we added the file.
 | `chat/combined_block.html` | Steps with an image stay open |
 | `chat/context_pill.html` | Cache hit rate |
 | `chat/header.html` | **New.** Desktop header with tok/s |
+| `chat/html_preview.html` | Aegis name |
 | `chat/index.html` | Includes the header and queue. The down arrow calls `tapScrollToBottom()`. Uses `releasingPromptHeight`. `.older-turns` loads 30 screens ahead, 600px upstream |
 | `chat/input.html` | Model and effort pickers, queue text, send with files only |
 | `chat/message_buttons.html` | Handles a turn with no messages yet |
@@ -366,6 +362,7 @@ Every upstream file we touch. **New** means we added the file.
 | `modals/settings/fields.html` | Model refresh button is off while loading |
 | `modals/settings/index.html` | Shows the API page |
 | `modals/settings/sidebar.html` | No `model` category. Uses `logoutWebUI()` |
+| `modals/settings/updates.html` | Aegis name |
 
 ### Built-in modules (`modules/`)
 
@@ -376,7 +373,7 @@ Every upstream file we touch. **New** means we added the file.
 | `characters/module.py` | Works when no chat is open |
 | `characters/webui/assets/js/characters.js` | Ignores late replies |
 | `coder/module.py` | Sandbox path fixes. The separate-sandbox note shows only when it is true |
-| `docs/module.py` | Falls back to the `docs` folder |
+| `docs/module.py` | Aegis in its description |
 | `file_manager/module.py` | Checks file size before reading |
 | `host_shell/module.py` | Strict confirmation, timeout |
 | `http/module.py` | Aegis user agent |
@@ -385,7 +382,6 @@ Every upstream file we touch. **New** means we added the file.
 | `shell/module.py` | Strict confirmation, stops the process on cancel, build files bundled |
 | `skills/module.py` | Shared skills folder, safer file creation |
 | `subagents/module.py` | Job handling rewritten. You can message a finished job |
-| `token_threshold/module.py` | Uses the active model's context size |
 | `ui/module.py` | Checks questions and forms before showing them |
 | `updater/module.py` | Uses `manager.run_update_script()` |
 | `web_search/engines.py` | **New.** The one place that asks search engines, also for deep research in `user_modules/research`. Takes turns between free engines and rests one for 10 minutes when it refuses, because they block an address that asks too often. For text, Exa's free public search and then Wikipedia are the backup |
@@ -408,14 +404,14 @@ Upstream never touches this folder, so it won't conflict. It can still break whe
 |---|---|---|
 | `analyst` | Runs Python for the AI in a sandbox. Each chat keeps one locked process (`sandbox.py`: Landlock, seccomp and an audit hook), so variables last between runs until it is idle for 10 minutes. The runner reads the results itself and never follows a link or a path the sandbox names. The AI gets a small copy of its charts. Old runs go only when their storage is full, because chats keep showing their charts. When Python saves a chart, `chart_marks.py` notes where each value sits in the picture, and `analyst_charts_v1.js` shows it under the mouse or finger. Your own edit of a run goes in a separate process that first repeats the chat's earlier runs; only the newest edit is kept. The Stop button for the AI's run floats above the message box, so the chat never moves | `@core.module.tool(bypass_timeout=True)`, the `chat` argument of tools, `_images` tool results (left out when `Chat.set_ephemeral_tool_images` is missing), `message_timestamp.html` slot, `x-image-tool-file` with its address in `IMAGE_TOOL_VIEW_PATHS` (brings its own when `isImageToolView` is missing), a turn's `final_messages` (a plot already in the reply is not shown twice), `above_input_bar` slot, `--floating-input-height` and `chatToolNames` of the `stream` store (no Stop button without it) |
 | `artifacts` | HTML, SVG, diagrams. Draws Mermaid in chat. The side panel shows a page's errors with a **Fix with AI** button, keeps older versions to restore, and can be resized or fill the screen | `message_timestamp.html` and `below_page` slots, `htmlPreview` store, `#main-wrapper`, `#user-input` and `showSidebar` in the `ui` store |
-| `documents` | The library for files, reports and artifacts, with search, also in scans. Pages have selectable words, links and marked results. Four jobs run side by side, all PyMuPDF work goes through `formats.open_pdf()` (one at a time, PyMuPDF isn't thread-safe). It has its own two-finger zoom, because `base/responsive.css` turns the browser's off. AI answers link to the passage: tool results carry `cite` in the WebUI, a `marked` extension draws `[page 12](#documents/1a2b3c4d/p12 'exact words')` as a small link, and the `passages` route checks each quote against the file. A folder is only a name in the `folder` column, so it is gone when its last file leaves. The server has LibreOffice and Tesseract with `eng` and `chi_sim` installed for it, and it works without them too | Sidebar, `message_timestamp.html` and user message slots, `_images` tool results (`documents_view` is off when `Chat.set_ephemeral_tool_images` is missing). Analyst and Research add rows to its `documents` table directly, so keep that table's columns and give new ones a default |
-| `extra_themes` | Seven small themes with the animated backgrounds (`theme_effects_v1.js` and `extra_effects_*`), and the Claude Desktop theme (`custom-claude.*`, `claude_*.js` and its templates; was its own module `claude_theme` until 2026-12-23): neutral dark greys measured from the Claude Desktop app (page `#181818`, sidebar `#1f1f1f`, message box `#303030`, selected `#404040`), cream light mode, own fonts that switch on with the theme (serif replies, sans for the rest), circling clay dots (a different move for reading, thinking, tools, writing and waiting) with changing words, prompt progress and time while the AI works (instead of core's dots and prompt bar), ring spinners, a plus, an arrow and a clock drawn over core's upload, send, gear and thought icons, hairline edges, styled login page. What moves during a whole reply uses only `transform` and `opacity`, so it costs next to nothing. Selected items are grey; clay is only for actions, links and progress. Its CSS also restyles our Pi, Monitoring and Documents pages. The Aegis theme (`custom-aegis.*`, `aegis_shapes_v1.js` with the drawings, `aegis_theme_v1.js` that puts them on the page, `aegis_wall_*.webp`, `aegis_smoke_*.webp`) is built on it: its CSS starts by importing `custom-claude.css` and only holds what differs, and `claude_theme_v6.js` and `claude_working_v2.js` serve both. Stone walls, gold lines, axes instead of dots, a helmet, shield or axes on the start and login pages, cracks that differ per chat, and its own drawing on every empty page. A burning pillar with a climbing garland stands at the edge of the sidebar (one on each side of our login page), soldiers march along the message box of an empty chat, and smoke, embers and a light in the cracks move behind every chat, more of it while a reply is written. What never stops uses only `transform` and `opacity` with fixed values, not under a `filter`: anything else makes the page work for every frame | Copies into `user_webui_themes/`. The backgrounds need the `theme-changed` event and `themeCache` in the `theme` store (each theme's `effects`). Aegis also needs `.welcome-panel` with `.welcome-icon`, `#chat-window`, `.sidebar-shell`, the `title` of each `.sidebar-tab` (its icons go by them), `.cal-empty`, `.mem-empty`, `.sched-empty`, `.login-logo`, and `selectedChat` and `turnHistory` in the `chat` store. The Claude theme also needs: `select[name="font-family"]`, Google Fonts CSP, `top` slot of the login page, `below_chat_history` slot, core's `spin` keyframes, stream states, `isStreamingChat()` and prompt progress in the `stream` store. It overrides core styles by selector, so look at these after a merge: the floating header, the phone's `mobile-header`, `--frost-filter` and `--frost-drop` (`chat/frosted.css`), the area behind `#input:not(.docked)`, `.typing-indicator`, `.pp-prompt`, `.streaming-bubble` (its three `<i>`), `.agent-chain-header`, `.reasoning-wrapper > .header .icon`, `.thinking-label`, `.reasoning-row`, `#upload` and `#send` (their `svg`), `.new-pill`, `.model-tune-btn`, `.thinking-toggle`, `#context-pill`, `.modal .toggle`, `.modal .close`, `.login-card`, `.message.assistant > .segment .content` and the same text while it is written, `.live-turn-shell > .live-answer .content`, `.sidebar-tab`, `#sidebar:not(.collapsed)`, `.time-tabs`, `.autocomplete-dropdown`, `.upload-queue`, `.message-queue`, `.settings-modal .nav`, `.mem-tab`, and the solid pop-ups that use core's `--src-bg-*`. It links `/icon-192.png?v=2`: raise the number there too when that icon changes |
+| `documents` | The library for files, reports and artifacts, with search, also in scans. Pages have selectable words, links and marked results. Four jobs run side by side, all PyMuPDF work goes through `formats.open_pdf()` (one at a time, PyMuPDF isn't thread-safe). It has its own two-finger zoom, because `base/responsive.css` turns the browser's off. AI answers link to the passage: tool results carry `cite` in the WebUI, a `marked` extension draws `[page 12](#documents/1a2b3c4d/p12 'exact words')` as a small link, and the `passages` route checks each quote against the file. A folder is only a name in the `folder` column, so it is gone when its last file leaves. `formulas.py` works out Excel formulas for workbooks saved without results. The server has LibreOffice and Tesseract with `eng` and `chi_sim` installed for it, and it works without them too | Sidebar, `message_timestamp.html` and user message slots, `_images` tool results (`documents_view` is off when `Chat.set_ephemeral_tool_images` is missing). Analyst and Research save their files through its `library` |
+| `extra_themes` | Seven small themes with the animated backgrounds (`theme_effects_*`), and the Claude Desktop theme (`custom-claude.*`, `claude_*.js` and its templates; was its own module `claude_theme` until 2026-12-23): neutral dark greys measured from the Claude Desktop app (page `#181818`, sidebar `#1f1f1f`, message box `#303030`, selected `#404040`), cream light mode, own fonts that switch on with the theme (serif replies, sans for the rest), circling clay dots (a different move for reading, thinking, tools, writing and waiting) with changing words, prompt progress and time while the AI works (instead of core's dots and prompt bar), ring spinners, a plus, an arrow and a clock drawn over core's upload, send, gear and thought icons, hairline edges, styled login page. What moves during a whole reply uses only `transform` and `opacity`, so it costs next to nothing. Selected items are grey; clay is only for actions, links and progress. Its CSS also restyles our Pi, Monitoring and Documents pages. The Aegis theme (`custom-aegis.*`, `aegis_shapes_*.js` with the drawings, `aegis_theme_*.js` that puts them on the page once the styles are there, `aegis_wall_*.webp`, `aegis_smoke_*.webp`) is built on it: its CSS starts by importing `custom-claude.css` and only holds what differs, and `claude_theme_*.js` and `claude_working_*.js` serve both. Stone walls, gold lines, axes instead of dots, a helmet, shield or axes on the start and login pages, cracks that differ per chat, and its own drawing on every empty page. A burning pillar with a climbing garland stands at the edge of the sidebar (one on each side of our login page), soldiers march along the message box of an empty chat, and smoke, embers and a light in the cracks move behind every chat, more of it while a reply is written. What never stops uses only `transform` and `opacity` with fixed values, not under a `filter`: anything else makes the page work for every frame | Copies into `user_webui_themes/`. The backgrounds need the `theme-changed` event and `themeCache` in the `theme` store (each theme's `effects`). Aegis also needs `.welcome-panel` with `.welcome-icon`, `#chat-window`, `.sidebar-shell`, the `title` of each `.sidebar-tab` (its icons go by them), `.cal-empty`, `.mem-empty`, `.sched-empty`, `.login-logo`, and `selectedChat` and `turnHistory` in the `chat` store. The Claude theme also needs: `select[name="font-family"]`, Google Fonts CSP, `top` slot of the login page, `below_chat_history` slot, core's `spin` keyframes, stream states, `isStreamingChat()` and prompt progress in the `stream` store. It overrides core styles by selector, so look at these after a merge: the floating header, the phone's `mobile-header`, `--frost-filter` and `--frost-drop` (`chat/frosted.css`), the area behind `#input:not(.docked)`, `.typing-indicator`, `.pp-prompt`, `.streaming-bubble` (its three `<i>`), `.agent-chain-header`, `.reasoning-wrapper > .header .icon`, `.thinking-label`, `.reasoning-row`, `#upload` and `#send` (their `svg`), `.new-pill`, `.model-tune-btn`, `.thinking-toggle`, `#context-pill`, `.modal .toggle`, `.modal .close`, `.login-card`, `.message.assistant > .segment .content` and the same text while it is written, `.live-turn-shell > .live-answer .content`, `.sidebar-tab`, `#sidebar:not(.collapsed)`, `.time-tabs`, `.autocomplete-dropdown`, `.upload-queue`, `.message-queue`, `.settings-modal .nav`, `.mem-tab`, and the solid pop-ups that use core's `--src-bg-*`. It links `/icon-192.png?v=2`: raise the number there too when that icon changes |
 | `humanizer` | Rewrites AI-sounding text | `find_provider_for_model()`, sidebar tab bar |
 | `llama_swap` | `/unload` for llama-swap | `get_providers()` and `find_provider_for_model()`, or else `api.url` |
-| `monitoring` | Speed and hardware page, reads llama-swap logs, tells `phone_alerts` when a GPU is too hot | `find_provider_for_model()` or else `api.url`, `self.channel`, `timings` tokens, `#tok-rate`, `#main-wrapper`, sidebar tab bar. The collector's service file has no addresses of its own any more: installing it needs `network.conf`, see its README |
+| `monitoring` | Speed and hardware page (`templates/index.html`), reads llama-swap logs, tells `phone_alerts` when a GPU is too hot. The collector's token is a setting, or the variable `OPENLUMARA_MONITOR_TOKEN` | `find_provider_for_model()` or else `api.url`, `self.channel`, `timings` tokens, `#tok-rate`, `#main-wrapper`, sidebar tab bar. The collector's service file has no addresses of its own any more: installing it needs `network.conf`, see its README |
 | `phone_alerts` | Alerts on phones and PCs for replies, reminders, scheduled jobs, Pi runs, reports and GPU heat. `pi_coder`, `research` and `monitoring` call its `send_alert()` if it is on. Its key and devices are in `data/phone_alerts.json` | `websocket_manager.broadcast()` with the events `stream_status`, `push`, `ask`, `confirm` and `wizard`, `stream_tasks` (has only messages the user sent), `active_connections`, global `handleWebSocketMessage()`, `chat.load()`, `loadChat()`, `notifications` store, public `/ext-assets/`, `settings_page` and settings sidebar `buttons` slots, `.toggle` |
-| `pi_coder` | Pi coding agent, with extensions. `undo.py` keeps a copy of a project's files from before each run that changed something (`data/pi_coder/undo`, up to 300 MB), so a run can be undone and redone. `task_queue.py` keeps the tasks sent while Pi was busy (`data/pi_coder/queue.json`) and pauses them after a stop, a failure or a restart | `MODEL_OPTION_DEFAULTS`, `get_model_option()` and `find_provider_for_model()` (each optional), a `chat` parameter filled in for tools and commands, `_images` tool results, `#main-wrapper`, sidebar tab bar |
-| `puppets` | Five small voxel puppets for the message box, in every theme: Clawd, Mochi the cat, Bolt the robot, Ember the dragon and Ajax the hero. They follow what the AI does, roam, talk in bubbles, nap now and then, can be petted, dragged and dressed up, and each has moves of its own. Its settings show a live preview to flip through them (`daily` takes turns); saving swaps the puppet without a reload. Or type "hey bolt". Browser only, no AI. More can be added, see its README | `#chat-window #input .input-wrapper` (positioned, does not clip), `head` slot with `module_config`, `settings_page` slot, `.module-drilldown .section-desc` (the preview moves itself under it), `activeModule` and `updateSetting()` of the settings window, `categories` and `originalCategories` in the `settings` store (replaced on every save, which is how it notices one), stream states, `isStreamingChat()`, `streamingChatIds`, `chatTitles`, `pendingAsk`, `pendingConfirm`, `loadChat()`, `forceScrollToBottom()`, `chat-deleted` event. It stands on or hangs from `#sidebar .sidebar-tab`, `#tok-rate`, `.monitor-chip`, `.back-btn`, `.chat-menu-btn`, `.message.user`, `.welcome-icon`, `#scroll-to-bottom` and `#chat-list .item.active`, and skips what is missing |
+| `pi_coder` | Pi coding agent, with extensions. `runner.py` starts and stops runs, `pi_run.py` reads what one run did, `pi_model.py` hands Pi our provider and effort, `projects.py` has the folders and what the file explorer does. `undo.py` keeps a copy of a project's files from before each run that changed something (`data/pi_coder/undo`, up to 300 MB), so a run can be undone and redone. `task_queue.py` keeps the tasks sent while Pi was busy (`data/pi_coder/queue.json`) and pauses them after a stop, a failure or a restart | `MODEL_OPTION_DEFAULTS`, `get_model_option()` and `find_provider_for_model()` (each optional), a `chat` parameter filled in for tools and commands, `_images` tool results, `#main-wrapper`, sidebar tab bar |
+| `puppets` | Five small voxel puppets for the message box, in every theme: Clawd, Mochi the cat, Bolt the robot, Ember the dragon and Ajax the hero. They follow what the AI does, roam, talk in bubbles, nap now and then, can be petted, dragged and dressed up, and each has moves of its own. Its settings show a live preview to flip through them (`daily` takes turns); saving swaps the puppet without a reload. Or type "hey bolt". `stay()` in the engine catches a puppet's own errors, see the note on `Alpine.effect` below. Browser only, no AI. More can be added, see its README | `#chat-window #input .input-wrapper` (positioned, does not clip), `head` slot with `module_config`, `settings_page` slot, `.module-drilldown .section-desc` (the preview moves itself under it), `activeModule` and `updateSetting()` of the settings window, `categories` and `originalCategories` in the `settings` store (replaced on every save, which is how it notices one), stream states, `isStreamingChat()`, `streamingChatIds`, `chatTitles`, `pendingAsk`, `pendingConfirm`, `loadChat()`, `forceScrollToBottom()`, `chat-deleted` event. It stands on or hangs from `#sidebar .sidebar-tab`, `#tok-rate`, `.monitor-chip`, `.back-btn`, `.chat-menu-btn`, `.message.user`, `.welcome-icon`, `#scroll-to-bottom` and `#chat-list .item.active`, and skips what is missing |
 | `research` | Deep research and the sources under each answer that used the web. It has no search or page tool of its own: the AI uses `web_search` and `web_reader`. `reader.search_web()` uses the `engines.py` of `web_search`, and `web_reader` reads pages with `reader.read_page()`. Deep research runs in the background. `deep.py` plans, searches and takes numbered notes from every page, looks for gaps, then writes the report from all notes. In the WebUI the chat card shows the plan first, to change or start it; it starts by itself after `plan_review_seconds`. `llm.py` keeps the model it started with, uses its thinking settings only for the report and continues a report that was cut off. `cite.py` drops links the model made up and lists only the sources it cites. `reader.py` reads pages, PDFs, Stack Exchange questions and YouTube captions; it never opens private addresses, unless the Web Reader's settings allow it. `reports.py` stores the reports. The setting `time_limit_minutes` replaced `max_time_sec` | `find_provider_for_model()` and `get_max_context()`, or else `api.url`, `api.max_context` and the app's one model, `_ssl_ctx` of the API, `message_timestamp.html` slot, `modules/web_search/engines.py` (a plain `DDGS` search when it is missing), the tool results of `web_search` and `web_reader` |
 
 All of them also use:
@@ -426,13 +422,18 @@ All of them also use:
 
 When you change a released JS or CSS file in a user module, rename it (`_v7` to `_v8`) so the CDN doesn't serve the old one.
 
+Two traps in the browser:
+
+- **Module scripts load before the app's stores**, sometimes before Alpine. Use `Alpine.store("ui")?.` in anything that runs at load, and add listeners such as `hashchange` after `alpine:initialized`.
+- **An error inside `Alpine.effect` freezes the page:** nothing updates any more until a reload.
+
 ### On the original OpenLumara
 
-All 11 modules also run on unmodified upstream (tested on `755e74c0`, 2026-12-24). Keep it that way: check with `hasattr` or `getattr` before using something only this fork has, and don't put our name or addresses in a module.
+All 11 modules also run on unmodified upstream (tested on `755e74c0`, 2026-12-25). Keep it that way: check with `hasattr` or `getattr` before using something only this fork has, and don't put our name or addresses in a module.
 
 - **Files and pictures:** upstream wraps every module answer in JSON. The modules that send files make `api_result()` in `channels/webui/utils.py` pass a `Response` through. Here `server.py` already does that before calling it, so the same lines change nothing.
 - **One model:** upstream has `api.url`, `api.key` and `model.name` instead of providers.
-- **Not there:** `documents_view`, Pi's screenshots and Analyst's charts for the AI (upstream can't hand pictures from a tool to the model), Google Fonts in the Claude and Aegis themes (its CSP blocks them, so they use system fonts), and themes on the login page.
+- **Not there:** `documents_view`, Pi's screenshots and Analyst's charts for the AI (upstream can't hand pictures from a tool to the model), Google Fonts in the Claude and Aegis themes (its CSP blocks them, so they use system fonts), themes on the login page (it blocks module scripts before you sign in, which shows as harmless script errors), and **Stop** for a tool that is already running.
 
 To test: unpack `git archive upstream/dev` in an empty folder, add `user_modules/`, give it a venv and a config of its own, and open every module once.
 

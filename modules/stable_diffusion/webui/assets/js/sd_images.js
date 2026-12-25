@@ -635,8 +635,7 @@
                 // trip from the lightbox restores position instead
                 this.wallScroll = 0;
                 this.wallFilter = "all";
-                this.selectMode = false;
-                this.selectedTokens = [];
+                this.exitSelectMode();
                 this.setWallCols();
                 this.refresh();
                 Alpine.store("ui").openModal("sd_gallery_wall");
@@ -647,140 +646,90 @@
             lastSelectedToken: "",
             bulkBusy: false,
             toggleSelectMode: function () {
-                this.selectMode = !this.selectMode;
-                if (!this.selectMode) {
-                    this.selectedTokens = [];
-                    this.lastSelectedToken = "";
-                }
+                if (this.selectMode) this.exitSelectMode();
+                else this.selectMode = true;
             },
             exitSelectMode: function () {
                 this.selectMode = false;
-                this.selectedTokens = [];
-                this.lastSelectedToken = "";
+                this.clearSelection();
             },
             isSelected: function (token) {
-                return this.selectedTokens.indexOf(String(token || "")) !== -1;
+                return this.selectedTokens.includes(token);
             },
-            toggleSelect: function (token, rangeItems, shiftKey) {
-                var key = String(token || "");
-                if (!key) return;
-                if (shiftKey && this.lastSelectedToken && Array.isArray(rangeItems) && rangeItems.length > 0) {
-                    var tokens = rangeItems.map(function (img) { return String(img.token || ""); });
-                    var start = tokens.indexOf(this.lastSelectedToken);
-                    var end = tokens.indexOf(key);
-                    if (start !== -1 && end !== -1) {
-                        var lo = Math.min(start, end);
-                        var hi = Math.max(start, end);
-                        var merged = this.selectedTokens.slice();
-                        for (var r = lo; r <= hi; r++) {
-                            if (tokens[r] && merged.indexOf(tokens[r]) === -1) merged.push(tokens[r]);
-                        }
-                        this.selectedTokens = merged;
-                        this.lastSelectedToken = key;
-                        return;
-                    }
+            toggleSelect: function (token, images, wholeRange) {
+                const tokens = images.map(image => image.token);
+                const from = tokens.indexOf(this.lastSelectedToken);
+                const to = tokens.indexOf(token);
+                if (wholeRange && from >= 0) {
+                    const range = tokens.slice(Math.min(from, to), Math.max(from, to) + 1);
+                    this.selectedTokens = [...new Set([...this.selectedTokens, ...range])];
+                } else if (this.isSelected(token)) {
+                    this.selectedTokens = this.selectedTokens.filter(selected => selected !== token);
+                } else {
+                    this.selectedTokens = [...this.selectedTokens, token];
                 }
-                var idx = this.selectedTokens.indexOf(key);
-                if (idx === -1) this.selectedTokens = this.selectedTokens.concat([key]);
-                else this.selectedTokens = this.selectedTokens.filter(function (t) { return t !== key; });
-                this.lastSelectedToken = key;
+                this.lastSelectedToken = token;
             },
-            selectAll: function (items) {
-                this.selectedTokens = (items || []).map(function (img) { return String(img.token || ""); }).filter(Boolean);
+            selectAll: function (images) {
+                this.selectedTokens = images.map(image => image.token);
             },
             clearSelection: function () {
                 this.selectedTokens = [];
                 this.lastSelectedToken = "";
             },
-            handleTileClick: function (token, fromWall, event, rangeItems) {
-                if (this.selectMode) {
-                    this.toggleSelect(token, rangeItems, Boolean(event && event.shiftKey));
-                    return;
-                }
-                if (fromWall) this.openFromWall(token);
+            handleTileClick: function (token, fromWall, event, images) {
+                if (this.selectMode) this.toggleSelect(token, images, event.shiftKey);
+                else if (fromWall) this.openFromWall(token);
                 else this.open(token);
             },
-            _selectedPayload: function () {
-                var tokens = [];
-                var filenames = [];
-                var selectedSet = {};
-                for (var i = 0; i < this.selectedTokens.length; i++) selectedSet[this.selectedTokens[i]] = true;
-                for (var j = 0; j < this.images.length; j++) {
-                    var img = this.images[j];
-                    if (!selectedSet[img.token]) continue;
-                    if (img.legacy_file) filenames.push(img.name);
-                    else tokens.push(img.token);
-                }
-                return { tokens: tokens, filenames: filenames, count: tokens.length + filenames.length };
+            // the server knows generated pictures by token, edited ones by file name
+            _pictureIds: function (images) {
+                return {
+                    tokens: images.filter(image => !image.legacy_file).map(image => image.token),
+                    filenames: images.filter(image => image.legacy_file).map(image => image.name)
+                };
+            },
+            _deletePictures: async function (images) {
+                const { deleted } = await simpleApiPost("/api/ext/stable_diffusion/delete_batch", this._pictureIds(images));
+                for (const token of deleted) delete SD_IMG_URLS[token];
+                sdBuildGallery();
+                return deleted.length;
             },
             downloadSelected: async function () {
-                if (this.bulkBusy) return;
-                var payload = this._selectedPayload();
-                if (!payload.count) return;
+                const images = this.images.filter(image => this.isSelected(image.token));
+                if (this.bulkBusy || !images.length) return;
                 this.bulkBusy = true;
                 try {
-                    if (payload.count === 1) {
-                        var onlyToken = this.selectedTokens[0];
-                        var onlyImg = this.images.find(function (m) { return m.token === onlyToken; });
-                        if (onlyImg && onlyImg.url) {
-                            var singleResp = await fetch(onlyImg.url);
-                            if (!singleResp.ok) throw new Error("HTTP " + singleResp.status);
-                            var singleBlob = await singleResp.blob();
-                            var singleUrl = URL.createObjectURL(singleBlob);
-                            var singleLink = document.createElement("a");
-                            singleLink.href = singleUrl;
-                            var baseName = String(onlyImg.name || onlyImg.token || "image").replace(/[^a-zA-Z0-9._-]+/g, "_");
-                            singleLink.download = baseName.indexOf(".") !== -1 ? baseName : baseName + ".png";
-                            document.body.appendChild(singleLink);
-                            singleLink.click();
-                            singleLink.remove();
-                            setTimeout(function () { URL.revokeObjectURL(singleUrl); }, 5000);
-                            return;
-                        }
-                    }
-                    var resp = await fetch("/api/ext/stable_diffusion/download_zip", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json", "X-OpenLumara": "1" },
-                        body: JSON.stringify({ tokens: payload.tokens, filenames: payload.filenames })
-                    });
-                    if (!resp.ok) throw new Error("Download failed (HTTP " + resp.status + ")");
-                    var blob = await resp.blob();
-                    var dlUrl = URL.createObjectURL(blob);
-                    var a = document.createElement("a");
-                    a.href = dlUrl;
-                    a.download = "gallery_images.zip";
-                    document.body.appendChild(a);
-                    a.click();
-                    a.remove();
-                    setTimeout(function () { URL.revokeObjectURL(dlUrl); }, 5000);
-                    Alpine.store("ui")?.toast?.("Downloaded " + payload.count + " image" + (payload.count === 1 ? "" : "s") + ".");
-                } catch (e) {
-                    window.alert(String((e && e.message) || e || "Could not download selected images."));
+                    const response = await (images.length === 1 ? fetch(images[0].url) :
+                        fetch("/api/ext/stable_diffusion/download_zip", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify(this._pictureIds(images))
+                        }));
+                    if (!response.ok) throw new Error("Download failed (HTTP " + response.status + ")");
+                    const link = document.createElement("a");
+                    link.href = URL.createObjectURL(await response.blob());
+                    link.download = images.length === 1 ? images[0].name || images[0].token : "gallery_images.zip";
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+                } catch (error) {
+                    window.alert(error.message || "Could not download selected images.");
                 } finally {
                     this.bulkBusy = false;
                 }
             },
             deleteSelected: async function () {
-                if (this.bulkBusy) return;
-                var payload = this._selectedPayload();
-                if (!payload.count) return;
-                if (!window.confirm("Delete " + payload.count + " selected image" + (payload.count === 1 ? "" : "s") + " for good? This cannot be undone.")) {
-                    return;
-                }
+                const images = this.images.filter(image => this.isSelected(image.token));
+                if (this.bulkBusy || !images.length) return;
+                const label = count => count + " image" + (count === 1 ? "" : "s");
+                if (!window.confirm("Delete " + label(images.length) + " for good? This cannot be undone.")) return;
                 this.bulkBusy = true;
                 try {
-                    var res = await simpleApiPost("/api/ext/stable_diffusion/delete_batch", {
-                        tokens: payload.tokens,
-                        filenames: payload.filenames
-                    });
-                    var deleted = (res && res.deleted) || [];
-                    for (var i = 0; i < deleted.length; i++) delete SD_IMG_URLS[deleted[i]];
-                    this.selectedTokens = [];
-                    this.selectMode = false;
-                    sdBuildGallery();
-                    Alpine.store("ui")?.toast?.("Deleted " + deleted.length + " image" + (deleted.length === 1 ? "" : "s") + ".");
-                } catch (e) {
-                    window.alert(String((e && (e.data || e.message)) || e || "Could not delete selected images."));
+                    const count = await this._deletePictures(images);
+                    this.exitSelectMode();
+                    Alpine.store("ui").toast("Deleted " + label(count) + ".");
+                } catch (error) {
+                    window.alert(String(error.message || error));
                 } finally {
                     this.bulkBusy = false;
                 }
@@ -932,9 +881,7 @@
                     "\" for good? This cannot be undone.")) return;
                 try {
                     if (m.legacy_file) {
-                        await simpleApiPost("/api/ext/stable_diffusion/delete", { filename: m.name });
-                        delete SD_IMG_URLS[m.token];
-                        sdBuildGallery();
+                        await this._deletePictures([m]);
                         if (this.selectedToken === m.token) this.leaveLightbox();
                     } else {
                         await simpleApiPost("/api/ext/stable_diffusion/delete_image", { token: m.token });

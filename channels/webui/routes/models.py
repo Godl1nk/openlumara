@@ -10,20 +10,15 @@ import channels.webui.utils as utils
 def register(app, channel):
     @app.get("/api/models")
     async def models_get():
-        """Returns available models plus current chat/image selection metadata"""
+        """Returns a list of all available AI models"""
         try:
             choices = await channel.manager.API.model_choices()
         except core.api.APIError as error:
             return utils.api_result(str(error), success=False)
 
-        return utils.api_result({
-            "models": list(dict.fromkeys(choice["id"] for choice in choices if choice["enabled"] and not choice["is_image"])),
-            "current": channel.manager.API.get_model(),
-            "image_model": channel.manager.API.get_image_model(),
-            "disabled_models": channel.manager.API.get_disabled_models(),
-            "reasoning_effort": core.config.get("model", "reasoning_effort", default="none"),
-            "custom_reasoning_effort": core.config.get("model", "custom_reasoning_effort", default="")
-        })
+        return utils.api_result(list(dict.fromkeys(
+            choice["id"] for choice in choices if choice["enabled"] and not choice["is_image"]
+        )))
 
     @app.post("/api/model/set")
     async def model_set(request: fastapi.Request):
@@ -63,18 +58,13 @@ def register(app, channel):
 
     @app.post("/api/model/effort/set")
     async def model_effort_set(request: fastapi.Request):
-        """Sets reasoning effort for the active model and legacy global defaults"""
-        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
+        """Sets reasoning effort for the active model"""
         data = await request.json()
         try:
-            channel.manager.API.set_reasoning_effort(effort=data.get("effort"), custom=data.get("custom"))
+            channel.manager.API.set_reasoning_effort(str(data.get("effort") or "none"))
         except ValueError as error:
             return utils.api_result(str(error), success=False)
-        preset, custom = channel.manager.API.get_reasoning_effort()
-        return utils.api_result({
-            "reasoning_effort": preset,
-            "custom_reasoning_effort": custom
-        }, success=True)
+        return utils.api_result(channel.manager.API.get_reasoning_effort())
 
     @app.get("/api/providers")
     async def providers_get():
@@ -113,8 +103,7 @@ def register(app, channel):
         """Tests an endpoint connection and measures latency"""
         data = await request.json()
         res = await channel.manager.API.test_provider_connection(data.get("url", ""), data.get("key", ""))
-        if isinstance(res.get("models"), list) and len(res["models"]) > 60:
-            res["models"] = res["models"][:60]
+        res.pop("models", None)
         return utils.api_result(res, success=res.get("success", False))
 
     @app.post("/api/provider/add")
@@ -126,14 +115,7 @@ def register(app, channel):
 
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
         try:
-            provider = await channel.manager.API.add_provider(
-                name=data.get("name", ""),
-                url=data.get("url", ""),
-                key=data.get("key", ""),
-                type=data.get("type", "llm"),
-                api_format=data.get("api_format", "auto"),
-                is_image_provider=bool(data.get("is_image_provider", False)),
-            )
+            provider = await channel.manager.API.add_provider(data.get("name", ""), data["url"], data.get("key", ""))
         except ValueError as error:
             return utils.api_result(str(error), success=False)
         # Provider creation persists independently of the active chat endpoint.
@@ -186,10 +168,6 @@ def register(app, channel):
         settings = data.get("settings", {})
         if not pid or not mid:
             return utils.api_result("Missing provider_id or model_id", success=False)
-        if settings.get("is_image") and channel.manager.API.is_selected_model(mid, pid):
-            return utils.api_result("The default chat model cannot also be image-capable", success=False)
-        if settings.get("is_image") is False and channel.manager.API.is_selected_model(mid, pid, image=True):
-            return utils.api_result("A default image model must remain image-capable", success=False)
 
         for key in ("max_output_tokens", "max_messages", "evict_block"):
             value = settings.get(key)

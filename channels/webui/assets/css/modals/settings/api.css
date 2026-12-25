@@ -138,7 +138,7 @@
 }
 
 .modal .provider-btn-test {
-    display: inline-flex !important;
+    display: inline-flex;
     align-items: center !important;
     justify-content: center !important;
     gap: 6px !important;
@@ -217,35 +217,6 @@
     font-size: 13px !important;
 }
 
-.modal .provider-badge-pill {
-    height: 40px !important;
-    padding: 0 16px !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    background: var(--bg-secondary) !important;
-    border: 1px solid var(--border-color) !important;
-    border-radius: var(--radius-sm, 6px) !important;
-    font-size: 12px !important;
-    font-weight: 700 !important;
-    color: var(--text-secondary) !important;
-    flex-shrink: 0 !important;
-    box-sizing: border-box !important;
-}
-
-.modal select.provider-format-select {
-    width: 140px !important;
-    height: 40px !important;
-    flex-shrink: 0 !important;
-    padding: 0 32px 0 12px !important;
-    background-color: var(--bg-secondary) !important;
-    border: 1px solid var(--border-color) !important;
-    border-radius: var(--radius-sm, 6px) !important;
-    color: var(--text-primary) !important;
-    font-size: 13px !important;
-    box-sizing: border-box !important;
-}
-
 /* Key Input with Positioned Icon (Fixes Overlap Bug) */
 .provider-key-field {
     position: relative;
@@ -284,7 +255,7 @@
 .modal .provider-btn-add {
     height: 40px !important;
     padding: 0 24px !important;
-    display: inline-flex !important;
+    display: inline-flex;
     align-items: center !important;
     justify-content: center !important;
     background: var(--button-bg) !important;
@@ -422,7 +393,7 @@
 .modal .provider-tool-btn {
     height: 32px !important;
     padding: 0 12px !important;
-    display: inline-flex !important;
+    display: inline-flex;
     align-items: center !important;
     justify-content: center !important;
     background: var(--button-bg, var(--bg-tertiary)) !important;
@@ -462,7 +433,7 @@
     width: 32px !important;
     height: 32px !important;
     padding: 0 !important;
-    display: inline-flex !important;
+    display: inline-flex;
     align-items: center !important;
     justify-content: center !important;
     background: var(--bg-secondary) !important;
@@ -868,7 +839,7 @@
 .modal .model-image-icon-btn {
     width: 30px !important;
     height: 30px !important;
-    display: inline-flex !important;
+    display: inline-flex;
     align-items: center !important;
     justify-content: center !important;
     border: 1px solid var(--border-color) !important;
@@ -1230,8 +1201,7 @@
         flex-direction: column;
         align-items: stretch;
     }
-    .modal select.provider-preset-select,
-    .modal select.provider-format-select {
+    .modal select.provider-preset-select {
         width: 100% !important;
     }
     .provider-card-header {

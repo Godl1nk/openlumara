@@ -2,7 +2,6 @@
 
 import json
 import time
-import base64
 
 import fastapi
 
@@ -127,16 +126,14 @@ def register(app, channel):
                                 await send_error("chat_delete needs a chat_id")
                                 continue
 
-                            await ws_mgr.clear_queued(chat_id=str(chat_id))
                             if not await chat_ops.op_chat_delete(channel, chat_id):
                                 await send_error("Chat is missing or still streaming.")
 
                         case "user_message":
                             text = data.get("content")
-                            files_data = data.get("files")
                             upload_ids = data.get("upload_ids")
 
-                            if not text and not files_data and not upload_ids:
+                            if not text and not upload_ids:
                                 continue
 
                             chat = await chat_from_payload(data)
@@ -144,22 +141,16 @@ def register(app, channel):
                                 continue
 
                             files_dict = None
-                            if upload_ids or files_data:
+                            if upload_ids:
                                 if not channel.config.get("enable_file_upload", True):
                                     await send_error("File uploads are disabled")
                                     continue
 
-                                if upload_ids:
-                                    # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:14 +08:00 harness:Antigravity
-                                    files_dict, upload_error = uploads_routes.consume_uploads(channel, upload_ids)
-                                    if upload_error:
-                                        await send_error(upload_error)
-                                        continue
-                                else:
-                                    files_dict = {
-                                        f["name"]: base64.b64decode(f["data"])
-                                        for f in files_data
-                                    }
+                                # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:14 +08:00 harness:Antigravity
+                                files_dict, upload_error = await uploads_routes.consume_uploads(channel, upload_ids)
+                                if upload_error:
+                                    await send_error(upload_error)
+                                    continue
 
                             await ws_mgr.enqueue_or_start(
                                 channel,
@@ -167,7 +158,6 @@ def register(app, channel):
                                 chat.get("id"),
                                 message=text,
                                 files=files_dict,
-                                send_now=bool(data.get("send_now")),
                             )
 
                         case "queue_send_now":
@@ -177,7 +167,7 @@ def register(app, channel):
                             await ws_mgr.remove_queued(data.get("id"))
 
                         case "queue_clear":
-                            await ws_mgr.clear_queued(chat_id=data.get("chat_id"))
+                            await ws_mgr.clear_queued(data.get("chat_id"))
 
                         case "message_edit":
                             index = data.get("index")
@@ -233,29 +223,13 @@ def register(app, channel):
                             if chat is None:
                                 continue
 
-                            chat_id = chat.get("id")
                             last_user_message_index = await chat.messages.get_last_message_with_role("user", cutoff_index=index)
 
                             if last_user_message_index == -1:
                                 await send_error("Could not regenerate message (no preceding user message found)")
                                 continue
 
-                            user_message = await chat.messages.get(last_user_message_index)
-
-                            async with ws_mgr._queue_lock:
-                                if ws_mgr._is_chat_busy(chat_id, chat) or ws_mgr._active_slot_count() >= ws_mgr.max_concurrent_streams():
-                                    await ws_mgr.send_to(websocket, {
-                                        "type": "message_blocked",
-                                        "streaming_chat_ids": list(ws_mgr.streaming_chat_ids),
-                                        "content": None,
-                                        "chat_id": chat_id,
-                                        "error": "Cannot regenerate while another stream is running."
-                                    })
-                                    continue
-                                ws_mgr._reserved_chat_ids.add(chat_id)
-
-                            await ws_mgr.start_stream(channel, websocket, chat_id, user_message.get("content"),
-                                                      regenerate_from=last_user_message_index, reserved=True)
+                            await ws_mgr.regenerate(channel, websocket, chat, last_user_message_index)
 
                         case _:
                             channel.log(channel.name, f"Unknown websocket command received: {msg_type}")

@@ -1,7 +1,5 @@
 #chat-window {
     #input {
-        /* -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-24 07:36 +08:00 harness:Codex */
-        --ac-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
         padding: 0;
         background: var(--bg-primary);
         position: relative;
@@ -14,7 +12,7 @@
         padding: 0px 14px;
 
         .input-wrapper {
-            position: relative;
+            position: relative; 
             display: flex;
             align-items: stretch;
             width: var(--chat-content-width);
@@ -55,6 +53,8 @@
             }
 
             #autocomplete-anchor .autocomplete-dropdown {
+                left: 0 !important;
+                width: 100% !important;
                 border-left: none;
                 border-right: none;
                 border-radius: 0;
@@ -190,6 +190,9 @@
             }
         }
 
+        /* Extra controls to the right of the textarea. When the input grows
+           multiline, .is-multiline is added to the wrapper and these controls
+           collapse to only the visible send/stop button. */
         .input-actions {
             display: flex;
             align-items: stretch;

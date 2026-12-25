@@ -32,17 +32,6 @@ header {
         justify-content: flex-end;
         gap: 8px;
 
-        .stream-state {
-            font-size: 0.85rem;
-            padding: 4px 17px;
-            border: 1px solid var(--border-color);
-            border-radius: var(--radius-sm);
-            color: var(--text-primary);
-            transition: all 0.2s ease;
-            display: flex;
-            align-items: center;
-        }
-
         #tok-rate {
             position: relative;
             display: inline-flex;

@@ -7,6 +7,7 @@ SETTINGS_STORE = {
     changedModuleSettings: new Set(),
     categories: {},
 
+    activeCategory: null,
     loading: false,
 
     // error: full-page load failure | saveError: dismissible banner (server refusals)
@@ -131,10 +132,7 @@ SETTINGS_STORE = {
         this.modelsLoading = true;
 
         try {
-            const res = await simpleApiFetch('/api/models');
-            // the endpoint returns {models, current, image_model, ...}; keep the
-            // store's cachedModels an array for every existing consumer
-            this.cachedModels = Array.isArray(res?.models) ? res.models : [];
+            this.cachedModels = await simpleApiFetch('/api/models');
             this.modelsLoadError = null;
         } catch (err) {
             console.error('Failed to fetch models:', err);
@@ -153,12 +151,9 @@ SETTINGS_STORE = {
         console.log("saving settings to server..");
 
         try {
-            const imageFields = this.categories.modules?.settings?.stable_diffusion?.value || {};
-            const original = this.originalCategories.modules?.settings?.stable_diffusion?.value || {};
             const result = await simpleApiPost('/api/settings/save', {
                 categories: JSON.parse(JSON.stringify(this.categories)),
-                changed_modules: Array.from(this.changedModuleSettings),
-                changed_image_fields: Object.keys(imageFields).filter(key => imageFields[key].value !== original[key]?.value)
+                changed_modules: Array.from(this.changedModuleSettings)
             });
 
             if (result?.requires_restart) {

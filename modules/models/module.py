@@ -70,16 +70,13 @@ class Models(core.module.Module):
 
         current_model = self.manager.API.get_model()
         image_model = self.manager.API.get_image_model()
-        disabled_models = self.manager.API.get_disabled_models()
-        reasoning_effort, custom_effort = self.manager.API.get_reasoning_effort()
 
         return self.result({
             "models": [item["selector"] for item in choices if item["enabled"] and not item["is_image"]],
             "current": current_model,
             "image_model": image_model,
-            "disabled_models": disabled_models,
-            "reasoning_effort": reasoning_effort,
-            "custom_reasoning_effort": custom_effort
+            "disabled_models": [item["selector"] for item in choices if not item["enabled"]],
+            "reasoning_effort": self.manager.API.get_reasoning_effort()
         })
 
     @core.module.tool
@@ -110,23 +107,18 @@ class Models(core.module.Module):
         return self.result(f"Image model has been set to '{name_clean}'.", success=True)
 
     @core.module.tool
-    async def set_reasoning_effort(self, effort: str, custom: bool = False):
+    async def set_reasoning_effort(self, effort: str):
         """
-        Sets the model's reasoning effort level (preset or custom).
+        Sets the model's reasoning effort level.
 
         Args:
             effort: Effort value (e.g. 'none', 'low', 'medium', 'high', or custom string/number).
-            custom: If True, sets this as a custom reasoning effort overriding presets.
         """
-        eff = str(effort).strip()
         try:
-            if custom:
-                self.manager.API.set_reasoning_effort(effort=None, custom=eff)
-                return self.result(f"Custom reasoning effort set to '{eff}'.", success=True)
-            self.manager.API.set_reasoning_effort(effort=eff, custom="")
-            return self.result(f"Reasoning effort set to '{eff}'.", success=True)
+            self.manager.API.set_reasoning_effort(effort)
         except ValueError as error:
             return self.result(str(error), success=False)
+        return self.result(f"Reasoning effort set to '{effort}'.")
 
     @core.module.tool
     async def toggle_model(self, name: str, enable: bool = True):
@@ -141,8 +133,7 @@ class Models(core.module.Module):
         if not name_clean:
             return self.result("Model name cannot be empty.", success=False)
 
-        updated = self.manager.API.set_model_disabled(name_clean, not enable)
-        if updated is None:
+        if not self.manager.API.set_model_disabled(name_clean, not enable):
             return self.result(f"Unknown model '{name_clean}'. Use /models to list choices.", success=False)
         status = "enabled" if enable else "disabled"
         return self.result(f"Model '{name_clean}' has been {status}.", success=True)
@@ -160,9 +151,8 @@ class Models(core.module.Module):
         if not args:
             curr = self.manager.API.get_model() or "None"
             img = self.manager.API.get_image_model() or "None"
-            preset_effort, custom_effort = self.manager.API.get_reasoning_effort()
-            eff_display = f"Custom ({custom_effort})" if custom_effort else preset_effort
-            return f"**Active Chat Model**: `{curr}`\n**Image Generation Model**: `{img}`\n**Reasoning Effort**: `{eff_display}`"
+            effort = self.manager.API.get_reasoning_effort()
+            return f"**Active Chat Model**: `{curr}`\n**Image Generation Model**: `{img}`\n**Reasoning Effort**: `{effort}`"
 
         sub = args[0].lower()
         if sub == "image" and len(args) > 1:
@@ -171,24 +161,15 @@ class Models(core.module.Module):
                 return "Choose an enabled image model. Use /models for provider-qualified names."
             return f"Image model set to `{img_target}`"
         elif sub == "effort" and len(args) > 1:
-            eff_val = " ".join(args[1:]).strip()
-            presets = ("default", "none", "low", "medium", "high", "xhigh", "max")
-            try:
-                if eff_val.lower() in presets:
-                    self.manager.API.set_reasoning_effort(effort=eff_val.lower(), custom="")
-                    return f"Reasoning effort preset set to `{eff_val}`"
-                self.manager.API.set_reasoning_effort(effort="none", custom=eff_val)
-                return f"Custom reasoning effort set to `{eff_val}`"
-            except ValueError as error:
-                return str(error)
+            result = await self.set_reasoning_effort(" ".join(args[1:]))
+            return result["content"]
         elif sub in ("enable", "disable") and len(args) > 1:
             target = " ".join(args[1:]).strip()
             result = await self.toggle_model(target, enable=sub == "enable")
             return result["content"]
 
-        target_name = " ".join(args).strip()
-        res = await self.switch(target_name)
-        return res.get("content") if isinstance(res, dict) else str(res)
+        result = await self.switch(" ".join(args))
+        return result["content"]
 
     @core.module.command("models", help={
         "": "Lists all available models with their current status"

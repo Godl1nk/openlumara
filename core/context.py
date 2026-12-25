@@ -25,14 +25,9 @@ class Context:
         context must ALWAYS follow this strict turn order: system->user->assistant->user->assistant->user->...
         """
         # Configuration
-        api = getattr(getattr(self.channel, "manager", None), "API", None)
-        try:
-            max_messages = int(api.get_model_option("max_messages", default=1000)) if api else int(core.config.get("api").get("max_messages", 1000))
-        except (ValueError, TypeError):
-            max_messages = 1000
-        if max_messages < 2:
-            max_messages = 2
-        max_tokens = api.get_max_context() if (api and hasattr(api, 'get_max_context')) else int(core.config.get("api", "max_context", default=16768))
+        api = self.channel.manager.API
+        max_messages = max(2, int(api.get_model_option("max_messages", default=1000)))
+        max_tokens = api.get_max_context()
         system_role = "system" if not self.channel.manager.API.supports_developer_role else "developer"
         dev_role = "developer" if self.channel.manager.API.supports_developer_role else "user"
 
@@ -102,12 +97,7 @@ class Context:
             # Apply max_messages limit to history first
             # prompt-cache optimization: evict in chunks instead of one
             # message per append. 
-            try:
-                EVICT_BLOCK = int(api.get_model_option("evict_block", default=32)) if api else int(core.config.get("api").get("evict_block", 32))
-            except (ValueError, TypeError):
-                EVICT_BLOCK = 32
-            if EVICT_BLOCK < 1:
-                EVICT_BLOCK = 1
+            EVICT_BLOCK = max(1, int(api.get_model_option("evict_block", default=32)))
             if len(messages) > max_messages:
                 overflow = len(messages) - max_messages
                 drop = ((overflow - 1) // EVICT_BLOCK + 1) * EVICT_BLOCK
@@ -180,34 +170,18 @@ class Context:
         # conversation from then on. fill the gaps with an error result.
         repaired = []
         pending_ids = []
-        for msg in messages:
-            if pending_ids and msg.get("role") != "tool":
-                for tool_call_id in pending_ids:
-                    repaired.append({
-                        "role": "tool",
-                        "tool_call_id": tool_call_id,
-                        "content": json.dumps({"status": "error", "content": "Tool call was interrupted."})
-                    })
-                pending_ids = []
-
-            if msg.get("role") == "assistant" and msg.get("tool_calls"):
-                pending_ids = [
-                    tc.get("id") for tc in msg["tool_calls"]
-                    if isinstance(tc, dict) and tc.get("id")
-                ]
-            elif msg.get("role") == "tool" and msg.get("tool_call_id") in pending_ids:
-                pending_ids.remove(msg.get("tool_call_id"))
-
+        for msg in [*messages, None]:
+            if msg is None or msg.get("role") != "tool":
+                repaired.extend({
+                    "role": "tool",
+                    "tool_call_id": tool_call_id,
+                    "content": json.dumps({"status": "error", "content": "Tool call was interrupted."})
+                } for tool_call_id in pending_ids)
+                pending_ids = [tc["id"] for tc in (msg or {}).get("tool_calls") or [] if tc.get("id")]
+            elif msg.get("tool_call_id") in pending_ids:
+                pending_ids.remove(msg["tool_call_id"])
             repaired.append(msg)
-
-        for tool_call_id in pending_ids:
-            repaired.append({
-                "role": "tool",
-                "tool_call_id": tool_call_id,
-                "content": json.dumps({"status": "error", "content": "Tool call was interrupted."})
-            })
-
-        messages = repaired
+        messages = repaired[:-1]
 
         # enforce correct turn order
         # system -> user -> assistant -> user -> assistant -> ...
@@ -239,20 +213,11 @@ class Context:
 
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:28 +08:00 harness:Antigravity
         # Hydrate ephemeral tool images only for the active agentic loop (never persisted or sent on later turns).
-        ephemeral_images = getattr(self.chat, "_ephemeral_tool_images", None) if include_tool_images else None
-        if ephemeral_images and messages:
-            hydrated = []
-            for msg in messages:
-                tool_call_id = msg.get("tool_call_id") if msg.get("role") == "tool" else None
-                blocks = ephemeral_images.get(tool_call_id) if tool_call_id else None
+        if include_tool_images:
+            for index, msg in enumerate(messages):
+                blocks = self.chat._ephemeral_tool_images.get(msg.get("tool_call_id"))
                 if blocks and isinstance(msg.get("content"), str):
-                    hydrated.append({
-                        **msg,
-                        "content": [{"type": "text", "text": msg["content"]}, *blocks],
-                    })
-                else:
-                    hydrated.append(msg)
-            messages = hydrated
+                    messages[index] = {**msg, "content": [{"type": "text", "text": msg["content"]}, *blocks]}
 
         # 2. Build and Trim Context
         # We combine them to check the total token count
@@ -317,10 +282,7 @@ class Context:
         if not core.config.get("model", "automatically_compress_context"):
             return False
 
-        max_tokens = self.channel.manager.API.get_max_context() if (hasattr(self.channel, 'manager') and hasattr(self.channel.manager, 'API') and hasattr(self.channel.manager.API, 'get_max_context')) else int(core.config.get("api", "max_context", default=16768))
-        if not max_tokens or max_tokens <= 0:
-            return False
-
+        max_tokens = self.channel.manager.API.get_max_context()
         threshold = core.config.get("model", "context_compression_threshold")
 
         used_tokens = await self.get_total_tokens()
@@ -500,10 +462,10 @@ Hard rules:
         """basically just a fancy display of current token use, used by the `/status` command, and can optionally be used by other parts of the framework"""
 
         # measure all parts from a single trimmed context build so the breakdown sums to what is actually sent to the API.
-        max_context = self.channel.manager.API.get_max_context() if (hasattr(self.channel, 'manager') and hasattr(self.channel.manager, 'API') and hasattr(self.channel.manager.API, 'get_max_context')) else int(core.config.get("api", "max_context", default=16768))
+        max_context = self.channel.manager.API.get_max_context()
 
         full = await self.get(include_tool_images=False)
-        if not isinstance(full, list):
+        if not full:
             full = []
 
         # determine whether the system prompt and end prompt parts exist within the built context,

@@ -1002,11 +1002,7 @@ class Cli(core.channel.Channel):
             chat_title = self.chat.get('title') or "New chat"
 
         model = self.manager.API.get_model() or "model not set"
-        max_tokens = self.manager.API.get_max_context() if hasattr(self.manager.API, 'get_max_context') else core.config.get('api', 'max_context')
-        try:
-            max_tokens = max(1, int(max_tokens))
-        except (TypeError, ValueError):
-            max_tokens = 16768
+        max_tokens = self.manager.API.get_max_context()
         api_url = core.config.get('api', 'url') or ""
         escape = prompt_toolkit.formatted_text.html.html_escape
 

@@ -3,7 +3,6 @@
 // styling in chat/custom_tool_views.css.
 // -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-23 21:06 +08:00 harness:Codex
 const IMAGE_TOOL_VIEW_PATHS = ['/api/ext/stable_diffusion/view', '/api/ext/image_tools/view', '/api/ext/analyst/plot'];
-const IMAGE_TOOL_VIEW_SELECTOR = IMAGE_TOOL_VIEW_PATHS.map(path => `img[src*="${path}"]`).join(',');
 
 function isImageToolView(url) {
     if (!url) return false;
@@ -50,17 +49,14 @@ function returnImageToolFile(url, file) {
     }, IMAGE_FILE_KEEP_MS);
 }
 
-function bindImageToolFile(element, attribute, url, download = null) {
+function bindImageToolFile(image, url) {
     let file;
     let observer;
     let released = false;
-    element.removeAttribute(attribute);
-    download?.removeAttribute('href');
+    image.removeAttribute('src');
 
     const show = () => {
-        if (released || !file.objectUrl) return;
-        element.setAttribute(attribute, file.objectUrl);
-        download?.setAttribute('href', file.objectUrl);
+        if (!released && file.objectUrl) image.src = file.objectUrl;
     };
     const load = () => {
         file = borrowImageToolFile(url);
@@ -68,14 +64,14 @@ function bindImageToolFile(element, attribute, url, download = null) {
         if (!file.objectUrl) file.ready.then(show);
     };
 
-    if (element.loading === 'lazy' && !_imageToolFiles.has(url)) {
+    if (image.loading === 'lazy' && !_imageToolFiles.has(url)) {
         observer = new IntersectionObserver(entries => {
             if (!entries.some(entry => entry.isIntersecting)) return;
             observer.disconnect();
             load();
         // two screens ahead, so nothing you are looking at moves when it gets its height
-        }, { root: element.closest('#messages'), rootMargin: '200% 0px' });
-        observer.observe(element);
+        }, { root: image.closest('#messages'), rootMargin: '200% 0px' });
+        observer.observe(image);
     } else {
         load();
     }
@@ -88,22 +84,12 @@ function bindImageToolFile(element, attribute, url, download = null) {
 }
 
 document.addEventListener('alpine:init', () => {
-    Alpine.directive('image-tool-file', (element, { expression, value }, { evaluateLater, effect, cleanup }) => {
-        const viewer = value === 'viewer';
-        const target = viewer ? element.querySelector('img') : element;
-        const download = viewer ? element.querySelector('a.download') : null;
-        const attribute = viewer ? 'src' : value || 'src';
+    Alpine.directive('image-tool-file', (image, { expression }, { evaluateLater, effect, cleanup }) => {
         const getUrl = evaluateLater(expression);
         let release;
         effect(() => getUrl(url => {
             release?.();
-            if (isImageToolView(url)) {
-                release = bindImageToolFile(target, attribute, url, download);
-            } else {
-                release = undefined;
-                target.removeAttribute(attribute);
-                download?.removeAttribute('href');
-            }
+            release = isImageToolView(url) ? bindImageToolFile(image, url) : image.removeAttribute('src');
         }));
         cleanup(() => release?.());
     });
@@ -118,21 +104,12 @@ const IMAGE_TOOL_ACTION = /^(tools_)?(generate|resize|crop|rotate|flip|apply_fil
 
 // steps start expanded when they contain an image so the picture is visible
 function stepHasImageResult(step) {
-    for (const group of (step?.modules ?? [])) {
-        if (!['image', 'image_tools', 'stable_diffusion'].includes(String(group?.module || '').toLowerCase())) continue;
-        for (const action of (group?.actions ?? [])) {
-            if (IMAGE_TOOL_ACTION.test(action?.name || '')) return true;
-        }
-    }
-    return false;
+    return (step.modules ?? []).some(group =>
+        /^(image|image_tools|stable_diffusion)$/i.test(group.module) &&
+        (group.actions ?? []).some(action => IMAGE_TOOL_ACTION.test(action.name)));
 }
 
 function turnHasImageResult(turn) {
-    if ((turn?.steps ?? []).some(stepHasImageResult)) return true;
-    for (const segment of (turn?.messages ?? [])) {
-        for (const tool of (segment?.tool_calls ?? [])) {
-            if (toolDisplayView(tool) === 'image-result') return true;
-        }
-    }
-    return false;
+    return (turn?.steps ?? []).some(stepHasImageResult) || (turn?.messages ?? []).some(message =>
+        message.tool_calls?.some(tool => toolDisplayView(tool) === 'image-result'));
 }

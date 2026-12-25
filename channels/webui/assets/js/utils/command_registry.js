@@ -274,7 +274,7 @@ function sidebarTabCommands() {
 
     for (const btn of document.querySelectorAll('.sidebar-tab-list .sidebar-tab[data-tab]')) {
         const tab = btn.dataset.tab;
-        if (tab === '') continue;
+        if (tab === '') continue;  
 
         const label = (btn.getAttribute('title') || tab).trim();
         list.push({
@@ -338,7 +338,7 @@ function collectCommands() {
         }
 
         for (const cmd of cmds ?? []) {
-            if (byId.has(cmd.id)) continue;
+            if (byId.has(cmd.id)) continue;  
 
             if (cmd.enabled) {
                 try {

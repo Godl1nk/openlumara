@@ -128,21 +128,18 @@ class ToolcallManager:
             return result
 
         # add it to context
-        await ctx_add(assistant_message)
-
-        # push if needed
         if push:
             # dont defer, so that it shows up mid-toolcall-chain
-            await chat.push(assistant_message, defer=False, add_to_context=False)
+            await chat.push(assistant_message, defer=False)
+        else:
+            await ctx_add(assistant_message)
 
         timeout_val = float(core.config.get("core", "tool_timeout", default=10.0))
         tool_loader = self.channel.tool_loader
 
         # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 18:59 +08:00 harness:Antigravity
         def _is_turn_cancelled():
-            if self.channel.manager.API.is_cancelled(chat):
-                return True
-            return chat is not None and getattr(chat, "is_cancel_requested", lambda: False)()
+            return chat._cancel_requested or self.channel.manager.API.is_cancelled(chat)
 
         cancelled_payload = json.dumps({"status": "error", "content": "Cancelled by user."})
 
@@ -179,7 +176,7 @@ class ToolcallManager:
             # check for meta tools (like tools_load) if dynamic tool loading is enabled
             dynamic_loading = core.config.get("model", "dynamic_tool_loading", default=True)
             if tool_name in tool_loader.meta_tool_names:
-                if getattr(chat, "override_tools", None) and dynamic_loading:
+                if chat.override_tools and dynamic_loading:
                     rejected_msg = json.dumps({
                         "content": "Tool loading is unavailable right now: only a fixed set of tools is accessible.",
                         "status": "error"
@@ -252,7 +249,7 @@ class ToolcallManager:
                     continue
 
                 # check if tool is loaded
-                if getattr(chat, "override_tools", None):
+                if chat.override_tools:
                     loaded_names = [t["function"]["name"] for t in chat.override_tools]
                 else:
                     loaded_names = self.channel.manager.tool_names
@@ -292,7 +289,7 @@ class ToolcallManager:
                 async def _run_tool():
                     # Each tool runs in its own task. Its children inherit the channel.
                     core.module.current_tool_channel.set(self.channel)
-                    if chat is not None and not chat.temporary:
+                    if not chat.temporary:
                         core.module.current_tool_chat.set(chat)
                     with core.tool_loader.limit_tools(allowed_names if fixed is not None else None):
                         if accepts_chat:
@@ -301,16 +298,14 @@ class ToolcallManager:
 
                 tool_task = asyncio.create_task(_run_tool())
                 # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 18:59 +08:00 harness:Antigravity
-                if chat is not None and hasattr(chat, "register_active_tool_task"):
-                    chat.register_active_tool_task(tool_task)
+                chat._active_tool_task = tool_task
                 try:
                     if not getattr(func_callable, "_bypass_timeout", False):
                         func_response = await asyncio.wait_for(tool_task, timeout=timeout_val)
                     else:
                         func_response = await tool_task
                 finally:
-                    if chat is not None and hasattr(chat, "clear_active_tool_task"):
-                        chat.clear_active_tool_task(tool_task)
+                    chat._active_tool_task = None
 
             except asyncio.CancelledError:
                 if not tool_task.done():
@@ -381,7 +376,7 @@ class ToolcallManager:
                 self.channel.log("toolcall", message)
                 func_response_str = json.dumps({"status": "error", "content": message})
 
-            if ephemeral_images and chat is not None and hasattr(chat, "set_ephemeral_tool_images"):
+            if ephemeral_images:
                 chat.set_ephemeral_tool_images(tool_call_dict['id'], ephemeral_images)
 
             tool_response = {
@@ -408,19 +403,18 @@ class ToolcallManager:
             await chat.context.compress()
 
         try:
-            had_tool_images = bool(chat is not None and getattr(chat, "_ephemeral_tool_images", None))
+            had_tool_images = bool(chat._ephemeral_tool_images)
             for vision_attempt in range(2):
                 request_context = context if context is not None else await chat.context.get(
                     system_prompt=True, end_prompt=False, include_tool_images=(vision_attempt == 0)
                 )
                 tool_options = {
-                    "use_tools": not getattr(chat, "force_disable_tools", False),
-                    "tools": tools if tools is not None else getattr(chat, "override_tools", None),
+                    "use_tools": not chat.force_disable_tools,
+                    "tools": tools if tools is not None else chat.override_tools,
                 }
                 fixed = self.channel._apply_request_tool_policy(tool_options, chat=chat)
                 round_timings = None
                 round_cache = None
-                round_metrics_saved = False
                 retry_without_images = False
                 async for token in self.channel.manager.API.send_stream(request_context, owner=chat, **tool_options):
                     token_type = token.get("type")
@@ -461,9 +455,8 @@ class ToolcallManager:
                         yield token
 
                     if token_type == "tool_calls":
-                        if not round_metrics_saved and (round_timings or round_cache):
-                            await chat.record_request_metrics(timings=round_timings, cache=round_cache)
-                            round_metrics_saved = True
+                        await chat.record_request_metrics(round_timings, round_cache)
+                        round_timings = round_cache = None
                         # re-calculate current token use and yield it
                         yield {"type": "token_usage", "content": await chat.context.get_total_tokens(), "source": "estimation"}
 
@@ -483,9 +476,7 @@ class ToolcallManager:
                     continue
                 break
 
-            if not round_metrics_saved and (round_timings or round_cache):
-                await chat.record_request_metrics(timings=round_timings, cache=round_cache)
-                round_metrics_saved = True
+            await chat.record_request_metrics(round_timings, round_cache)
 
             # if we're finally out of the recursive call loop (so, this was the last toolcall)
             # we return the final message for the caller (usually the channel) to do stuff with

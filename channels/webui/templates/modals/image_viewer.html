@@ -30,7 +30,7 @@
                     <span class="chat-lb-btn-label" x-text="$store.imageViewer.zoomed ? 'Fit' : 'Zoom'"></span>
                 </button>
                 <button type="button" class="chat-lb-btn"
-                        x-show="$store.imageViewer.current()?.sdToken && $store.sdgallery"
+                        x-show="$store.imageViewer.current().sdToken && $store.sdgallery"
                         title="Open image details and prompt"
                         @click="$store.imageViewer.openGalleryDetails()">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -71,7 +71,7 @@
         <div class="chat-lightbox-stage"
              :class="{ 'is-zoomed': $store.imageViewer.zoomed }"
              @click.self="$store.imageViewer.close()">
-            <img :src="$store.imageViewer.current()?.src || ''"
+            <img :src="$store.imageViewer.current().src"
                  :alt="$store.imageViewer.caption()"
                  @click.stop="$store.imageViewer.toggleZoom()" />
         </div>

@@ -106,6 +106,14 @@ def _saved_model_option(field, value):
         return _MODEL_OPTION_MODES[field][0]
 
 
+def _model_number(model, key, kind=int):
+    """a number saved for this model, or None when the server decides"""
+    try:
+        return kind(model.get(key))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def _model_option_updates(model, settings):
     updates = dict(settings)
     for field, defaults in MODEL_OPTION_DEFAULTS.items():
@@ -363,21 +371,10 @@ class APIClient():
         if not prov:
             # only fall back to another provider when the API is still unconfigured,
             # so a manually configured api.url is never clobbered
-            current_url = core.config.get("api", "url")
-            if not current_url or current_url == "http://API_URL_HERE/v1":
-                for p in self.get_providers():
-                    if p.get("enabled", True) and p.get("url") and p.get("url") != "http://API_URL_HERE/v1":
-                        prov = p
-                        break
+            if core.config.get("api", "url") in ("", None, "http://API_URL_HERE/v1"):
+                prov = next((p for p in self.get_providers() if p["enabled"] and p.get("url")), None)
 
-        if prov and prov.get("url"):
-            if "api" not in core.config.config:
-                core.config.config["api"] = {}
-            core.config.config["api"]["url"] = prov["url"]
-            # always assign, so a key from a previous provider can never leak to this one
-            core.config.config["api"]["key"] = prov.get("key") or ""
-            # Sync max_context for the active model
-            core.config.config["api"]["max_context"] = self.get_max_context(target_model)
+        if prov and self._sync_connection(prov, target_model):
             core.config.config.save()
 
         api_config = core.config.get("api", {})
@@ -631,74 +628,51 @@ class APIClient():
         selection = self.resolve_model_selection(name, provider_id)
         if selection is None:
             return False
-        name, p = selection
+        name, provider = selection
         core.config.config["model"]["name"] = name
-        core.config.config["model"]["provider_id"] = p["id"] if p else ""
+        core.config.config["model"]["provider_id"] = provider["id"] if provider else ""
 
-        # Sync api.url and api.key with the provider hosting this model
-        if p and p.get("url"):
-            if "api" not in core.config.config:
-                core.config.config["api"] = {}
-            core.config.config["api"]["url"] = p["url"]
-            # always assign, so a key from a previous provider can never leak to this one
-            core.config.config["api"]["key"] = p.get("key") or ""
+        self._sync_connection(provider, name)
+        if provider:
             self._router_origin = None
             self.connected = False
-
-        # Sync effective max context for this model into api.max_context
-        eff_ctx = self.get_max_context(name)
-        if "api" not in core.config.config:
-            core.config.config["api"] = {}
-        core.config.config["api"]["max_context"] = eff_ctx
-
         core.config.config.save()
         return True
 
+    def _sync_connection(self, provider, model_name):
+        """point the connection at this provider and model. returns whether anything changed"""
+        connection = {"max_context": self.get_max_context(model_name)}
+        if provider:
+            # always set the key, so one provider's key can never leak to another
+            connection.update(url=provider.get("url") or "", key=provider.get("key") or "")
+        api = core.config.config["api"]
+        changed = any(api.get(key) != value for key, value in connection.items())
+        api.update(connection)
+        return changed
+
     def get_max_context(self, model_name: str = None) -> int:
         """Returns the effective max context length for the given model (or currently active model)."""
-        target = model_name or core.config.get("model", "name")
-        p, m = self.find_provider_for_model(target)
-        if m:
-            ctx_val = m.get("context_length")
-            if ctx_val and str(ctx_val).strip().lower() != "auto":
-                try:
-                    parsed = int(ctx_val)
-                    if parsed > 0:
-                        return parsed
-                except (ValueError, TypeError, OverflowError):
-                    pass
-            return int(self.detect_model_context(target))
-
-        # legacy single-endpoint setups have no provider model to configure
-        try:
-            configured = int(core.config.get("api", "max_context", default=0) or 0)
-            if configured > 0:
-                return configured
-        except (ValueError, TypeError):
-            pass
-
-        detected = self.detect_model_context(target)
-        if detected:
-            return int(detected)
-        return 16768
-    def get_model_option(self, key, default=None, model_name=None):
-        """Resolve a per-model request option. Provider models don't inherit the
-        hidden legacy globals; single-endpoint setups still use them."""
         target = model_name or self.get_model()
         _, model = self.find_provider_for_model(target)
         if model:
+            limit = _model_number(model, "context_length")
+        else:
+            # legacy single-endpoint setups have no provider model to configure
+            limit = _model_number(core.config.get("api"), "max_context")
+        return limit if limit and limit > 0 else self.detect_model_context(target)
+
+    def get_model_option(self, key, default=None, model_name=None):
+        """Resolve a per-model request option. Provider models don't inherit the
+        hidden legacy globals; single-endpoint setups still use them."""
+        _, model = self.find_provider_for_model(model_name or self.get_model())
+        if model:
             value = model.get(key)
-            if value is not None and not (isinstance(value, str) and value.strip().lower() in ("", "default")):
-                return value
-            return default
+            return default if value in (None, "", "default") else value
         return core.config.get("api", key, default=default)
 
     @property
     def supports_developer_role(self):
-        value = self.get_model_option("use_developer_role", default=False)
-        if isinstance(value, str):
-            return value.strip().lower() in ("1", "true", "yes", "on")
-        return bool(value)
+        return bool(self.get_model_option("use_developer_role", default=False))
 
     def get_image_model(self):
         return core.config.get("model", "image_model", default="dall-e-3")
@@ -707,9 +681,8 @@ class APIClient():
         selection = self.resolve_model_selection(name, provider_id, image=True)
         if selection is None:
             return False
-        clean_name, provider = selection
-        core.config.config.setdefault("model", {})
-        core.config.config["model"]["image_model"] = clean_name
+        name, provider = selection
+        core.config.config["model"]["image_model"] = name
         core.config.config["model"]["image_provider_id"] = provider["id"] if provider else ""
         core.config.config.save()
         return True
@@ -718,99 +691,44 @@ class APIClient():
         return list(core.config.get("model", "disabled_models", default=[]))
 
     def set_model_disabled(self, name: str, disabled: bool):
-        name_clean, provider_id = self._split_model_selector(name)
-        if provider_id:
-            matches = self._model_matches(name_clean, provider_id)
-            if not matches:
-                return None
-            self.update_model_settings(provider_id, matches[0][1]["id"], {"enabled": not disabled})
-            return self.get_disabled_models()
-        if "model" not in core.config.config:
-            core.config.config["model"] = {}
-        disabled_list = list(core.config.get("model", "disabled_models", default=[]))
-        disabled_list = [item for item in disabled_list if item.casefold() != name_clean.casefold()]
-        providers = self.get_providers()
-        for provider in providers:
-            for model in provider["models"]:
-                if model["id"].casefold() == name_clean.casefold():
-                    model["enabled"] = not disabled
-        if disabled:
-            disabled_list.append(name_clean)
-        core.config.config["model"]["disabled_models"] = disabled_list
-        self.save_providers(providers)
-        return disabled_list
+        name, provider_id = self._split_model_selector(name)
+        matches = self._model_matches(name, provider_id)
+        if provider_id and not matches:
+            return False
+        for provider, model in matches:
+            self.update_model_settings(provider["id"], model["id"], {"enabled": not disabled})
+        if not matches:
+            others = [item for item in self.get_disabled_models() if item.casefold() != name.casefold()]
+            core.config.config["model"]["disabled_models"] = [*others, name] if disabled else others
+            core.config.config.save()
+        return True
 
-    def get_reasoning_effort(self) -> tuple[str, str]:
-        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
+    def get_reasoning_effort(self) -> str:
         _, model = self.find_provider_for_model(self.get_model())
         if model:
-            effort = str(model.get("thinking_effort") or "default").strip()
-            if effort.lower() in ("default", "none", "low", "medium", "high", "xhigh", "max"):
-                return effort.lower(), ""
-            return "none", effort
-        preset = str(core.config.get("model", "reasoning_effort", default="none") or "none").strip()
-        custom = str(core.config.get("model", "custom_reasoning_effort", default="") or "").strip()
-        return preset, custom
+            return str(model.get("thinking_effort") or "default")
+        return str(core.config.get("model", "reasoning_effort") or "none")
 
-    def set_reasoning_effort(self, effort: str = None, custom: str = None):
-        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
-        custom_clean = str(custom).strip() if custom is not None else None
-        effort_clean = str(effort).strip() if effort is not None else None
-        target_effort = custom_clean if custom_clean else effort_clean
-
+    def set_reasoning_effort(self, effort: str):
         provider, model = self.find_provider_for_model(self.get_model())
-        if provider and model and target_effort is not None:
-            self.update_model_settings(provider["id"], model["id"], {"thinking_effort": target_effort})
+        if model:
+            self.update_model_settings(provider["id"], model["id"], {"thinking_effort": effort})
+        else:
+            core.config.config["model"]["reasoning_effort"] = effort.strip()
+            core.config.config.save()
 
-        if "model" not in core.config.config:
-            core.config.config["model"] = {}
-        if effort_clean is not None:
-            core.config.config["model"]["reasoning_effort"] = effort_clean
-        if custom_clean is not None:
-            core.config.config["model"]["custom_reasoning_effort"] = custom_clean
-        core.config.config.save()
-        return True
     # -------------------
     # Multi-Provider & Model Config
     # -------------------
     def get_providers(self) -> list:
-        """Returns all configured API providers, auto-seeding a default provider if empty."""
-        providers = core.config.get("api", "providers", default=[])
-        if not providers and core.config.get("api", "url"):
-            # only seed legacy configs that never had a providers list. an
-            # explicitly emptied list must stay empty (deleting the last
-            # provider should not resurrect a ghost provider on the next read)
-            api_section = core.config.config.get("api") or {}
-            if "providers" in api_section:
-                return []
-            default_url = core.config.get("api", "url")
-            parsed = urllib.parse.urlparse(default_url)
-            host_label = parsed.netloc or "default-provider"
-            default_p = {
-                "id": "p_default",
-                "name": host_label,
-                "url": default_url,
-                "key": core.config.get("api", "key", default=""),
-                "type": "llm",
-                "api_format": "auto",
-                "enabled": True,
-                "is_image_provider": False,
-                "models": []
-            }
-            if "api" not in core.config.config:
-                core.config.config["api"] = {}
-            core.config.config["api"]["providers"] = [default_p]
-            core.config.config.save()
-            providers = [default_p]
+        """Returns all configured API providers."""
         disabled = {name.casefold() for name in self.get_disabled_models()}
-        model_config = core.config.config.get("model") or {}
+        model_config = core.config.get("model")
         normalized = []
-        for provider in providers or []:
+        for provider in core.config.get("api", "providers", default=[]):
             models = []
             for entry in provider.get("models", []):
-                model = dict(entry) if isinstance(entry, dict) else {"id": str(entry)}
-                if not model.get("id"):
-                    continue
+                model = dict(entry)
                 model["enabled"] = model.get("enabled", True) and model["id"].casefold() not in disabled
                 if model["id"] == model_config.get("image_model") and model_config.get("image_provider_id") in (None, "", provider["id"]):
                     model.setdefault("is_image", True)
@@ -819,11 +737,8 @@ class APIClient():
         return normalized
 
     def save_providers(self, providers: list):
-        if "api" not in core.config.config:
-            core.config.config["api"] = {}
         core.config.config["api"]["providers"] = providers
         core.config.config.save()
-        return True
 
     def _model_matches(self, name, provider_id=None):
         name = str(name or "").strip().casefold()
@@ -880,17 +795,12 @@ class APIClient():
 
     def get_image_model_provider(self):
         """Finds the designated image model and its provider."""
-        img_model = self.get_image_model()
+        image_model = self.get_image_model()
         pinned = core.config.get("model", "image_provider_id")
-        p, m = self.find_provider_for_model(img_model, pinned or "")
-        if p:
-            return p, img_model
-        if pinned:
+        provider, _ = self.find_provider_for_model(image_model, pinned or "")
+        if pinned and not provider:
             raise APIError("Selected image model or provider is unavailable.")
-        for prov in self.get_providers():
-            if prov.get("enabled", True) and prov.get("is_image_provider"):
-                return prov, img_model
-        return None, img_model
+        return provider, image_model
 
     async def test_provider_connection(self, url: str, key: str = ""):
         """Tests connectivity and latency to an endpoint without persisting."""
@@ -939,44 +849,33 @@ class APIClient():
                 "error": str(e)
             }
 
-    async def add_provider(self, name: str, url: str, key: str = "", type: str = "llm", api_format: str = "auto", is_image_provider: bool = False):
-        """Adds a new provider and queries its initial models."""
-        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
-        url_clean = str(url).strip().rstrip("/")
-        parsed = urllib.parse.urlparse(url_clean)
+    @staticmethod
+    def _clean_provider_url(url):
+        url = str(url or "").strip().rstrip("/")
+        parsed = urllib.parse.urlparse(url)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             raise ValueError("Provider URL must be a valid http:// or https:// URL.")
-        name_clean = str(name).strip() or parsed.netloc or "provider"
-        pid = f"p_{str(ulid.ULID()).lower()[-8:]}"
+        return url
 
-        new_provider = {
-            "id": pid,
-            "name": name_clean,
-            "url": url_clean,
-            "key": str(key).strip(),
-            "type": type or "llm",
-            "api_format": api_format or "auto",
+    async def add_provider(self, name: str, url: str, key: str = ""):
+        """Adds a new provider and queries its initial models."""
+        url = self._clean_provider_url(url)
+        provider_id = f"p_{str(ulid.ULID()).lower()[-8:]}"
+        provider = {
+            "id": provider_id,
+            "name": name.strip() or urllib.parse.urlparse(url).netloc,
+            "url": url,
+            "key": key.strip(),
             "enabled": True,
-            "is_image_provider": bool(is_image_provider),
             "models": []
         }
-        providers = self.get_providers()
-        providers.append(new_provider)
-        self.save_providers(providers)
+        api = core.config.config["api"]
+        if api.get("url") in ("http://API_URL_HERE/v1", "", None):
+            api.update(url=url, key=provider["key"])
+        self.save_providers([*self.get_providers(), provider])
 
-        # Sync default api.url if still placeholder
-        if "api" not in core.config.config:
-            core.config.config["api"] = {}
-        if core.config.get("api", "url") in ("http://API_URL_HERE/v1", "", None):
-            core.config.config["api"]["url"] = url_clean
-            core.config.config["api"]["key"] = str(key or "").strip()
-            core.config.config.save()
-
-        await self.refresh_provider_models(pid)
-        for p in self.get_providers():
-            if p["id"] == pid:
-                return p
-        return new_provider
+        await self.refresh_provider_models(provider_id)
+        return next((p for p in self.get_providers() if p["id"] == provider_id), provider)
 
     async def refresh_provider_models(self, provider_id: str):
         """Re-queries {url}/models and merges model customizations."""
@@ -996,74 +895,43 @@ class APIClient():
         if not target or (target["url"], target.get("key", "")) != endpoint:
             return None
 
-        discovered_ids = res.get("models", [])
-        if not discovered_ids and target.get("models"):
-            return target.get("models", [])
-        existing_map = {}
-        for m in target.get("models", []):
-            mid = m["id"] if isinstance(m, dict) else str(m)
-            existing_map[mid] = m if isinstance(m, dict) else {"id": mid}
-
-        merged = []
-        for mid in discovered_ids:
-            if mid in existing_map:
-                merged.append(existing_map[mid])
-            else:
-                is_img = any(k in mid.lower() for k in ("image", "flux", "dall-e", "stable-diffusion", "sdxl", "diffusion"))
-                merged.append({
-                    "id": mid,
-                    "enabled": True,
-                    "is_image": is_img,
-                    "context_length": "auto",
-                    "temperature": "default",
-                    "thinking_effort": "default",
-                    "max_output_tokens": "default",
-                    "max_messages": "default",
-                    "evict_block": "default",
-                    "use_developer_role": "default",
-                    "custom_fields": "default"
-                })
-
-        target["models"] = merged
-        self.save_providers(providers)
-        return merged
+        if res["models"]:
+            known = {model["id"]: model for model in target["models"]}
+            image_words = ("image", "flux", "dall-e", "sdxl", "diffusion")
+            target["models"] = [
+                known.get(name) or {"id": name, "enabled": True, "is_image": any(word in name.lower() for word in image_words)}
+                for name in res["models"]
+            ]
+            self.save_providers(providers)
+        return target["models"]
 
     def update_provider(self, provider_id: str, updates: dict):
-        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
-        allowed_fields = ("name", "url", "key", "type", "api_format", "enabled", "is_image_provider")
-        if not isinstance(updates, dict):
+        providers = self.get_providers()
+        provider = next((p for p in providers if p["id"] == provider_id), None)
+        if provider is None:
             return None
         if "url" in updates:
-            url_clean = str(updates["url"] or "").strip().rstrip("/")
-            parsed = urllib.parse.urlparse(url_clean)
-            if parsed.scheme not in ("http", "https") or not parsed.netloc:
-                raise ValueError("Provider URL must be a valid http:// or https:// URL.")
-            updates = {**updates, "url": url_clean}
+            updates = {**updates, "url": self._clean_provider_url(updates["url"])}
+        provider.update({key: updates[key] for key in ("name", "url", "key", "enabled") if key in updates})
+        if "models_enabled" in updates:
+            names = {model["id"].casefold() for model in provider["models"]}
+            for model in provider["models"]:
+                model["enabled"] = bool(updates["models_enabled"])
+            core.config.config["model"]["disabled_models"] = [
+                name for name in self.get_disabled_models() if name.casefold() not in names
+            ]
+        self.save_providers(providers)
 
-        providers = self.get_providers()
-        for p in providers:
-            if p["id"] == provider_id:
-                for k in allowed_fields:
-                    if k in updates:
-                        p[k] = updates[k]
-                self.save_providers(providers)
-
-                # if this provider serves the active model, keep the connection
-                # config in sync so an edited url/key takes effect immediately
-                active_model = core.config.get("model", "name")
-                active_provider, _ = self.find_provider_for_model(active_model)
-                if active_provider and active_provider.get("id") == provider_id:
-                    core.config.config.setdefault("api", {})
-                    core.config.config["api"]["url"] = p.get("url") or ""
-                    core.config.config["api"]["key"] = p.get("key") or ""
-                    core.config.config.save()
-                    self._router_origin = None
-                    self.connected = False
-                return p
-        return None
+        # an edited url or key of the selected model's provider takes effect immediately
+        active_model = self.get_model()
+        active_provider, _ = self.find_provider_for_model(active_model)
+        if active_provider and active_provider["id"] == provider_id and self._sync_connection(active_provider, active_model):
+            core.config.config.save()
+            self._router_origin = None
+            self.connected = False
+        return provider
 
     def delete_provider(self, provider_id: str):
-        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
         providers = self.get_providers()
         removed = next((p for p in providers if p["id"] == provider_id), None)
         if removed is None:
@@ -1071,60 +939,47 @@ class APIClient():
 
         was_chat_provider = self.selected_provider_id() == provider_id
         was_image_provider = self.selected_provider_id(image=True) == provider_id
-        new_list = [p for p in providers if p["id"] != provider_id]
-
-        model_cfg = core.config.config.setdefault("model", {})
-        api_cfg = core.config.config.setdefault("api", {})
+        api, model = core.config.config["api"], core.config.config["model"]
         if was_chat_provider:
-            model_cfg["provider_id"] = ""
-            model_cfg["name"] = ""
-            if api_cfg.get("url") == removed.get("url"):
-                api_cfg["url"] = ""
-                api_cfg["key"] = ""
+            model.update(provider_id="", name="")
+            if api.get("url") == removed.get("url"):
+                api.update(url="", key="")
             self._router_origin = None
             self.connected = False
         if was_image_provider:
-            model_cfg["image_provider_id"] = ""
-            model_cfg["image_model"] = ""
+            model.update(image_provider_id="", image_model="")
 
-        self.save_providers(new_list)
+        self.save_providers([p for p in providers if p["id"] != provider_id])
         return True
 
     def update_model_settings(self, provider_id: str, model_id: str, settings: dict):
         providers = self.get_providers()
-        for p in providers:
-            if p["id"] == provider_id:
-                for m in p.get("models", []):
-                    if m.get("id") == model_id:
-                        if settings.get("is_image") and self.is_selected_model(model_id, provider_id):
-                            return None
-                        if settings.get("is_image") is False and self.is_selected_model(model_id, provider_id, image=True):
-                            return None
-                        settings = _model_option_updates(m, settings)
-                        for k, v in settings.items():
-                            if k != "id":
-                                m[k] = v
+        model = next((model for provider in providers if provider["id"] == provider_id
+                      for model in provider["models"] if model["id"] == model_id), None)
+        if model is None:
+            return None
+        if settings.get("is_image") and self.is_selected_model(model_id, provider_id):
+            raise ValueError("The default chat model cannot also be image-capable")
+        if settings.get("is_image") is False and self.is_selected_model(model_id, provider_id, image=True):
+            raise ValueError("A default image model must remain image-capable")
 
-                        # Only clear legacy global disable when explicitly re-enabling this model.
-                        # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-18 18:32 +08:00 harness:Antigravity
-                        if settings.get("enabled"):
-                            disabled = self.get_disabled_models()
-                            core.config.config.setdefault("model", {})["disabled_models"] = [
-                                name for name in disabled if name.casefold() != model_id.casefold()
-                            ]
-                        self.save_providers(providers)
-                        if "context_length" in settings and self.is_selected_model(model_id, provider_id):
-                            core.config.config["api"]["max_context"] = self.get_max_context(model_id)
-                            core.config.config.save()
-                        return m
-        return None
+        model.update({**_model_option_updates(model, settings), "id": model_id})
+        if settings.get("enabled"):
+            core.config.config["model"]["disabled_models"] = [
+                name for name in self.get_disabled_models() if name.casefold() != model_id.casefold()
+            ]
+        core.config.config["api"]["providers"] = providers
+        if self.is_selected_model(model_id, provider_id):
+            core.config.config["api"]["max_context"] = self.get_max_context(model_id)
+        core.config.config.save()
+        return model
 
     def detect_model_context(self, model_id: str):
         """Heuristic context length detection."""
         mid = str(model_id).lower()
         if "deepresearch" in mid or "30b" in mid:
             return 131072
-        if "qwen3.8-27b" in mid or "qwen3.8" in mid or "qwen2.5" in mid:
+        if "qwen3.8" in mid or "qwen2.5" in mid:
             return 180000
         if "gpt-4o" in mid or "o1" in mid or "o3" in mid:
             return 128000
@@ -1141,14 +996,13 @@ class APIClient():
     # -------------------
     # Helpers that gate concurrency
     # -------------------
+    def max_concurrent_requests(self) -> int:
+        if not core.config.get("core", "enable_concurrency", default=False):
+            return 1
+        return max(1, int(core.config.get("core", "concurrent_streams", default=2) or 1))
+
     def _get_request_gate(self):
-        limit = 1 # 1 = no concurrency
-        if core.config.get("core", "enable_concurrency", default=False):
-            # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-07 08:26 +08:00 harness:Codex
-            try:
-                limit = max(1, int(core.config.get("core", "concurrent_streams", default=2)))
-            except (TypeError, ValueError, OverflowError):
-                limit = 2
+        limit = self.max_concurrent_requests()
 
         # create the stream gate if it doesn't exist
         # or if the limit setting changed
@@ -1249,13 +1103,24 @@ class APIClient():
             "model": target_model,
             "messages": context,
             "stream": stream,
-            "temperature": kwargs.get("temperature", core.config.get("model", {}).get("temperature", 0.7)),
-            "max_completion_tokens": core.config.get("api", {}).get("max_output_tokens", 8192),
             "chat_template_kwargs": {
                 "enable_thinking": core.config.get("model", "enable_thinking", default=use_thinking)
             },
             "return_progress": True
         }
+
+        # Provider models own these parameters. without a number the host server
+        # decides; the hidden globals only cover legacy single-endpoint setups.
+        if model_entry:
+            temperature = _model_number(model_entry, "temperature", float)
+            max_output_tokens = _model_number(model_entry, "max_output_tokens")
+        else:
+            temperature = core.config.get("model", "temperature", default=0.7)
+            max_output_tokens = core.config.get("api", "max_output_tokens", default=8192)
+        if temperature is not None:
+            req["temperature"] = temperature
+        if max_output_tokens:
+            req["max_completion_tokens"] = max_output_tokens
 
         # add kwargs to the request
         for key, value in kwargs.items():
@@ -1265,55 +1130,14 @@ class APIClient():
             if value is None: continue
             req[key] = value
 
-        if model_entry:
-            # Provider models own these parameters. "default" sends no override,
-            # so the host server decides; the hidden globals only cover legacy
-            # single-endpoint setups with no provider model entry.
-            m_effort = str(model_entry.get("thinking_effort") or "default").strip()
-            if m_effort and m_effort.lower() != "default":
-                if m_effort.lower() == "none":
-                    req.pop("reasoning_effort", None)
-                    req.setdefault("chat_template_kwargs", {})["enable_thinking"] = False
-                else:
-                    req.setdefault("chat_template_kwargs", {})["enable_thinking"] = True
-                    if m_effort.isascii() and m_effort.isdecimal():
-                        req["reasoning_effort"] = int(m_effort)
-                    else:
-                        req["reasoning_effort"] = m_effort
-        else:
-            custom_effort = core.config.get("model", {}).get("custom_reasoning_effort")
-            reasoning_effort = core.config.get("model", {}).get("reasoning_effort")
-            effective_effort = custom_effort if (custom_effort and str(custom_effort).strip()) else reasoning_effort
-            if effective_effort and str(effective_effort).strip().lower() != "none":
-                eff_str = str(effective_effort).strip()
-                if eff_str.isdigit():
-                    req["reasoning_effort"] = int(eff_str)
-                else:
-                    req["reasoning_effort"] = eff_str
-
-        if model_entry and kwargs.get("temperature") is None:
-            model_temp = model_entry.get("temperature")
-            if model_temp in (None, "", "default"):
-                req.pop("temperature", None)
-            else:
-                try:
-                    temperature = float(model_temp)
-                    if 0.0 <= temperature <= 2.0:
-                        req["temperature"] = temperature
-                except (ValueError, TypeError):
-                    pass
-
-        if model_entry:
-            output_limit = model_entry.get("max_output_tokens")
-            if output_limit in (None, "", "default"):
-                req.pop("max_completion_tokens", None)
-            else:
-                try:
-                    output_limit = int(output_limit)
-                    if output_limit > 0:
-                        req["max_completion_tokens"] = output_limit
-                except (ValueError, TypeError):
-                    pass
+        effort = str((model_entry.get("thinking_effort") if model_entry else core.config.get("model", "reasoning_effort")) or "default")
+        if model_entry and effort == "none":
+            req.pop("reasoning_effort", None)
+            req["chat_template_kwargs"]["enable_thinking"] = False
+        elif effort not in ("default", "none"):
+            if model_entry:
+                req["chat_template_kwargs"]["enable_thinking"] = True
+            req["reasoning_effort"] = int(effort) if effort.isascii() and effort.isdecimal() else effort
 
         # allow inserting custom request fields (per-model, legacy fallback)
         custom_fields = model_entry.get("custom_fields") if model_entry else core.config.get("api", "custom_fields", default={})

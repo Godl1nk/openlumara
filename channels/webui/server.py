@@ -131,14 +131,10 @@ async def create_fastapi(channel):
             )
 
         # -- AI GENERATED CODE (Qwen3.8 Flash Next) :: (11-06-2026) harness:openlumara
-        # crucial endpoints are only for trusted callers unless they prove
-        # who they are with a real login: requests from outside loopback and
-        # the trusted_networks ranges are refused here even with auth
-        # disabled. uvicorn runs with proxy_headers=True +
-        # loopback proxy trust by default, so same-machine tunnels
-        # (cloudflared/Caddy/nginx) get their client IP rewritten from
-        # X-Forwarded-For and count as remote, while LAN hosts can never
-        # forge their way in through XFF. a local process can only ever
+        # crucial endpoints: refused to untrusted callers (even with auth disabled)
+        # unless they logged in. uvicorn's proxy_headers + forwarded_allow_ips=
+        # "127.0.0.1" rewrites client IP from XFF, so same-machine tunnels count
+        # as remote and LAN hosts can't forge XFF; a local process can only ever
         # forge itself INTO the trusted class, never a remote one out of it.
         if (
             request.url.path in ADMIN_ONLY_ENDPOINTS
@@ -257,11 +253,8 @@ async def create_fastapi(channel):
                     if not full_path.startswith(root_real + os.sep) or not os.path.isfile(full_path):
                         raise fastapi.HTTPException(status_code=404, detail="Asset not found")
                     # -- AI GENERATED CODE (Qwen3.8 Flash Next) :: (11-10-2026) harness:openlumara
-                    # no Cache-Control meant heuristic browser caching: an
-                    # edited asset could stay stale in the webview long past
-                    # a reload (the ?v= bump ritual). no-cache revalidates
-                    # every use; FileResponse's ETag/Last-Modified answer
-                    # with a cheap 304 while unchanged.
+                    # no-cache forces revalidation so edited assets never serve
+                    # stale; FileResponse's ETag answers with a cheap 304 otherwise.
                     if module_name == "stable_diffusion" and prefix in ("gen", "thumbs"):
                         cache_control = "private, max-age=31536000, immutable"
                     else:
@@ -286,9 +279,8 @@ async def create_fastapi(channel):
     def _ui_api_lookup(module_name, route_path, method):
         """resolve /api/ext/<module>/<path> to a bound handler.
         returns (handler, None) on success or (None, reason) on miss."""
-        # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-22 harness:Codex
-        wanted_path = str(route_path).strip("/").lower()
-        if module_name == "image_tools" and wanted_path in {"view", "list", "delete", "settings"}:
+        # older chats link their images under the module's previous name
+        if module_name == "image_tools":
             module_name = "stable_diffusion"
         module = channel.manager.modules.get(module_name)
         if module is None:
@@ -297,6 +289,7 @@ async def create_fastapi(channel):
         if not channel._ui_extension_enabled(module):
             return None, "webui extension disabled"
         
+        wanted_path = str(route_path).strip("/").lower()
         route_exists = False
         for klass in type(module).__mro__:
             for attr_name, attr in vars(klass).items():

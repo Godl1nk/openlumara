@@ -1292,75 +1292,6 @@ class ConfigStorageDict(core.storage.StorageDict):
 
 
 
-# -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-22 harness:Codex
-def _migrate_image_tools(raw_config):
-    modules = raw_config.get("modules", {})
-    enabled = modules.get("enabled", [])
-    settings = modules.get("settings", {})
-    # Preserve the Character-mode module allowlist as well as the default preload.
-    for section, key in ((raw_config.get("model", {}), "preloaded_modules"),
-                         (settings.get("characters", {}), "enabled_modules")):
-        names = section.get(key) or []
-        if any(str(name).strip().lower() == "image_tools" for name in names):
-            section[key] = list(dict.fromkeys(
-                "stable_diffusion" if str(name).strip().lower() == "image_tools" else name for name in names
-            ))
-    was_enabled = "image_tools" in enabled
-    if not was_enabled and "image_tools" not in settings:
-        return
-
-    previous = modules.setdefault("settings", {}).pop("image_tools", {})
-    settings = modules["settings"]
-    combined = settings.setdefault("stable_diffusion", {})
-    if "output_directory" in previous:
-        combined.setdefault("output_directory", previous["output_directory"])
-    if not was_enabled:
-        return
-
-    for field in ("enabled", "ask_before_generate", "approval_timeout", "endpoint", "quality",
-                  "openai_api_key", "openai_api_url", "openai_model"):
-        if field in previous:
-            combined.setdefault(field, previous[field])
-
-    use_previous_backend = "stable_diffusion" not in enabled or previous.get("generation") == "image_tools"
-    if "stable_diffusion" not in enabled and "enable_webui_extension" in previous:
-        combined.setdefault("enable_webui_extension", previous["enable_webui_extension"])
-    if use_previous_backend:
-        backend = previous.get("backend", "mock")
-        combined["backend"] = {"openai": "selected_provider", "sd_webui": "a1111"}.get(backend, "mock")
-        if backend == "sd_webui":
-            combined["URL"] = previous.get("sd_webui_url") or "http://127.0.0.1:7860"
-        if previous.get("generation") == "disabled":
-            combined["generation"] = "disabled"
-        model = raw_config.setdefault("model", {})
-        if backend == "openai" and previous.get("model") and not model.get("image_provider_id"):
-            model["image_model"] = previous["model"]
-    modules["enabled"] = list(dict.fromkeys("stable_diffusion" if name == "image_tools" else name for name in enabled))
-    modules["disabled"] = [name for name in modules.get("disabled", []) if name not in ("image_tools", "stable_diffusion")]
-
-
-# -- AI GENERATED CODE (GPT-6.2-Astra) :: 2026-11-30 13:31 +08:00 harness:Codex
-def _migrate_ui_settings(raw_config):
-    modules = raw_config.get("modules", {})
-    settings = modules.get("settings", {})
-    # -- AI GENERATED CODE (GPT-6) :: 2026-12-02 07:46 +08:00 harness:Codex
-    ui_settings = settings.get("ui", {})
-    if "enable_forms" in ui_settings:
-        ui_settings.setdefault("enable_wizards", ui_settings.pop("enable_forms"))
-    settings.pop("ask_user", None)
-    was_enabled = any(str(name).strip().lower() == "ask_user" for name in (modules.get("enabled") or []))
-    for section, key in ((modules, "enabled"), (raw_config.get("model", {}), "preloaded_modules"),
-                         (settings.get("characters", {}), "enabled_modules")):
-        names = section.get(key) or []
-        if any(str(name).strip().lower() == "ask_user" for name in names):
-            section[key] = list(dict.fromkeys(
-                "ui" if str(name).strip().lower() in ("ask_user", "ui") else name for name in names
-            ))
-    if modules.get("disabled"):
-        modules["disabled"] = [name for name in modules["disabled"]
-                               if str(name).strip().lower() != "ask_user" and not (was_enabled and name == "ui")]
-
-
 def load(file_path=None):
     """
     Load config file.
@@ -1389,20 +1320,6 @@ def load(file_path=None):
         user_before, user_inline = _extract_yaml_comments(raw_text)
 
     raw_config = dict(config) if config else {}
-    _migrate_image_tools(raw_config)
-    _migrate_ui_settings(raw_config)
-    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 19:10 +08:00 harness:Claude
-    raw_config.get("model", {}).pop("image_edit_model", None)
-    # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-25 07:32 +08:00 harness:Codex
-    webui = raw_config.get("channels", {}).get("settings", {}).get("webui", {})
-    if "extra_allowed_origins" in webui:
-        previous = webui.pop("extra_allowed_origins") or []
-        domains = webui.get("allowed_domains") or []
-        webui["allowed_domains"] = list(dict.fromkeys(
-            origin.strip()
-            for entries in (domains, previous) if isinstance(entries, list)
-            for origin in entries if isinstance(origin, str) and origin.strip()
-        ))
 
     enabled_channels = raw_config.get("channels", {}).get("enabled", [])
     if not enabled_channels and new_config:

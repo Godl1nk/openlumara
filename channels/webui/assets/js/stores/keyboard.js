@@ -141,7 +141,7 @@ KEYBOARD_STORE = {
             if (e.key === 'Backspace' || e.key === 'Delete') { this.clear(id); this.stopRecording(); return; }
 
             const combo = shortcutFromEvent(e);
-            if (!combo) return;
+            if (!combo) return;  
 
             this.assign(id, combo);
             this.stopRecording();

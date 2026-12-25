@@ -1,7 +1,9 @@
 # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 15:13 +08:00 harness:Antigravity
 """Staged HTTP file uploads for WebUI chat messages (avoids WebSocket frame limits and enables progress bars)."""
 
+import asyncio
 import os
+import pathlib
 import time
 import uuid
 
@@ -22,93 +24,65 @@ def _uploads_dir() -> str:
     return directory
 
 
-def _store(channel) -> dict[str, dict]:
-    store = getattr(channel, "_staged_uploads", None)
-    if store is None:
-        store = {}
-        channel._staged_uploads = store
-    return store
-
-
-def _remove_file_quiet(path: str):
-    if not path:
-        return
+def _remove_file(path: str):
     try:
         os.remove(path)
     except OSError:
         pass
 
 
+def _discard(channel, upload_id: str):
+    entry = channel.staged_uploads.pop(upload_id, None)
+    if entry:
+        _remove_file(entry["path"])
+
+
 def prune_uploads(channel):
-    store = _store(channel)
     cutoff = time.monotonic() - UPLOAD_TTL_SECONDS
-    for upload_id, entry in list(store.items()):
-        if entry.get("created_at", 0) < cutoff or not os.path.isfile(entry.get("path", "")):
-            _remove_file_quiet(entry.get("path", ""))
-            store.pop(upload_id, None)
+    for upload_id, entry in list(channel.staged_uploads.items()):
+        if entry["created_at"] < cutoff:
+            _discard(channel, upload_id)
 
 
 def cleanup_uploads(channel):
-    store = _store(channel)
-    for entry in list(store.values()):
-        _remove_file_quiet(entry.get("path", ""))
-    store.clear()
+    for upload_id in list(channel.staged_uploads):
+        _discard(channel, upload_id)
 
 
 def _unique_filename(existing: dict[str, bytes], raw_name: str) -> str:
-    if raw_name not in existing:
-        return raw_name
     stem, ext = os.path.splitext(raw_name)
-    counter = 2
-    while True:
-        candidate = f"{stem} ({counter}){ext}"
-        if candidate not in existing:
-            return candidate
+    name, counter = raw_name, 2
+    while name in existing:
+        name = f"{stem} ({counter}){ext}"
         counter += 1
+    return name
 
 
-def consume_uploads(channel, upload_ids: list) -> tuple[dict[str, bytes] | None, str | None]:
+async def consume_uploads(channel, upload_ids: list) -> tuple[dict[str, bytes] | None, str | None]:
     """Read and delete staged uploads by ID into a {filename: bytes} dict."""
     prune_uploads(channel)
-    store = _store(channel)
-    if not isinstance(upload_ids, list) or not upload_ids:
-        return None, None
-
-    cleaned_ids = [str(uid or "").strip() for uid in upload_ids if str(uid or "").strip()]
-    entries = []
-    for upload_id in cleaned_ids:
-        entry = store.get(upload_id)
-        if not entry or not os.path.isfile(entry.get("path", "")):
-            return None, "One or more uploaded files expired. Please re-attach and try again."
-        entries.append((upload_id, entry))
+    if any(upload_id not in channel.staged_uploads for upload_id in upload_ids):
+        return None, "One or more uploaded files expired. Please re-attach and try again."
 
     files_dict: dict[str, bytes] = {}
-    for upload_id, entry in entries:
-        path = entry["path"]
+    for upload_id in upload_ids:
+        entry = channel.staged_uploads[upload_id]
         try:
-            with open(path, "rb") as handle:
-                data = handle.read()
+            data = await asyncio.to_thread(pathlib.Path(entry["path"]).read_bytes)
         except OSError:
-            return None, f"Failed to read uploaded file '{entry.get('name', 'file')}'."
+            return None, f"Failed to read uploaded file '{entry['name']}'."
         finally:
-            _remove_file_quiet(path)
-            store.pop(upload_id, None)
-
-        name = _unique_filename(files_dict, entry.get("name") or "file")
-        files_dict[name] = data
+            _discard(channel, upload_id)
+        files_dict[_unique_filename(files_dict, entry["name"])] = data
 
     return files_dict, None
 
 
 def register(app, channel):
+    channel.staged_uploads = {}
     # Clear any orphan staged files left behind by an unclean process exit.
-    try:
-        upload_dir = _uploads_dir()
-        for fname in os.listdir(upload_dir):
-            if fname.endswith(".bin"):
-                _remove_file_quiet(os.path.join(upload_dir, fname))
-    except OSError:
-        pass
+    for leftover in pathlib.Path(_uploads_dir()).glob("*.bin"):
+        _remove_file(leftover)
 
     @app.post("/api/uploads")
     async def upload_staged_file(file: fastapi.UploadFile = fastapi.File(...)):
@@ -119,8 +93,7 @@ def register(app, channel):
             )
 
         prune_uploads(channel)
-        store = _store(channel)
-        if len(store) >= MAX_STAGED_FILES:
+        if len(channel.staged_uploads) >= MAX_STAGED_FILES:
             return fastapi.responses.JSONResponse(
                 status_code=429,
                 content=utils.api_result("Too many pending uploaded files. Send or remove some first.", False),
@@ -133,22 +106,11 @@ def register(app, channel):
 
         try:
             with open(dest_path, "wb") as out_handle:
-                while True:
-                    chunk = await file.read(STREAM_CHUNK_BYTES)
-                    if not chunk:
-                        break
+                while total_bytes <= MAX_UPLOAD_BYTES and (chunk := await file.read(STREAM_CHUNK_BYTES)):
                     total_bytes += len(chunk)
-                    if total_bytes > MAX_UPLOAD_BYTES:
-                        out_handle.close()
-                        _remove_file_quiet(dest_path)
-                        max_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
-                        return fastapi.responses.JSONResponse(
-                            status_code=413,
-                            content=utils.api_result(f"File '{safe_name}' exceeds the {max_mb} MB upload limit.", False),
-                        )
                     out_handle.write(chunk)
         except Exception as error:
-            _remove_file_quiet(dest_path)
+            _remove_file(dest_path)
             channel.log("webui", f"staged upload failed for '{safe_name}': {error}")
             return fastapi.responses.JSONResponse(
                 status_code=500,
@@ -157,20 +119,18 @@ def register(app, channel):
         finally:
             await file.close()
 
-        store[upload_id] = {
-            "id": upload_id,
-            "name": safe_name,
-            "path": dest_path,
-            "size": total_bytes,
-            "created_at": time.monotonic(),
-        }
+        if total_bytes > MAX_UPLOAD_BYTES:
+            _remove_file(dest_path)
+            max_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
+            return fastapi.responses.JSONResponse(
+                status_code=413,
+                content=utils.api_result(f"File '{safe_name}' exceeds the {max_mb} MB upload limit.", False),
+            )
+
+        channel.staged_uploads[upload_id] = {"name": safe_name, "path": dest_path, "created_at": time.monotonic()}
         return utils.api_result({"id": upload_id, "name": safe_name, "size": total_bytes}, True)
 
     @app.delete("/api/uploads/{upload_id}")
     async def delete_staged_file(upload_id: str):
-        cleaned = (upload_id or "").strip()
-        store = _store(channel)
-        entry = store.pop(cleaned, None)
-        if entry:
-            _remove_file_quiet(entry.get("path", ""))
-        return utils.api_result({"id": cleaned, "deleted": bool(entry)}, True)
+        _discard(channel, upload_id)
+        return utils.api_result({"id": upload_id})

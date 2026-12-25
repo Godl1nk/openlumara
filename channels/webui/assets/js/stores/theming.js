@@ -1,10 +1,4 @@
 // -- AI GENERATED CODE (GPT-6) :: 2026-11-21 16:39:24 +08:00 harness:Codex
-// renamed families: keep saved selections pointing at the new name
-const THEME_ALIASES = {
-    'pro-test': 'effects-hanami',
-    'effects-sakura': 'effects-hanami',
-};
-
 THEME_STORE = {
     family: localStorage.getItem('themeFamily') || 'pro-oled',
     mode: localStorage.getItem('themeMode') || 'dark',
@@ -13,19 +7,11 @@ THEME_STORE = {
     themeCssStatus: {},
 
     async init() {
-        // a renamed theme must not silently fall back to the base palette
-        if (THEME_ALIASES[this.family]) {
-            this.family = THEME_ALIASES[this.family];
-            localStorage.setItem('themeFamily', this.family);
-        }
+        await this.refreshThemeList();
 
-        const list = await this.refreshThemeList();
-
-        // the saved family may have been removed by an update: fall back
-        // instead of leaving the page on bare base variables
-        if (list && list.length && !list.some((t) => t.name === this.family)) {
+        // the saved family may have been removed by an update
+        if (this.themeList.length && !this.themeList.some(theme => theme.name === this.family)) {
             this.family = 'monochrome';
-            localStorage.setItem('themeFamily', this.family);
         }
 
         await this.loadThemeFamily('base');
@@ -33,14 +19,10 @@ THEME_STORE = {
         this.apply(this.family, this.mode);
     },
 
-    // Re-fetch the available families. The settings modal calls this on open so
-    // themes added by an update show up without a full page reload.
+    // the settings call this too: an update can add themes
     async refreshThemeList() {
         try {
-            const response = await fetch('/api/themes', { cache: 'no-store' });
-            if (!response.ok) return this.themeList;
-            this.themeList = await response.json();
-            return this.themeList;
+            this.themeList = await (await fetch('/api/themes')).json();
         } catch (e) {
             console.error('Failed to load themes:', e);
         }
