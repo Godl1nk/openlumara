@@ -5,15 +5,17 @@
 
 <p align="center">Your own AI workspace: chat, documents, research, charts and coding,<br>running on your own computer with the models you choose.</p>
 
+<p align="center"><strong>All credit goes to the original <a href="https://github.com/Rose22/openlumara">OpenLumara</a> by Rose22.</strong><br>
+Aegis is a personal fork built on top of their work.</p>
+
 ![The Aegis welcome page, with a golden helmet, the chat list and the message box](.github/images/welcome.webp)
 
 Aegis works with any OpenAI-compatible server: `llama.cpp`, `llama-swap`, `ollama`, `vllm`, or a
 cloud provider. It is made for local models first, so it keeps its instructions and tool list short
 and leaves the context for your work.
 
-> Aegis is a fork of [OpenLumara](https://github.com/Rose22/openlumara) by Rose22. The core, the
-> channels and most of the code are their work. The folder, settings and module names still say
-> `openlumara`, so existing installs and scripts keep working.
+> The folder, settings and module names still say `openlumara`, so existing installs and scripts
+> keep working.
 
 ## What it can do
 
