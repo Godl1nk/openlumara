@@ -52,33 +52,16 @@
             for (const link of pages.querySelectorAll("a[href]")) link.removeAttribute("href");
             normalizeTables(pages);
 
-            let lastClientWidth = 0;
+            let fittedWidth = 0;
             const fit = () => {
-                lastClientWidth = document.documentElement.clientWidth;
-                const available = Math.max(240, lastClientWidth - 28);
+                if (fittedWidth === document.documentElement.clientWidth) return;
+                fittedWidth = document.documentElement.clientWidth;
                 for (const page of sections) {
-                    page.style.zoom = "1";
-                    const pageWidth = Math.max(1, page.offsetWidth);
-                    page.style.zoom = String(Math.min(1, available / pageWidth));
+                    page.style.zoom = 1;
+                    page.style.zoom = Math.min(1, Math.max(240, fittedWidth - 28) / page.offsetWidth);
                 }
             };
-
-            let pendingFrame = 0;
-            const scheduleFit = () => {
-                if (pendingFrame) return;
-                pendingFrame = requestAnimationFrame(() => {
-                    pendingFrame = 0;
-                    fit();
-                });
-            };
-            window.addEventListener("resize", scheduleFit);
-            if (typeof ResizeObserver === "function") {
-                new ResizeObserver(() => {
-                    if (document.documentElement.clientWidth !== lastClientWidth) scheduleFit();
-                }).observe(document.documentElement);
-            }
-            fit();
-            scheduleFit();
+            new ResizeObserver(fit).observe(document.documentElement);
             ok = sections.length > 0;
         } catch {
             pages.replaceChildren();

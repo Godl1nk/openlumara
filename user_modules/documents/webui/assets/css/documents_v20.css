@@ -690,8 +690,7 @@
 
 /* Chat AI-generated/edited file cards & inline charts */
 #messages .turn:has(.docs-output-row) {
-    content-visibility: visible !important;
-    contain-intrinsic-size: none !important;
+    content-visibility: visible;
 }
 /* -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 20:55 +08:00 harness:Claude
    the row sits in the message's column flex (chat/message_timestamp.html slot); stretch keeps it message-wide */
@@ -812,12 +811,6 @@
     font-weight: 700;
 }
 
-@media (max-width: 900px) {
-    #messages .turn {
-        content-visibility: visible !important;
-        contain-intrinsic-size: none !important;
-    }
-}
 @media (max-width: 720px) {
     .modal.docs-modal {
         width: 100%;

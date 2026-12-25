@@ -2,8 +2,6 @@
 """Create, preview, iterate and version live HTML, SVG, Mermaid, Markdown and Code artifacts."""
 
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
-from functools import partial
 from importlib import reload
 from urllib.parse import quote
 
@@ -15,9 +13,8 @@ import core
 
 from . import store
 
-store = reload(store)
-
-DEFAULT_MAX_KB = getattr(store, "DEFAULT_MAX_KB", 512)
+reload(store)
+ArtifactError = store.ArtifactError
 
 # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 12:40 +08:00 harness:Claude
 # the original OpenLumara wraps every answer in JSON: let whole responses, such as files, through as they are
@@ -27,11 +24,25 @@ if not hasattr(webui_utils, "wrap_in_json"):
         answer if isinstance(answer, Response) else webui_utils.wrap_in_json(answer, success))
 
 
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 20:05 +08:00 harness:Claude
+def page_route(name, method="GET"):
+    """An admin-only address for the page. The handler gets what was sent as one dict; an ArtifactError becomes the answer."""
+    def register(handler):
+        @webui.route(name, method=method, admin_only=True)
+        async def answer(self, body=None, query=None):
+            try:
+                result = await handler(self, {**(query or {}), **(body or {})})
+                return result if isinstance(result, Response) else self.result(result)
+            except ArtifactError as error:
+                return self.result(str(error), success=False)
+        return answer
+    return register
+
+
 class Artifacts(core.module.Module):
     """Render live interactive HTML, SVG, Mermaid diagrams, Markdown and Code artifacts."""
 
     category = "utilities"
-    dependencies = []
     settings = {
         "max_size_kb": {
             "default": 512,
@@ -39,49 +50,19 @@ class Artifacts(core.module.Module):
         },
     }
 
-    def _max_bytes(self):
-        try:
-            configured = int(self.config.get("max_size_kb") or DEFAULT_MAX_KB)
-        except (TypeError, ValueError):
-            configured = DEFAULT_MAX_KB
-        return max(64, min(4096, configured)) * 1024
-
     async def on_ready(self):
-        max_bytes = self._max_bytes()
-        if getattr(self, "_worker", None):
-            if getattr(self, "store", None):
-                self.store.max_bytes = max_bytes
-            return
-        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="artifacts")
-        try:
-            self.store = await self._run(store.ArtifactStore, core.get_data_path("artifacts"), max_bytes)
-        except BaseException:
-            await self.on_shutdown()
-            raise
-
-    async def on_shutdown(self):
-        worker = getattr(self, "_worker", None)
-        self._worker = None
-        if worker:
-            await asyncio.to_thread(worker.shutdown, cancel_futures=True)
-
-    async def _run(self, operation, *args, **kwargs):
-        if not getattr(self, "_worker", None):
-            raise store.ArtifactError("The Artifacts module is unavailable.")
-        return await asyncio.get_running_loop().run_in_executor(
-            self._worker, partial(operation, *args, **kwargs)
-        )
+        kilobytes = max(64, min(4096, int(self.config.get("max_size_kb") or 512)))
+        self.store = await asyncio.to_thread(store.ArtifactStore, core.get_data_path("artifacts"), kilobytes * 1024)
 
     async def _result(self, operation, *args, **kwargs):
         try:
-            return self.result(await self._run(operation, *args, **kwargs))
-        except store.ArtifactError as error:
+            return self.result(await asyncio.to_thread(operation, *args, **kwargs))
+        except ArtifactError as error:
             return self.result(str(error), success=False)
 
-    async def _save_tool_output(self, operation, *args, **kwargs):
-        channel = getattr(self, "channel", None)
-        kwargs["publish"] = getattr(channel, "name", None) == "webui"
-        return await self._result(operation, *args, **kwargs)
+    @property
+    def _in_webui(self):
+        return bool(self.channel) and self.channel.name == "webui"
 
     async def on_system_prompt(self):
         return (
@@ -104,69 +85,47 @@ class Artifacts(core.module.Module):
     @core.module.tool
     async def create(self, title: str, kind: str, content: str, language: str = ""):
         """Create live artifact and post interactive chat card. kind: html, svg, mermaid, markdown, code."""
-        self.store.max_bytes = self._max_bytes()
-        return await self._save_tool_output(self.store.create, title, kind, content, language=language)
+        return await self._result(self.store.create, title, kind, content, language, publish=self._in_webui)
 
     @core.module.tool
     async def update(self, artifact_id: str, revision: int, content: str = "",
                      find: str = "", replace: str = "", title: str = ""):
         """Update artifact at current revision (full content or surgical find+replace) and post updated chat card."""
-        self.store.max_bytes = self._max_bytes()
-        return await self._save_tool_output(
-            self.store.update, artifact_id, revision, content=content, find=find, replace=replace, title=title
-        )
-
-    @webui.route("list", admin_only=True)
-    async def _route_list(self, body=None, query=None):
-        query = query or {}
-        return await self._result(self.store.list, query.get("query", ""), query.get("kind", ""), query.get("offset", 0))
-
-    @webui.route("open", admin_only=True)
-    async def _route_open(self, body=None, query=None):
-        query = query or {}
-        return await self._result(self.store.get, query.get("id"), query.get("published_revision", 0))
-
-    @webui.route("revisions", admin_only=True)
-    async def _route_revisions(self, body=None, query=None):
-        query = query or {}
-        return await self._result(self.store.revisions, query.get("id"))
-
-    @webui.route("update", method="POST", admin_only=True)
-    async def _route_update(self, body=None, query=None):
-        body = body if isinstance(body, dict) else {}
-        self.store.max_bytes = self._max_bytes()
         return await self._result(
-            self.store.update, body.get("id"), body.get("revision"),
-            content=body.get("content", ""), find=body.get("find", ""),
-            replace=body.get("replace", ""), title=body.get("title", ""),
-        )
+            self.store.update, artifact_id, revision, content, find, replace, title, publish=self._in_webui)
 
-    @webui.route("rename", method="POST", admin_only=True)
-    async def _route_rename(self, body=None, query=None):
-        body = body if isinstance(body, dict) else {}
-        return await self._result(self.store.rename, body.get("id"), body.get("revision"), body.get("title"))
+    @page_route("list")
+    def _list(self, sent):
+        return asyncio.to_thread(self.store.list, sent.get("query"), offset=sent.get("offset", 0))
 
-    @webui.route("restore", method="POST", admin_only=True)
-    async def _route_restore(self, body=None, query=None):
-        body = body if isinstance(body, dict) else {}
-        return await self._result(
-            self.store.restore, body.get("id"), body.get("revision"), body.get("target_revision")
-        )
+    @page_route("open")
+    def _open(self, sent):
+        return asyncio.to_thread(self.store.get, sent.get("id"), sent.get("published_revision", 0))
 
-    @webui.route("remove", method="POST", admin_only=True)
-    async def _route_remove(self, body=None, query=None):
-        body = body if isinstance(body, dict) else {}
-        return await self._result(self.store.remove, body.get("id"), body.get("revision"))
+    @page_route("revisions")
+    def _revisions(self, sent):
+        return asyncio.to_thread(self.store.revisions, sent.get("id"))
 
-    @webui.route("download", admin_only=True)
-    async def _route_download(self, body=None, query=None):
-        query = query or {}
-        try:
-            name, media_type, content = await self._run(
-                self.store.download, query.get("id"), query.get("published_revision", 0)
-            )
-        except store.ArtifactError as error:
-            return self.result(str(error), success=False)
+    @page_route("update", method="POST")
+    def _update(self, sent):
+        return asyncio.to_thread(self.store.update, sent.get("id"), sent.get("revision"), sent.get("content"))
+
+    @page_route("rename", method="POST")
+    def _rename(self, sent):
+        return asyncio.to_thread(self.store.rename, sent.get("id"), sent.get("revision"), sent.get("title"))
+
+    @page_route("restore", method="POST")
+    def _restore(self, sent):
+        return asyncio.to_thread(self.store.restore, sent.get("id"), sent.get("revision"), sent.get("target_revision"))
+
+    @page_route("remove", method="POST")
+    def _remove(self, sent):
+        return asyncio.to_thread(self.store.remove, sent.get("id"), sent.get("revision"))
+
+    @page_route("download")
+    async def _download(self, sent):
+        name, media_type, content = await asyncio.to_thread(
+            self.store.download, sent.get("id"), sent.get("published_revision", 0))
         return Response(content, media_type=media_type, headers={
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",

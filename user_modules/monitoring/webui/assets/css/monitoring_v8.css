@@ -312,8 +312,6 @@ html[data-theme-mode="light"] .monitor-page { --terminal: color-mix(in srgb, #0a
     border-bottom: 1px solid var(--line-soft);
 }
 .monitor-spark path { fill: var(--terminal); }
-.monitor-spark[data-severity="warm"] path { fill: var(--warm); }
-.monitor-spark[data-severity="hot"] path { fill: var(--hot); }
 
 /* Segmented terminal LED progress bars */
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 16:20 +08:00 harness:Claude */
@@ -575,18 +573,6 @@ html[data-theme-mode="light"] .monitor-page { --terminal: color-mix(in srgb, #0a
 .monitor-page [data-severity="hot"], .monitor-page [data-status="error"] { color: var(--hot); }
 .monitor-page [data-status="ok"] { color: var(--terminal); }
 .monitor-page [data-status="cancelled"] { color: var(--muted); }
-
-/* Settings modal collector token form */
-.monitor-token-form { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; margin: 8px 0; }
-.monitor-token-form label { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
-.monitor-token-form :is(input, button) {
-    padding: 6px 8px; border: 1px solid var(--border-color); border-radius: var(--radius-sm, 3px);
-    background: var(--bg-primary); color: var(--text-primary); font: inherit;
-}
-.monitor-token-form input { min-width: 0; width: 100%; }
-.monitor-token-form button { cursor: pointer; }
-.monitor-token-form [role="status"] { flex-basis: 100%; color: var(--text-secondary); }
-.monitor-token-form [role="status"]:empty { display: none; }
 
 /* Responsive container breakpoints */
 @container (max-width: 1120px) {

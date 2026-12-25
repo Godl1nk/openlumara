@@ -4,7 +4,7 @@
     const documentLink = /^#documents\/([a-f0-9]{32})(?:\/([1-9][0-9]{0,8}))?$/;
     const passageLink = /^#documents\/([a-f0-9]{8,32})(?:\/p?([1-9][0-9]{0,8}))?$/;
     const attachmentMarker = /^OpenLumara document ([a-f0-9]{32}) \| ([^\n]+)\n/;
-    const defaultFileLimit = 32 * 1024 * 1024;
+    const outputTools = new Set(["documents_create", "documents_edit", "documents_chart"]);
     const windowSize = 24;
     const textWindowSize = 5000;
     const maxConcurrentPageFetches = 3;
@@ -17,6 +17,7 @@
     const phoneWidth = 720;
     const url = (route, params = {}) => prefix + route + "?" + new URLSearchParams(params);
     const message = error => typeof error === "string" ? error : error?.message || "The document request failed.";
+    const versionOf = ({id, revision, published_revision = 0}) => ({id, revision, published_revision});
     const typeLabel = extension => ({
         docx: "WORD",
         xlsx: "XLSX",
@@ -49,13 +50,8 @@
     const savePrefs = changes => {
         try { localStorage.setItem(prefsKey, JSON.stringify({...readPrefs(), ...changes})); } catch { /* storage is off */ }
     };
-    const fileExtension = name => {
-        const dot = String(name || "").lastIndexOf(".");
-        return dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
-    };
-
-    async function fileResponse(route, params, signal) {
-        const response = await fetch(url(route, params), {signal});
+    async function fileResponse(route, params, options) {
+        const response = await fetch(url(route, params), options);
         if (response.headers.get("content-type")?.includes("application/json")) {
             const result = await response.json();
             const detail = result.data ?? result.detail;
@@ -223,15 +219,16 @@
 
     const requestedImages = new Set();
 
-    async function downloadFile(id, name, publishedRevision = 0, original = false) {
-        const blob = await fileResponse("download", {
-            id, original: original ? 1 : 0, published_revision: publishedRevision,
-        });
+    function saveBlob(blob, name) {
         const link = document.createElement("a");
         link.href = URL.createObjectURL(blob);
         link.download = name;
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+    }
+
+    async function downloadFile(id, name, publishedRevision = 0, original = false) {
+        saveBlob(await fileResponse("download", {id, original: original ? 1 : 0, published_revision: publishedRevision}), name);
     }
 
     function fileBase64(file) {
@@ -244,27 +241,21 @@
     }
 
     function openHash() {
-        const documents = window.Alpine?.store("documents");
-        if (window.ADMIN_SETTINGS_DISABLED || !documents) return;
+        if (window.ADMIN_SETTINGS_DISABLED) return;
+        const documents = Alpine.store("documents");
         const match = location.hash.match(documentLink);
         if (match) documents.open(match[1], Number(match[2] || 0));
         else if (passageLink.test(location.hash)) documents.openPassage(readPassage(location.hash));
     }
 
     const wordAssets = location.origin + "/ext-assets/documents/vendor/";
-    const wordScriptPaths = ["jszip-3.10.1.min.js", "docx-preview-0.4.1.min.js", "word-preview.js"]
-        .map(file => wordAssets + file);
-    const wordScriptUrls = [
-        wordAssets + "jszip-3.10.1.min.js",
-        wordAssets + "docx-preview-0.4.1.min.js",
-        wordAssets + "word-preview.js?v=6",
-    ];
+    const wordScripts = ["jszip-3.10.1.min.js", "docx-preview-0.4.1.min.js", "word-preview-v2.js"].map(file => wordAssets + file);
     const wordFrame = '<!doctype html><html lang="en"><meta charset="utf-8">' +
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src ' +
-        wordScriptPaths.join(" ") + '; img-src data: blob:; font-src data: blob:; style-src \'unsafe-inline\'; ' +
+        wordScripts.join(" ") + '; img-src data: blob:; font-src data: blob:; style-src \'unsafe-inline\'; ' +
         'base-uri \'none\'; form-action \'none\'">' +
         '<style>html,body{margin:0;color-scheme:light;overflow-x:auto}#pages{padding:16px 0}.docs-paper-wrapper{background:transparent!important;padding:0!important;align-items:center!important}section.docs-paper{overflow:hidden!important;box-sizing:border-box!important}section.docs-paper table{float:none!important;clear:both!important;max-width:100%!important;margin-left:auto!important;margin-right:auto!important}section.docs-paper p,section.docs-paper h1,section.docs-paper h2,section.docs-paper h3{clear:both}section.docs-paper p,section.docs-paper span{overflow-wrap:break-word}</style>' +
-        wordScriptUrls.map(source => '<script defer src="' + source + '"></script>').join("") + '<main id="pages"></main>';
+        wordScripts.map(source => `<script defer src="${source}?v=7"></script>`).join("") + '<main id="pages"></main>';
 
     document.addEventListener("alpine:init", () => {
         Alpine.store("documents", {
@@ -312,11 +303,11 @@
             imageUrls: {},
             // The API needs a header that <img src> cannot send, so images load through fetch.
             imageUrl(file) {
-                const {id, revision, published_revision: publishedRevision = 0} = file;
-                const key = `${id}:${revision}:${publishedRevision}`;
+                const version = versionOf(file);
+                const key = Object.values(version).join(":");
                 if (!requestedImages.has(key)) {
                     requestedImages.add(key);
-                    fileResponse("download", {id, revision, published_revision: publishedRevision}).then(blob => {
+                    fileResponse("download", version).then(blob => {
                         this.imageUrls = {...this.imageUrls, [key]: URL.createObjectURL(blob)};
                     }).catch(() => requestedImages.delete(key));
                 }
@@ -327,8 +318,9 @@
                 for (const block of Array.isArray(blocks) ? blocks : []) {
                     const match = block?.type === "text" && typeof block.text === "string" && block.text.match(attachmentMarker);
                     if (match) {
-                        const ext = fileExtension(match[2]);
-                        linked.set(match[1], {id: match[1], name: match[2], extension: ext, label: typeLabel(ext)});
+                        const [, id, name] = match;
+                        const extension = name.split(".").pop().toLowerCase();
+                        linked.set(id, {id, name, extension, label: typeLabel(extension)});
                     }
                 }
                 return [...linked.values()];
@@ -339,13 +331,10 @@
                 for (const step of turn.steps ?? []) {
                     for (const tool of step.tool_calls ?? []) {
                         const name = toolDisplayName(tool);
-                        if (name !== "documents_create" && name !== "documents_edit" && name !== "documents_chart") continue;
+                        if (!outputTools.has(name)) continue;
                         const result = toolResponse(tool);
-                        const file = result?.content;
-                        if (result?.status !== "success" || typeof file?.link !== "string" ||
-                            typeof file.name !== "string" || typeof file.extension !== "string") continue;
-                        const link = file.link.match(documentLink);
-                        if (!link?.[2] || link[1] !== file.id || Number(link[2]) !== file.published_revision) continue;
+                        const file = result?.status === "success" && result.content;
+                        if (!file?.published_revision) continue;
                         files.set(file.link, {
                             ...file, label: name === "documents_chart" ? "CHART" : typeLabel(file.extension),
                         });
@@ -404,10 +393,7 @@
                 async sendWordBytes(frame, file) {
                     const {signal} = controller;
                     try {
-                        const blob = await fileResponse("download", {
-                            id: file.id, revision: file.revision,
-                            published_revision: file.published_revision || 0,
-                        }, signal);
+                        const blob = await fileResponse("download", versionOf(file), {signal});
                         const bytes = await blob.arrayBuffer();
                         if (!signal.aborted && frame.contentWindow) {
                             frame.contentWindow.postMessage({type: "documents-word-open", bytes}, "*", [bytes]);
@@ -424,7 +410,6 @@
             let resizeObserver = null;
             let scrollRaf = 0;
             let noticeTimer = 0;
-            let activePageFetches = 0;
             let pageFetchController = new AbortController();
             let pageCacheKey = "";
             const cachedPageUrls = new Map();
@@ -477,22 +462,17 @@
                 working: false,
                 loadingList: false,
                 loadingView: false,
-                wordLayout: true,
-                xlsxPages: false,
+                pagesShown: true,
                 rawView: false,
                 pdfZoom: 100,
                 dragging: false,
                 dragDepth: 0,
                 disposed: false,
-                maxBytes: defaultFileLimit,
+                maxBytes: Infinity,
                 listRequest: 0,
                 viewRequest: 0,
 
                 init() {
-                    const configuredMb = Number(this.$el.dataset.maxMb);
-                    if (Number.isFinite(configuredMb) && configuredMb >= 1) {
-                        this.maxBytes = Math.min(256, Math.trunc(configuredMb)) * 1024 * 1024;
-                    }
                     this.$watch("$store.documents.requested", requested => {
                         if (requested) this.openRequested(requested);
                     });
@@ -547,23 +527,16 @@
                     this.viewRequest++;
                     this.disconnectObservers();
                     this.clearPageCache();
-                    if (window.Alpine?.store("documents")) Alpine.store("documents").requested = null;
+                    Alpine.store("documents").requested = null;
                     if (location.hash.startsWith("#documents/")) history.replaceState(null, "", location.pathname + location.search);
                 },
 
                 disconnectObservers() {
-                    if (pageObserver) {
-                        pageObserver.disconnect();
-                        pageObserver = null;
-                    }
-                    if (resizeObserver) {
-                        resizeObserver.disconnect();
-                        resizeObserver = null;
-                    }
-                    if (scrollRaf) {
-                        cancelAnimationFrame(scrollRaf);
-                        scrollRaf = 0;
-                    }
+                    pageObserver?.disconnect();
+                    resizeObserver?.disconnect();
+                    resizeObserver = null;
+                    cancelAnimationFrame(scrollRaf);
+                    scrollRaf = 0;
                 },
 
                 clearPageCache() {
@@ -575,7 +548,6 @@
                     pageLayers.clear();
                     pageMarks.clear();
                     CSS.highlights?.delete("docs-hit");
-                    activePageFetches = 0;
                     pageCacheKey = "";
                     for (const blobUrl of cachedPageUrls.values()) {
                         URL.revokeObjectURL(blobUrl);
@@ -616,8 +588,7 @@
                 },
 
                 changeKind() {
-                    this.selectMode = false;
-                    this.selectedIds = [];
+                    this.stopSelecting();
                     this.documents = [];
                     this.loadLibrary();
                 },
@@ -633,16 +604,12 @@
                     return this.folder === noFolder ? "" : this.folder;
                 },
 
-                async moveFiles(ids, folder) {
-                    if (folder === null || this.working || !ids.length) return;
+                // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 20:05 +08:00 harness:Claude
+                async work(action) {
+                    if (this.working) return;
                     this.working = true;
                     try {
-                        const {moved, folder: name} = await simpleApiPost(prefix + "move", {ids, folder});
-                        this.selectMode = false;
-                        this.selectedIds = [];
-                        await this.loadLibrary();
-                        const what = moved === 1 ? "1 file" : `${moved} files`;
-                        this.status(name ? `Moved ${what} to ${name}.` : `Took ${what} out of the folder.`);
+                        await action();
                     } catch (error) {
                         this.status(message(error), true);
                     } finally {
@@ -650,18 +617,23 @@
                     }
                 },
 
-                async renameFolder(name, newName) {
-                    if (newName === null || newName === name || this.working) return;
-                    this.working = true;
-                    try {
-                        const {folder} = await simpleApiPost(prefix + "rename_folder", {folder: name, name: newName});
-                        this.folder = folder;
+                moveFiles(ids, folder) {
+                    if (folder === null) return;
+                    this.work(async () => {
+                        const {moved, folder: name} = await simpleApiPost(prefix + "move", {ids, folder});
+                        this.stopSelecting();
                         await this.loadLibrary();
-                    } catch (error) {
-                        this.status(message(error), true);
-                    } finally {
-                        this.working = false;
-                    }
+                        const what = moved === 1 ? "1 file" : `${moved} files`;
+                        this.status(name ? `Moved ${what} to ${name}.` : `Took ${what} out of the folder.`);
+                    });
+                },
+
+                renameFolder(folder, name) {
+                    if (name === null || name === folder) return;
+                    this.work(async () => {
+                        this.folder = (await simpleApiPost(prefix + "rename_folder", {folder, name})).folder;
+                        await this.loadLibrary();
+                    });
                 },
 
                 askFolderName(current = "") {
@@ -720,20 +692,14 @@
                     event.preventDefault();
                 },
 
-                toggleSelectMode() {
-                    this.selectMode = !this.selectMode;
-                    if (!this.selectMode) {
-                        this.selectedIds = [];
-                        this.lastSelectedIndex = -1;
-                    }
+                stopSelecting() {
+                    this.selectMode = false;
+                    this.selectedIds = [];
+                    this.lastSelectedIndex = -1;
                 },
 
                 toggleSelectAll() {
-                    if (this.allVisibleSelected) {
-                        this.selectedIds = [];
-                    } else {
-                        this.selectedIds = this.documents.map(doc => doc.id);
-                    }
+                    this.selectedIds = this.allVisibleSelected ? [] : this.documents.map(doc => doc.id);
                 },
 
                 onFileClick(doc, index, event) {
@@ -742,19 +708,15 @@
                         Alpine.store("artifacts").open(doc.id);
                         return;
                     }
-                    const modifier = Boolean(event?.ctrlKey || event?.metaKey || event?.shiftKey);
-                    if (!this.selectMode && !modifier) {
+                    if (!this.selectMode && !(event?.ctrlKey || event?.metaKey || event?.shiftKey)) {
                         if (this.discardEdit()) this.openDocument(doc.id, 1, 0);
                         return;
                     }
-                    if (!this.selectMode) this.selectMode = true;
-                    const list = this.documents;
-                    if (event?.shiftKey && this.lastSelectedIndex >= 0 && this.lastSelectedIndex < list.length) {
-                        const start = Math.min(this.lastSelectedIndex, index);
-                        const end = Math.max(this.lastSelectedIndex, index);
-                        const next = new Set(this.selectedIds);
-                        for (let i = start; i <= end; i++) next.add(list[i].id);
-                        this.selectedIds = [...next];
+                    this.selectMode = true;
+                    if (event?.shiftKey && this.lastSelectedIndex >= 0) {
+                        const [start, end] = [this.lastSelectedIndex, index].sort((one, other) => one - other);
+                        const between = this.documents.slice(start, end + 1).map(file => file.id);
+                        this.selectedIds = [...new Set([...this.selectedIds, ...between])];
                     } else {
                         this.selectedIds = this.selectedIds.includes(doc.id)
                             ? this.selectedIds.filter(id => id !== doc.id)
@@ -772,10 +734,7 @@
                 },
 
                 get showingOfficePdf() {
-                    if (!this.view || !(this.view.pdf_pages > 0)) return false;
-                    if (this.view.extension === "docx" || this.view.extension === "pptx") return this.wordLayout;
-                    if (this.view.extension === "xlsx") return this.xlsxPages;
-                    return false;
+                    return this.view?.pdf_pages > 0 && this.pagesShown;
                 },
 
                 get showingPdfPages() {
@@ -811,7 +770,7 @@
                 },
 
                 get showingWordPages() {
-                    return this.view?.extension === "docx" && this.wordLayout && !(this.view.pdf_pages > 0);
+                    return this.view?.extension === "docx" && this.pagesShown && !(this.view.pdf_pages > 0);
                 },
 
                 get pageMargins() {
@@ -932,42 +891,23 @@
                     }
                 },
 
-                setWordLayout(showPages) {
+                showPages(shown) {
                     this.status();
                     this.closeMatches();
-                    this.wordLayout = showPages;
-                    if (showPages) {
-                        this.$nextTick(() => this.setupPdfPages(this.currentPdfPage));
-                    } else if (pageObserver) {
-                        pageObserver.disconnect();
-                        pageObserver = null;
-                    }
-                },
-
-                setXlsxPages(showPages) {
-                    if (this.xlsxPages === showPages) return;
-                    this.status();
-                    this.closeMatches();
-                    this.xlsxPages = showPages;
-                    if (showPages) {
-                        this.$nextTick(() => this.setupPdfPages(this.currentPdfPage));
-                    } else if (pageObserver) {
-                        pageObserver.disconnect();
-                        pageObserver = null;
-                    }
+                    this.pagesShown = shown;
                 },
 
                 setupPdfPages(targetPage = 1) {
                     if (!this.showingPdfPages || this.disposed) return;
                     const preview = this.$refs.preview;
                     if (!preview) return;
-                    const cacheKey = `${this.view.id}:${this.view.revision}:${this.view.published_revision || 0}`;
+                    const cacheKey = Object.values(versionOf(this.view)).join(":");
                     if (cacheKey !== pageCacheKey) {
                         this.clearPageCache();
                         pageCacheKey = cacheKey;
                     }
                     this.previewWidth = preview.clientWidth || 780;
-                    if (!resizeObserver && typeof ResizeObserver === "function") {
+                    if (!resizeObserver) {
                         resizeObserver = new ResizeObserver(() => {
                             const width = preview.clientWidth;
                             if (width > 120 && Math.abs(width - this.previewWidth) > 2) {
@@ -976,7 +916,7 @@
                         });
                         resizeObserver.observe(preview);
                     }
-                    if (pageObserver) pageObserver.disconnect();
+                    pageObserver?.disconnect();
                     const pageNodes = preview.querySelectorAll("[data-pdf-page]");
                     if (!pageNodes.length && this.totalPdfPages > 0) {
                         requestAnimationFrame(() => this.setupPdfPages(targetPage));
@@ -1006,11 +946,11 @@
                 },
 
                 queuePageLoad(pageNumber) {
-                    if (!this.showingPdfPages || this.disposed) return;
-                    if (pageNumber < 1 || pageNumber > this.totalPdfPages) return;
-                    if (loadingPages.has(pageNumber)) return;
-                    if (cachedPageUrls.has(pageNumber)) this.loadLayer(pageNumber);
-                    if (cachedPageUrls.has(pageNumber) && (sharpPages.has(pageNumber) || !this.needsSharp(pageNumber))) return;
+                    if (!this.showingPdfPages || loadingPages.has(pageNumber)) return;
+                    if (cachedPageUrls.has(pageNumber)) {
+                        this.loadLayer(pageNumber);
+                        if (sharpPages.has(pageNumber) || !this.needsSharp(pageNumber)) return;
+                    }
                     pendingPages.add(pageNumber);
                     this.drainPageQueue();
                 },
@@ -1021,54 +961,30 @@
                 },
 
                 drainPageQueue() {
-                    if (this.disposed || !this.showingPdfPages) return;
+                    const distance = page => Math.abs(page - this.currentPdfPage);
+                    const nearest = [...pendingPages].sort((one, other) => distance(one) - distance(other));
+                    for (const page of nearest.slice(0, maxConcurrentPageFetches - loadingPages.size)) this.loadPage(page);
+                },
+
+                async loadPage(page) {
                     const {signal} = pageFetchController;
-                    const snapshotKey = pageCacheKey;
-                    const {id, revision, published_revision: publishedRevision = 0} = this.view;
-
-                    while (activePageFetches < maxConcurrentPageFetches && pendingPages.size > 0) {
-                        let nextPage = null;
-                        let bestDistance = Infinity;
-                        for (const candidate of pendingPages) {
-                            const distance = Math.abs(candidate - this.currentPdfPage);
-                            if (distance < bestDistance) {
-                                bestDistance = distance;
-                                nextPage = candidate;
-                            }
-                        }
-                        if (nextPage === null) break;
-                        pendingPages.delete(nextPage);
-                        loadingPages.add(nextPage);
-                        activePageFetches += 1;
-                        const sharp = this.needsSharp(nextPage);
-
-                        fileResponse("preview", {
-                            id,
-                            page: nextPage,
-                            revision,
-                            published_revision: publishedRevision,
-                            ...(sharp && {sharp: 1}),
-                        }, signal).then(blob => {
-                            if (signal.aborted || snapshotKey !== pageCacheKey || this.disposed) return;
-                            const blobUrl = URL.createObjectURL(blob);
-                            const blurry = cachedPageUrls.get(nextPage);
-                            if (blurry) setTimeout(() => URL.revokeObjectURL(blurry), 5000);
-                            if (sharp) sharpPages.add(nextPage);
-                            cachedPageUrls.set(nextPage, blobUrl);
-                            this.pageUrls = {...this.pageUrls, [nextPage]: blobUrl};
-                            this.loadLayer(nextPage);
-                        }).catch(error => {
-                            if (!signal.aborted && snapshotKey === pageCacheKey && !this.disposed && nextPage === this.currentPdfPage) {
-                                this.status(message(error), true);
-                            }
-                        }).finally(() => {
-                            loadingPages.delete(nextPage);
-                            activePageFetches = Math.max(0, activePageFetches - 1);
-                            if (!signal.aborted && snapshotKey === pageCacheKey && !this.disposed) {
-                                this.drainPageQueue();
-                            }
-                        });
+                    const sharp = this.needsSharp(page);
+                    pendingPages.delete(page);
+                    loadingPages.add(page);
+                    try {
+                        const blob = await fileResponse("preview", {...versionOf(this.view), page, ...(sharp && {sharp: 1})}, {signal});
+                        const blurry = cachedPageUrls.get(page);
+                        if (blurry) setTimeout(() => URL.revokeObjectURL(blurry), 5000);
+                        if (sharp) sharpPages.add(page);
+                        cachedPageUrls.set(page, URL.createObjectURL(blob));
+                        this.pageUrls = {...this.pageUrls, [page]: cachedPageUrls.get(page)};
+                        this.loadLayer(page);
+                    } catch (error) {
+                        if (signal.aborted) return;
+                        if (page === this.currentPdfPage) this.status(message(error), true);
                     }
+                    loadingPages.delete(page);
+                    this.drainPageQueue();
                 },
 
                 async loadLayer(pageNumber) {
@@ -1076,14 +992,11 @@
                         if (pageLayers.get(pageNumber)) this.pageLayersReady[pageNumber] = true;
                         return;
                     }
-                    const {id, revision, published_revision: publishedRevision = 0} = this.view;
                     const {signal} = pageFetchController;
                     pageLayers.set(pageNumber, null);
                     try {
-                        const layer = await simpleApiFetch(url("layer", {
-                            id, page: pageNumber, revision, published_revision: publishedRevision,
-                        }), signal);
-                        if (signal.aborted || this.disposed) return;
+                        const layer = await simpleApiFetch(url("layer", {...versionOf(this.view), page: pageNumber}), signal);
+                        if (signal.aborted) return;
                         pageLayers.set(pageNumber, layer);
                         this.pageLayersReady[pageNumber] = true;
                     } catch {
@@ -1296,9 +1209,7 @@
                         } else if (this.notice.startsWith("Reading ")) {
                             this.status();
                         }
-                        if (Number.isFinite(result.max_bytes) && result.max_bytes > 0) {
-                            this.maxBytes = result.max_bytes;
-                        }
+                        if (result.max_bytes) this.maxBytes = result.max_bytes;
                     } catch (error) {
                         if (request === this.listRequest) this.status(message(error), true);
                     } finally {
@@ -1403,13 +1314,12 @@
                             this.closeMatches();
                             this.rawView = !["html", "htm"].includes(result.extension) &&
                                 /^\s*<(?:!doctype html|html)/i.test(result.units?.[0]?.text || "");
-                            this.xlsxPages = false;
                             this.pictureRatio = 0;
                             this.pdfZoom = 100;
                             this.currentPdfPage = 1;
                             this.clearPageCache();
                         }
-                        if (this.view?.id !== id) this.wordLayout = true;
+                        if (this.view?.id !== id) this.pagesShown = result.extension !== "xlsx";
                         this.position = start;
                         this.view = {...result, openRequest: request};
                         this.creating = false;
@@ -1447,19 +1357,14 @@
                     if (files.length) this.uploadFiles(files);
                 },
 
-                async uploadFiles(files) {
-                    if (!files.length || this.working) return;
-                    this.working = true;
-                    let saved;
-                    const errors = [];
-                    try {
+                uploadFiles(files) {
+                    this.work(async () => {
+                        let saved;
+                        const errors = [];
                         for (const [index, file] of files.entries()) {
                             this.status("Uploading " + (files.length > 1 ? `${index + 1} of ${files.length}: ` : "") + file.name + "…");
                             try {
-                                const limit = this.maxBytes || defaultFileLimit;
-                                if (file.size > limit) {
-                                    throw Error("The maximum size is " + Math.max(1, Math.round(limit / (1024 * 1024))) + " MiB.");
-                                }
+                                if (file.size > this.maxBytes) throw Error(`The maximum size is ${this.maxBytes / (1024 * 1024)} MiB.`);
                                 const content = await fileBase64(file);
                                 saved = await simpleApiPost(prefix + "upload", {name: file.name, content, folder: this.targetFolder});
                             } catch (error) {
@@ -1476,9 +1381,7 @@
                         }
                         if (errors.length) this.status(errors.join(" · "), true);
                         else if (saved?.converted_from) this.status(`Converted from .${saved.converted_from} so it can be shown and edited.`);
-                    } finally {
-                        this.working = false;
-                    }
+                    });
                 },
 
                 startCreate() {
@@ -1490,18 +1393,13 @@
                     this.creating = true;
                 },
 
-                async createDocument() {
-                    this.working = true;
-                    try {
+                createDocument() {
+                    this.work(async () => {
                         const created = await simpleApiPost(prefix + "create", {name: this.draftName, text: this.draftText, folder: this.targetFolder});
                         this.filter = this.kind = "";
                         await this.loadLibrary();
                         await this.openDocument(created.id);
-                    } catch (error) {
-                        this.status(message(error), true);
-                    } finally {
-                        this.working = false;
-                    }
+                    });
                 },
 
                 askAi(file = this.view) {
@@ -1596,32 +1494,21 @@
                     await this.openMatch(this.matches.units[index], this.searchTerm);
                 },
 
-                async startSourceEdit() {
-                    if (!this.view || this.working) return;
+                startSourceEdit() {
                     this.versionHistory = null;
-                    this.working = true;
-                    try {
+                    this.work(async () => {
                         const data = await simpleApiFetch(url("source", {id: this.view.id}));
-                        if (this.view?.id === data.id) {
-                            this.sourceEdit = this.sourceOriginal = data.text;
-                            this.editRevision = data.revision;
-                            this.status();
-                        }
-                    } catch (error) {
-                        this.status(message(error), true);
-                    } finally {
-                        this.working = false;
-                    }
+                        if (this.view?.id !== data.id) return;
+                        this.sourceEdit = this.sourceOriginal = data.text;
+                        this.editRevision = data.revision;
+                        this.status();
+                    });
                 },
 
-                async saveSourceEdit() {
-                    if (!this.view || this.sourceEdit === null || this.working) return;
+                saveSourceEdit() {
                     const {id} = this.view;
-                    this.working = true;
-                    try {
-                        await simpleApiPost(prefix + "edit", {
-                            id, revision: this.editRevision, action: "rewrite", location: 1, find: "", text: this.sourceEdit,
-                        });
+                    this.work(async () => {
+                        await simpleApiPost(prefix + "edit", {id, revision: this.editRevision, action: "rewrite", text: this.sourceEdit});
                         if (this.view?.id === id) {
                             this.sourceEdit = null;
                             this.closeMatches();
@@ -1629,11 +1516,7 @@
                             if (!this.failed) this.status("Changes saved.");
                         }
                         await this.loadLibrary();
-                    } catch (error) {
-                        this.status(message(error), true);
-                    } finally {
-                        this.working = false;
-                    }
+                    });
                 },
 
                 async openOutline(index) {
@@ -1644,7 +1527,7 @@
                         return;
                     }
                     if (this.view.extension === "xlsx") {
-                        this.setXlsxPages(false);
+                        this.showPages(false);
                         await this.openDocument(this.view.id, item.location);
                         return;
                     }
@@ -1694,33 +1577,26 @@
                     this.renameDraft = "";
                 },
 
-                async submitRename() {
-                    if (!this.view || this.working) return;
+                submitRename() {
                     const {id, name, revision} = this.view;
-                    const nextName = (this.renameDraft || "").trim();
+                    const nextName = this.renameDraft.trim();
                     if (!nextName || nextName === name) {
                         this.cancelRename();
                         return;
                     }
-                    this.working = true;
-                    try {
+                    this.work(async () => {
                         await simpleApiPost(prefix + "rename", {id, revision, name: nextName});
                         this.renaming = false;
                         await this.openDocument(id, this.position, 0);
                         await this.loadLibrary();
                         if (!this.failed) this.status("Document renamed.");
-                    } catch (error) {
-                        this.status(message(error), true);
-                    } finally {
-                        this.working = false;
-                    }
+                    });
                 },
 
-                async renameFile(file) {
+                renameFile(file) {
                     const nextName = prompt("Rename", file.name)?.trim();
-                    if (!nextName || nextName === file.name || this.working) return;
-                    this.working = true;
-                    try {
+                    if (!nextName || nextName === file.name) return;
+                    this.work(async () => {
                         if (file.artifact) {
                             await simpleApiPost("/api/ext/artifacts/rename", {id: file.id, revision: file.revision, title: nextName});
                         } else {
@@ -1729,11 +1605,7 @@
                         }
                         await this.loadLibrary();
                         this.status("Renamed.");
-                    } catch (error) {
-                        this.status(message(error), true);
-                    } finally {
-                        this.working = false;
-                    }
+                    });
                 },
 
                 async downloadEntry(file) {
@@ -1764,133 +1636,85 @@
                 },
 
                 async downloadSelected() {
-                    if (!this.selectedIds.length || this.working) return;
-                    if (this.selectedIds.length === 1) {
-                        const doc = this.documents.find(item => item.id === this.selectedIds[0]);
-                        if (doc) {
-                            try {
-                                await downloadFile(doc.id, doc.name, 0, false);
-                            } catch (error) {
-                                this.status(message(error), true);
-                            }
-                        }
+                    const ids = [...this.selectedIds];
+                    const only = ids.length === 1 && this.documents.find(file => file.id === ids[0]);
+                    if (only) {
+                        this.downloadEntry(only);
                         return;
                     }
-                    this.working = true;
                     this.status("Preparing ZIP archive…");
-                    try {
-                        const response = await fetch(prefix + "download_batch", {
-                            method: "POST",
-                            headers: {"Content-Type": "application/json"},
-                            body: JSON.stringify({ids: this.selectedIds}),
-                        });
-                        if (response.headers.get("content-type")?.includes("application/json")) {
-                            const payload = await response.json();
-                            throw Error(payload.data ?? payload.detail ?? "Batch download failed.");
-                        }
-                        if (!response.ok) throw Error("Batch download failed.");
-                        const blob = await response.blob();
-                        const link = document.createElement("a");
-                        link.href = URL.createObjectURL(blob);
-                        link.download = "documents-bundle.zip";
-                        link.click();
-                        setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-                        this.status(`Downloaded ${this.selectedIds.length} documents as ZIP.`);
-                    } catch (error) {
-                        this.status(message(error), true);
-                    } finally {
-                        this.working = false;
-                    }
+                    this.work(async () => {
+                        saveBlob(await fileResponse("download_batch", {}, {
+                            method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ids}),
+                        }), "documents-bundle.zip");
+                        this.status(`Downloaded ${ids.length} documents as ZIP.`);
+                    });
                 },
 
-                async removeSelected() {
-                    const count = this.selectedIds.length;
-                    if (!count || this.working) return;
-                    if (!confirm(`Delete ${count} selected document${count === 1 ? "" : "s"} permanently?`)) return;
-                    this.working = true;
-                    try {
-                        const ids = [...this.selectedIds];
-                        const result = await simpleApiPost(prefix + "remove_batch", {ids});
-                        if (this.view && ids.includes(this.view.id)) this.showLibrary();
-                        this.selectedIds = [];
-                        this.selectMode = false;
-                        this.lastSelectedIndex = -1;
+                removeSelected() {
+                    const ids = [...this.selectedIds];
+                    const files = count => `${count} document${count === 1 ? "" : "s"}`;
+                    if (!confirm(`Delete ${files(ids.length)} permanently?`)) return;
+                    this.work(async () => {
+                        const {count} = await simpleApiPost(prefix + "remove_batch", {ids});
+                        if (ids.includes(this.view?.id)) this.showLibrary();
+                        this.stopSelecting();
                         await this.loadLibrary();
-                        if (!this.failed) this.status(`Deleted ${result.count} document${result.count === 1 ? "" : "s"}.`);
-                    } catch (error) {
-                        this.status(message(error), true);
-                    } finally {
-                        this.working = false;
-                    }
+                        if (!this.failed) this.status(`Deleted ${files(count)}.`);
+                    });
                 },
 
-                async toggleHistory() {
+                toggleHistory() {
                     if (this.versionHistory) {
                         this.versionHistory = null;
                         return;
                     }
-                    if (!this.view || this.working) return;
-                    this.working = true;
-                    try {
+                    this.work(async () => {
                         this.versionHistory = await simpleApiFetch(url("revisions", {id: this.view.id}));
-                    } catch (error) {
-                        this.status(message(error), true);
-                    } finally {
-                        this.working = false;
-                    }
+                    });
                 },
 
-                async restoreRevision(targetRevision) {
-                    if (!this.view || this.working) return;
+                restoreRevision(targetRevision) {
                     const {id, revision} = this.view;
                     const label = targetRevision ? "Revision " + targetRevision : "the original file";
                     if (!confirm("Restore " + label + "? The current version will be kept in version history.")) return;
-                    this.working = true;
-                    try {
+                    this.work(async () => {
                         await simpleApiPost(prefix + "restore", {id, revision, target_revision: targetRevision});
                         this.versionHistory = this.sourceEdit = null;
                         this.closeMatches();
-                        this.clearPageCache();
                         await this.openDocument(id, 1, 0);
                         await this.loadLibrary();
                         if (!this.failed) this.status("Restored " + label + ".");
-                    } catch (error) {
-                        this.status(message(error), true);
-                    } finally {
-                        this.working = false;
-                    }
+                    });
                 },
 
                 async download(original = false) {
-                    const {id, name} = this.view;
+                    const {id, name, published_revision: publishedRevision} = this.view;
                     try {
-                        await downloadFile(id, name, original ? 0 : this.view.published_revision || 0, original);
+                        await downloadFile(id, name, original ? 0 : publishedRevision, original);
                     } catch (error) {
                         this.status(message(error), true);
                     }
                 },
 
-                async removeFile(file) {
+                removeFile(file) {
                     const {id, name, revision, artifact} = file;
                     const warning = artifact ? `Delete the artifact "${name}" and its saved versions?`
                         : "Remove " + name + ", its original, and its saved chat versions from Documents?";
-                    if (this.working || !confirm(warning)) return;
-                    this.working = true;
-                    try {
+                    if (!confirm(warning)) return;
+                    this.work(async () => {
                         await simpleApiPost((artifact ? "/api/ext/artifacts/" : prefix) + "remove", {id, revision});
                         if (this.view?.id === id) this.showLibrary();
                         await this.loadLibrary();
-                    } catch (error) {
-                        this.status(message(error), true);
-                    } finally {
-                        this.working = false;
-                    }
+                    });
                 },
             };
         });
     });
-    document.addEventListener("alpine:initialized", openHash);
-    window.addEventListener("hashchange", openHash);
+    document.addEventListener("alpine:initialized", () => {
+        openHash();
+        window.addEventListener("hashchange", openHash);
+    });
     document.addEventListener("click", event => {
         const link = event.target.closest?.("a.docs-cite");
         if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;

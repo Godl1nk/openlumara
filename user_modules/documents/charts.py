@@ -8,18 +8,13 @@ import math
 from functools import cache
 from pathlib import Path
 
+import matplotlib
 import pymupdf
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
+from matplotlib.font_manager import fontManager
 
 from .formats import DocumentError
-
-try:
-    import matplotlib
-    from matplotlib.backends.backend_agg import FigureCanvasAgg
-    from matplotlib.figure import Figure
-    from matplotlib.font_manager import fontManager
-    HAS_MATPLOTLIB = True
-except ImportError:
-    HAS_MATPLOTLIB = False
 
 PALETTE = [
     "#2563EB",
@@ -68,7 +63,7 @@ def _to_float_list(values, field="values", limit=500):
     return [_to_float(item, field) for item in values]
 
 
-def _normalize_payload(raw_data, chart_type):
+def _normalize_payload(raw_data):
     if isinstance(raw_data, str):
         stripped = raw_data.strip()
         if not stripped:
@@ -77,17 +72,17 @@ def _normalize_payload(raw_data, chart_type):
             payload = json.loads(stripped)
         except json.JSONDecodeError as error:
             raise DocumentError(f"Invalid JSON in chart data: {error.msg}.") from error
-    elif isinstance(raw_data, dict):
-        payload = dict(raw_data)
-    elif isinstance(raw_data, list):
-        payload = {"values": raw_data}
     else:
+        payload = raw_data
+    if isinstance(payload, list):
+        payload = {"values": payload}
+    if not isinstance(payload, dict):
         raise DocumentError("Provide chart data as a JSON object.")
 
     # Shorthand mapping: {"Jan": 10, "Feb": 20}
     reserved = {"labels", "values", "series", "x", "y", "points", "bins", "subtitle",
                 "show_values", "colors", "width", "height", "ylim", "grid"}
-    if isinstance(payload, dict) and payload and not (set(payload) & reserved):
+    if payload and not set(payload) & reserved:
         payload = {
             "labels": [str(key) for key in payload.keys()],
             "values": list(payload.values()),
@@ -126,8 +121,6 @@ def _format_value(number):
 
 
 def render_chart(title, chart_type="bar", data="", x_label="", y_label=""):
-    if not HAS_MATPLOTLIB:
-        raise DocumentError("matplotlib is not installed. Install matplotlib to generate charts.")
     kind = str(chart_type or "bar").strip().lower()
     if kind not in CHART_TYPES:
         allowed = ", ".join(sorted(CHART_TYPES))
@@ -136,7 +129,7 @@ def render_chart(title, chart_type="bar", data="", x_label="", y_label=""):
     if not title_text:
         raise DocumentError("Provide a title for the chart.")
 
-    payload = _normalize_payload(data, kind)
+    payload = _normalize_payload(data)
     colors = payload.get("colors") if isinstance(payload.get("colors"), list) and payload.get("colors") else PALETTE
     width = max(4.5, min(14.0, float(payload.get("width", 8.4))))
     height = max(3.2, min(10.0, float(payload.get("height", 5.0))))

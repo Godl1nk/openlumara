@@ -108,8 +108,7 @@ html[data-theme-mode="light"] {
 }
 
 #messages .turn:has(.pi-output-row) {
-    content-visibility: visible !important;
-    contain-intrinsic-size: none !important;
+    content-visibility: visible;
 }
 /* -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 20:55 +08:00 harness:Claude
    the row sits in the message's column flex (chat/message_timestamp.html slot); stretch keeps it message-wide */
@@ -140,7 +139,6 @@ html[data-theme-mode="light"] {
 .pi-card-title-row { display: flex; align-items: center; gap: 6px; }
 .pi-chat-meta strong { font-size: .86rem; line-height: 1.25; }
 .pi-chat-meta small { color: var(--text-secondary); font-size: .74rem; }
-.message-buttons .pi-chat-action,
 .pi-chat-card .pi-chat-action {
     display: inline-flex;
     align-items: center;
@@ -161,7 +159,6 @@ html[data-theme-mode="light"] {
     cursor: pointer;
     white-space: nowrap;
 }
-.message-buttons .pi-chat-action:hover,
 .pi-chat-card .pi-chat-action:hover {
     background: var(--bg-tertiary);
     color: var(--text-primary);

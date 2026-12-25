@@ -1,58 +1,57 @@
 {# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:15 +08:00 harness:Antigravity #}
+{# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 20:05 +08:00 harness:Claude #}
+{% macro outputs_of(shown) %}
+<template x-for="plot in {{ shown }}.plots" :key="plot.id">
+    <figure class="anl-chat-plot">
+        <template x-if="!$store.analyst.inReply(turn, plot)">
+            <img x-image-tool-file="plot.url" :data-image-tool-view="plot.url" alt="" loading="lazy" decoding="async">
+        </template>
+        <figcaption class="anl-chat-plot-bar">
+            <span class="anl-badge">PLOT</span>
+            <span class="anl-chat-meta">
+                <strong x-text="run.title"></strong>
+                <small x-text="plot.name + ' · ' + {{ shown }}.duration_ms + ' ms'"></small>
+            </span>
+            <button type="button" class="anl-chat-dl" @click="$store.analyst.download('plot', plot)">Download</button>
+        </figcaption>
+    </figure>
+</template>
+<template x-for="file in {{ shown }}.files" :key="file.id">
+    <div class="anl-chat-card" x-data="{ get documentId() { return file.document_id ?? $store.analyst.savedDocs[file.id]; } }">
+        <div class="anl-chat-head"><span class="anl-chat-meta">
+            <strong x-text="file.name"></strong>
+            <small x-text="$store.analyst.fileLabel(file)"></small>
+        </span></div>
+        <button type="button" class="anl-chat-dl" x-show="documentId && $store.documents"
+                @click="$store.documents.open(documentId)">Open</button>
+        <button type="button" class="anl-chat-dl" x-show="file.can_save_doc && !documentId"
+                @click="$store.analyst.saveToDocs(file)">Save to Docs</button>
+        <button type="button" class="anl-chat-dl" @click="$store.analyst.download('file', file)">Download</button>
+    </div>
+</template>
+{% endmacro %}
 {% macro before_timestamp(ctx) %}
 {% if ctx.config.get("enable_admin_settings", true) %}
-<template x-if="$store.analyst.outputs(turn).length > 0">
-    <div class="anl-output-row" x-data="{ openRuns: false }">
-        <template x-for="plot in $store.analyst.plots(turn)" :key="plot.id">
-            <figure class="anl-chat-plot">
-                <template x-if="!$store.analyst.inReply(turn, plot)">
-                    <img x-image-tool-file="plot.url" :data-image-tool-view="plot.url" alt="" loading="lazy" decoding="async">
-                </template>
-                <figcaption class="anl-chat-plot-bar">
-                    <span class="anl-badge" :data-ok="plot._runOk ? 'true' : 'false'">PLOT</span>
-                    <span class="anl-chat-meta">
-                        <strong x-text="plot._runTitle"></strong>
-                        <small x-text="plot.name + ' · ' + plot._durationMs + ' ms'"></small>
-                    </span>
-                    <button type="button" class="anl-chat-dl" @click="$store.analyst.downloadPlot(plot)">Download</button>
-                </figcaption>
-            </figure>
-        </template>
-
-        <template x-for="file in $store.analyst.files(turn)" :key="file.id">
-            <div class="anl-chat-card">
-                <div class="anl-chat-head">
-                    <span class="anl-badge" data-ok="true" x-text="(file.extension || 'FILE').toUpperCase()"></span>
-                    <span class="anl-chat-meta">
-                        <strong x-text="file.name"></strong>
-                        <small x-text="$store.analyst.fileSubtitle(file)"></small>
-                    </span>
-                </div>
-                <button type="button" class="anl-chat-dl" x-show="file.document_id && $store.documents"
-                        @click="$store.documents.open(file.document_id)">Open</button>
-                <button type="button" class="anl-chat-dl" x-show="file.can_save_doc && !file.document_id"
-                        @click="$store.analyst.saveToDocs(file)"
-                        x-text="$store.analyst.savedDocs[file.id] ? 'Saved' : 'Save to Docs'"></button>
-                <button type="button" class="anl-chat-dl" @click="$store.analyst.downloadFile(file)">Download</button>
-            </div>
+<template x-if="$store.analyst.outputs(turn).length">
+    <div class="anl-output-row" x-data="{ openRuns: false, get runs() { return $store.analyst.outputs(turn); } }">
+        <template x-for="run in runs" :key="run.id">
+            <div class="anl-outputs">{{ outputs_of("run") }}</div>
         </template>
 
         <div class="anl-runs-compact">
-            <button type="button" class="anl-runs-pill"
-                    :class="{ 'is-open': openRuns }"
-                    @click="openRuns = !openRuns">
-                <span class="anl-pill-dot" :data-ok="$store.analyst.runSummary(turn).allOk ? 'true' : 'false'"></span>
-                <span x-text="$store.analyst.runSummary(turn).label"></span>
+            <button type="button" class="anl-runs-pill" :class="{ 'is-open': openRuns }" :aria-expanded="openRuns" @click="openRuns = !openRuns">
+                <span class="anl-pill-dot" :data-ok="String(runs.every(run => run.ok))"></span>
+                <span x-text="$store.analyst.runsLabel(runs)"></span>
                 <svg class="anl-pill-chev" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                     <path d="M4.25 6.25L8 10l3.75-3.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
             </button>
 
             <div class="anl-runs-drawer" x-show="openRuns" x-cloak>
-                <template x-for="run in $store.analyst.outputs(turn)" :key="run.id">
+                <template x-for="run in runs" :key="run.id">
                     <div class="anl-run-entry">
                         <div class="anl-run-row" @click="$store.analyst.toggleInspect(run.id)">
-                            <span class="anl-badge" :data-ok="run.ok ? 'true' : 'false'" x-text="run.ok ? 'PY' : 'ERR'"></span>
+                            <span class="anl-badge" :data-ok="String(run.ok)" x-text="run.ok ? 'PY' : 'ERR'"></span>
                             <span class="anl-chat-meta">
                                 <strong x-text="run.title"></strong>
                                 <small x-text="(run.ok ? 'Completed' : 'Error') + ' · ' + run.duration_ms + ' ms'"></small>
@@ -99,28 +98,7 @@
                                     <pre class="anl-inline-pre anl-inline-out" x-show="shown.stdout" x-text="shown.stdout"></pre>
                                     <pre class="anl-inline-pre anl-inline-err" x-show="shown.stderr" x-text="shown.stderr"></pre>
                                     <template x-if="shown !== $store.analyst.details[run.id]">
-                                        <div class="anl-own-outputs" x-show="shown.plots.length || shown.files.length">
-                                            <template x-for="plot in shown.plots" :key="plot.id">
-                                                <figure class="anl-chat-plot">
-                                                    <img x-image-tool-file="plot.url" :data-image-tool-view="plot.url" alt="" decoding="async">
-                                                    <figcaption class="anl-chat-plot-bar">
-                                                        <span class="anl-chat-meta"><small x-text="plot.name"></small></span>
-                                                        <button type="button" class="anl-chat-dl" @click="$store.analyst.downloadPlot(plot)">Download</button>
-                                                    </figcaption>
-                                                </figure>
-                                            </template>
-                                            <template x-for="file in shown.files" :key="file.id">
-                                                <div class="anl-chat-card">
-                                                    <div class="anl-chat-head"><span class="anl-chat-meta">
-                                                        <strong x-text="file.name"></strong>
-                                                        <small x-text="$store.analyst.fileSubtitle(file)"></small>
-                                                    </span></div>
-                                                    <button type="button" class="anl-chat-dl" x-show="file.can_save_doc" @click="$store.analyst.saveToDocs(file)"
-                                                            x-text="$store.analyst.savedDocs[file.id] ? 'Saved' : 'Save to Docs'"></button>
-                                                    <button type="button" class="anl-chat-dl" @click="$store.analyst.downloadFile(file)">Download</button>
-                                                </div>
-                                            </template>
-                                        </div>
+                                        <div class="anl-own-outputs" x-show="shown.plots.length || shown.files.length">{{ outputs_of("shown") }}</div>
                                     </template>
                                 </div>
                             </template>

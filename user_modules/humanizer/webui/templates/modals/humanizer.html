@@ -3,7 +3,7 @@
          @keydown.ctrl.enter.prevent="$store.humanizer.run()"
          @keydown.meta.enter.prevent="$store.humanizer.run()">
         <div class="modal humanizer-modal" x-data
-             x-init="$store.humanizer.maxChars = {{ module_config.get('max_input_chars', 20000) | tojson }}">
+             x-init="$store.humanizer.maxChars = {{ module_config.get('max_input_chars') | tojson }}">
 
             <div class="header humanizer-header">
                 <div class="humanizer-heading">
@@ -35,7 +35,7 @@
                         <div class="humanizer-pane-tools">
                             <span class="humanizer-count"
                                   :class="{ over: $store.humanizer.overLimit }"
-                                  x-text="$store.humanizer.draftChars.toLocaleString() + ' / ' + $store.humanizer.maxChars.toLocaleString()"></span>
+                                  x-text="$store.humanizer.draft.length.toLocaleString() + ' / ' + $store.humanizer.maxChars.toLocaleString()"></span>
                             <button type="button" class="humanizer-tool-btn"
                                     @click="$store.humanizer.paste()"
                                     title="Paste from clipboard">Paste</button>
@@ -52,7 +52,7 @@
                               spellcheck="true"
                               aria-label="Original draft"></textarea>
                     <div class="humanizer-pane-foot">
-                        <span x-text="$store.humanizer.draftWords + ($store.humanizer.draftWords === 1 ? ' word' : ' words')"></span>
+                        <span x-text="$store.humanizer.words($store.humanizer.draft)"></span>
                         <span>Ctrl / ⌘ + Enter to humanize</span>
                     </div>
                 </section>
@@ -92,7 +92,7 @@
                         </div>
                         <div class="humanizer-pane-tools">
                             <span class="humanizer-count" x-show="$store.humanizer.humanized"
-                                  x-text="$store.humanizer.resultChars.toLocaleString() + ' chars'"></span>
+                                  x-text="$store.humanizer.humanized.length.toLocaleString() + ' chars'"></span>
                         </div>
                     </div>
 
@@ -116,7 +116,7 @@
                     </div>
 
                     <div class="humanizer-pane-foot humanizer-result-foot">
-                        <span x-text="$store.humanizer.humanized ? ($store.humanizer.resultWords + ($store.humanizer.resultWords === 1 ? ' word' : ' words')) : 'Waiting for a draft'"></span>
+                        <span x-text="$store.humanizer.humanized ? $store.humanizer.words($store.humanizer.humanized) : 'Waiting for a draft'"></span>
                         <button type="button" class="humanizer-copy-btn"
                                 :class="{ copied: $store.humanizer.copied }"
                                 x-show="$store.humanizer.humanized"

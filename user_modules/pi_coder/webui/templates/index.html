@@ -20,8 +20,8 @@
                     title="Run this single-file page in the HTML preview panel">Run</button>
             <button type="button" class="pi-btn pi-btn-xs"
                     x-show="!$store.piCoder.filePreview?.is_image"
-                    @click="$store.piCoder.copyPreview()">Copy</button>
-            <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.downloadPreview()">Download</button>
+                    @click="$store.piCoder.copyText($store.piCoder.filePreview.content, 'Copied ' + $store.piCoder.filePreview.path)">Copy</button>
+            <button type="button" class="pi-btn pi-btn-xs" @click="$store.piCoder.downloadFile($store.piCoder.filePreview.workspace, $store.piCoder.filePreview.path)">Download</button>
             <button type="button" class="pi-btn pi-btn-xs pi-btn-close" aria-label="Close file"
                     @click="$store.piCoder.filePreview = null">&times;</button>
         </div>
@@ -32,8 +32,8 @@
     <template x-if="$store.piCoder.filePreview?.is_image">
         <div class="pi-img-preview-box">
             <button type="button" class="pi-img-preview-btn"
-                    @click="$store.piCoder.openLightbox({kind:'workspace', workspace:$store.piCoder.filePreview.workspace || $store.piCoder.filesWorkspace, path:$store.piCoder.filePreview.path, label:$store.piCoder.filePreview.path})">
-                <img :src="$store.piCoder.imageUrl({kind:'workspace', workspace:$store.piCoder.filePreview.workspace || $store.piCoder.filesWorkspace, path:$store.piCoder.filePreview.path})"
+                    @click="$store.piCoder.openLightbox($store.piCoder.filePreview)">
+                <img :src="$store.piCoder.imageUrl($store.piCoder.filePreview)"
                      :alt="$store.piCoder.filePreview.path">
             </button>
         </div>
@@ -132,7 +132,7 @@
                                     @click="$store.piCoder.downloadFile($store.piCoder.filesWorkspace, fileMenu.row.path)">Download</button>
                             <button type="button" role="menuitem" x-show="$store.piCoder.pageOpen"
                                     @click="$store.piCoder.mentionInTask(fileMenu.row.path)">Mention in task</button>
-                            <button type="button" role="menuitem" @click="$store.piCoder.copyFilePath(fileMenu.row.path)">Copy path</button>
+                            <button type="button" role="menuitem" @click="$store.piCoder.copyText(fileMenu.row.path, 'Copied ' + fileMenu.row.path)">Copy path</button>
                             <button type="button" role="menuitem" @click="$store.piCoder.renameFile(fileMenu.row.path)">Rename / move <kbd>F2</kbd></button>
                             <button type="button" role="menuitem" @click="$store.piCoder.toggleFileSelected(fileMenu.row.path)">Select</button>
                             <button type="button" role="menuitem" class="is-danger"
@@ -171,7 +171,7 @@
                 <div class="pi-meta-row">
                     <span x-text="'Model: ' + ($store.piCoder.selected.model || 'active')"></span>
                     <span x-text="($store.piCoder.selected.turns || 0) + ($store.piCoder.selected.turns === 1 ? ' turn' : ' turns')"></span>
-                    <span x-text="($store.piCoder.selected.tool_events?.length || 0) + ($store.piCoder.selected.tool_events?.length === 1 ? ' tool' : ' tools')"></span>
+                    <span x-text="($store.piCoder.selected.tool_count || 0) + ($store.piCoder.selected.tool_count === 1 ? ' tool' : ' tools')"></span>
                     <span x-text="($store.piCoder.selected.elapsed_sec ?? 0) + 's'"></span>
                     <span class="pi-tag" x-show="$store.piCoder.selected.continued_session">continued</span>
                     <span class="pi-tag pi-tag-direct" x-show="!$store.piCoder.selected.chat_id">direct</span>
@@ -250,16 +250,16 @@
 
             <div class="pi-section">
                 <div class="pi-section-title">Tool Activity</div>
-                <template x-if="!($store.piCoder.selected.tool_events || []).length">
+                <template x-if="!$store.piCoder.selected.tool_steps.length">
                     <div class="pi-muted pi-small"
                          x-text="$store.piCoder.selected.status === 'running' ? ($store.piCoder.selected.current_tool === 'thinking' ? 'Reasoning before first tool call…' : 'Starting Pi agent…') : 'No tool calls recorded.'"></div>
                 </template>
                 <div class="pi-timeline">
-                    <template x-for="step in $store.piCoder.selected.tool_events || []" :key="step.id">
+                    <template x-for="step in $store.piCoder.selected.tool_steps" :key="step.id">
                         <div class="pi-step" :data-status="step.status">
                             <div class="pi-step-head" role="button" tabindex="0"
-                                 @click="$store.piCoder.toggleStep(step.id)"
-                                 @keydown.enter.prevent="$store.piCoder.toggleStep(step.id)">
+                                 @click="$store.piCoder.toggleStep(step)"
+                                 @keydown.enter.prevent="$store.piCoder.toggleStep(step)">
                                 <span class="pi-step-tool" x-text="step.tool"></span>
                                 <span class="pi-step-summary" x-text="step.summary || '(no args)'"></span>
                                 <button type="button"
@@ -306,10 +306,10 @@
                 <div class="pi-git-block" x-pi-html="$store.piCoder.renderGitDiff($store.piCoder.selected.git_diff)"></div>
             </div>
 
-            <div class="pi-section pi-output-section" x-show="$store.piCoder.selected.assistant_text || $store.piCoder.selected.live_text">
+            <div class="pi-section pi-output-section" x-show="$store.piCoder.selected.assistant_text">
                 <div class="pi-section-title">Pi Output</div>
                 <article class="pi-output-md"
-                         x-pi-html="$store.piCoder.renderMarkdown($store.piCoder.selected.assistant_text || $store.piCoder.selected.live_text)"></article>
+                         x-pi-html="$store.piCoder.renderMarkdown($store.piCoder.selected.assistant_text)"></article>
             </div>
         </div>
     </template>
@@ -937,7 +937,7 @@
         </div>
         <div class="pi-lightbox-body">
             <img x-show="$store.piCoder.imageUrl($store.piCoder.lightbox)"
-                 :src="$store.piCoder.imageUrl($store.piCoder.lightbox)"
+                 :src="$store.piCoder.imageUrl($store.piCoder.lightbox) || null"
                  :alt="$store.piCoder.lightbox?.label || 'Screenshot'">
         </div>
     </div>

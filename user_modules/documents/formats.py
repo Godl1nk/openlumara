@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from copy import deepcopy
 from datetime import datetime, timezone
 from functools import cache
 from html import escape
@@ -32,8 +33,7 @@ from docx.text.run import Run
 from lxml.etree import XMLSyntaxError
 from PIL import Image, ImageOps
 
-DEFAULT_MAX_MB = 32
-MAX_BYTES = DEFAULT_MAX_MB * 1024 * 1024
+MAX_UNPACKED_BYTES = 512 * 1024 * 1024
 TEXT_FORMATS = {
     "txt", "md", "markdown", "csv", "tsv", "html", "htm", "json", "jsonl", "xml", "yaml", "yml", "toml", "ini", "log",
     "srt", "vtt", "tex", "eml", "ics", "sql", "css", "js", "ts", "jsx", "tsx", "py", "java", "kt", "swift", "c", "h",
@@ -53,6 +53,8 @@ OFFICE_PDF_FORMATS = {"docx", "xlsx", "pptx"}
 LOCATIONS = {"pdf": "page", "docx": "paragraph", "xlsx": "sheet", "pptx": "slide", **dict.fromkeys(IMAGE_TYPES, "image")}
 PDF_LOCK = threading.RLock()  # PyMuPDF may only run in one thread at a time
 PAGE_UNITS = 10000
+AI_AUTHOR = "AI assistant"
+MUTED = "64748B"
 MAX_PAGE_WORDS = 6000
 OLD_WORD_COPY = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
 SCAN_SIDE = 3000
@@ -62,7 +64,6 @@ LINK = r"\[(?:[^\[\]\n]+)\]\((?:https?://|mailto:)[^\s()]*(?:\([^\s()]*\)[^\s()]
 BARE_LINK = r"https?://[^\s<>()\[\]\"'`]*[^\s<>()\[\]\"'`.,;:!?*~_，。；：！？、）】》]"
 INLINE_PATTERN = re.compile(
     rf"(`[^`\n]+`|{LINK}|\*\*[^*\n]+?\*\*|~~[^~\n]+?~~|\*[^*\n]+?\*|{BARE_LINK})")
-INLINE_LINKS = re.compile(rf"\]\(doc:|{LINK}|{BARE_LINK}")
 LINK_PATTERN = re.compile(r"\[([^\[\]\n]+)\]\((.+)\)")
 TABLE_SEPARATOR = re.compile(r"^\s*\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$")
 DOC_IMAGE_PATTERN = re.compile(r"^!\[([^\]]*)\]\(doc:([a-f0-9]{32})\)$")
@@ -118,6 +119,22 @@ def parse_frontmatter(text):
 
 class DocumentError(ValueError):
     pass
+
+
+def json_object(action, text, example):
+    try:
+        found = json.loads(text)
+    except json.JSONDecodeError:
+        found = None
+    if not isinstance(found, dict) or not found:
+        raise DocumentError(f"{action} requires JSON like {example}.")
+    return found
+
+
+def saved_bytes(file):
+    output = io.BytesIO()
+    file.save(output)
+    return output.getvalue()
 
 
 @cache
@@ -176,9 +193,7 @@ def pdf_page_metadata(content, outline=None):
         toc = pdf.get_toc(simple=True)
         toc_pages = {}
         for _, title, page_num in toc:
-            key = _normalize_heading(title)
-            if key and key not in toc_pages:
-                toc_pages[key] = max(1, min(len(pdf), int(page_num)))
+            toc_pages.setdefault(_normalize_heading(title), max(1, min(len(pdf), page_num)))
 
         mapped_outline = None
         if outline:
@@ -197,9 +212,7 @@ def pdf_page_metadata(content, outline=None):
             for item in outline:
                 entry = dict(item)
                 key = _normalize_heading(entry.get("title"))
-                pdf_page = toc_pages.get(key)
-                if pdf_page is None and key:
-                    pdf_page = find_in_pages(key, cursor)
+                pdf_page = toc_pages.get(key) or find_in_pages(key, cursor) if key else None
                 if pdf_page is not None:
                     entry["pdf_page"] = pdf_page
                     cursor = pdf_page - 1
@@ -208,7 +221,7 @@ def pdf_page_metadata(content, outline=None):
             mapped_outline = [
                 {
                     "location": 1,
-                    "pdf_page": max(1, min(len(pdf), int(page_num))),
+                    "pdf_page": max(1, min(len(pdf), page_num)),
                     "title": str(title).strip()[:120],
                 }
                 for _, title, page_num in toc[:25]
@@ -237,16 +250,21 @@ def pause_between_pages():
     PDF_LOCK.acquire()
 
 
-def open_word(content, max_bytes=MAX_BYTES):
+def check_package(content, kind):
+    """Office files are ZIP files, and a small one can unpack into something huge."""
     try:
-        expanded_limit = max(96 * 1024 * 1024, max_bytes * 4)
         with ZipFile(io.BytesIO(content)) as package:
             entries = package.infolist()
-            if len(entries) > 4096 or sum(entry.file_size for entry in entries) > expanded_limit:
-                raise DocumentError("This Word document expands beyond the supported size.")
+    except (BadZipFile, ValueError, OSError) as error:
+        raise DocumentError(f"This file could not be opened as a {kind} document.") from error
+    if len(entries) > 4096 or sum(entry.file_size for entry in entries) > MAX_UNPACKED_BYTES:
+        raise DocumentError(f"This {kind} file expands beyond the supported size.")
+
+
+def open_word(content):
+    check_package(content, "Word .docx")
+    try:
         return Document(io.BytesIO(content))
-    except DocumentError:
-        raise
     except (BadZipFile, KeyError, RuntimeError, ValueError, OSError, XMLSyntaxError) as error:
         raise DocumentError("This file could not be opened as a Word .docx document.") from error
 
@@ -261,15 +279,12 @@ def decode_text(content):
     return text
 
 
-def validate_content(extension, content, max_bytes=MAX_BYTES):
-    if len(content) > max_bytes:
-        limit_mb = max(1, round(max_bytes / (1024 * 1024)))
-        raise DocumentError(f"Documents can be up to {limit_mb} MiB.")
+def validate_content(extension, content):
     if extension == "pdf":
         with open_pdf(content):
             pass
     elif extension == "docx":
-        open_word(content, max_bytes=max_bytes)
+        open_word(content)
     elif extension in IMAGE_TYPES:
         open_image(content)
     else:
@@ -478,7 +493,7 @@ def is_scan(page):
 
 
 def inspect_pdf_pages(content):
-    """Fast metadata scan to detect scanned/visual-only pages and pages with figures/charts."""
+    """The numbers of the pages that are only pictures, and of those that also have some."""
     # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:30 +08:00 harness:Antigravity
     with open_pdf(content) as pdf:
         scanned_pages = []
@@ -492,42 +507,24 @@ def inspect_pdf_pages(content):
             elif has_images:
                 figure_pages.append(page_index)
             pause_between_pages()
-        return {
-            "total": len(pdf),
-            "scanned_pages": scanned_pages[:30],
-            "figure_pages": figure_pages[:30],
-        }
+        return scanned_pages, figure_pages
 
 
 # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-16 16:17 +08:00 harness:Antigravity
 def _pdf_page_tables(page):
     """Extract structured tables from a PDF page via PyMuPDF, falling back to page text."""
     try:
-        found = page.find_tables()
-        extracted_tables = getattr(found, "tables", None) or []
-    except Exception:
+        extracted_tables = page.find_tables().tables
+    except Exception:  # PyMuPDF raises many kinds for odd drawings
         extracted_tables = []
-    if not extracted_tables:
-        return page_text(page, sort=True)
     sections = []
     for table_index, table in enumerate(extracted_tables, 1):
-        rows = table.extract() or []
-        cleaned_rows = [
-            [" ".join(str(cell or "").split()) for cell in row]
-            for row in rows
-        ]
+        cleaned_rows = [[" ".join((cell or "").split()) for cell in row] for row in table.extract()]
         cleaned_rows = [row for row in cleaned_rows if any(row)]
         if not cleaned_rows:
             continue
-        col_count = max(len(row) for row in cleaned_rows)
-        non_empty_cols = [
-            col_idx for col_idx in range(col_count)
-            if any(col_idx < len(row) and row[col_idx] for row in cleaned_rows)
-        ]
-        formatted_rows = [
-            " | ".join(row[col_idx] if col_idx < len(row) else "" for col_idx in non_empty_cols)
-            for row in cleaned_rows
-        ]
+        filled_columns = [column for column in zip(*cleaned_rows) if any(column)]
+        formatted_rows = [" | ".join(row) for row in zip(*filled_columns)]
         sections.append(f"[Table {table_index} · {len(formatted_rows)} rows]\n" + "\n".join(formatted_rows))
     return "\n\n".join(sections) if sections else page_text(page, sort=True)
 
@@ -561,8 +558,7 @@ def _pdf_form_fields(pdf):
     return fields
 
 
-def read_document(extension, content, start=1, limit=4, query="", offset=0, rich=False, max_bytes=MAX_BYTES,
-                  tables=False):
+def read_document(extension, content, start=1, limit=4, query="", offset=0, rich=False, tables=False):
     if extension == "pdf":
         with open_pdf(content) as pdf:
             def unit_text(index):
@@ -587,7 +583,7 @@ def read_document(extension, content, start=1, limit=4, query="", offset=0, rich
             if rich:
                 result["pdf_page_ratios"] = pdf_page_ratios(pdf)
     elif extension == "docx":
-        word = open_word(content, max_bytes=max_bytes)
+        word = open_word(content)
         paragraphs = []
         tree = paragraph_tree(word, paragraphs)
         result = read_units(
@@ -711,19 +707,12 @@ def render_pdf_vision_pages(content, start=1, limit=2, max_side=1280, quality=82
         total = len(pdf)
         if not 1 <= start <= total:
             raise DocumentError(f"Choose a page between 1 and {total}.")
-        end = min(total, start + max(1, limit) - 1)
-        rendered = []
-        for page_num in range(start, end + 1):
-            pixmap = render_page(pdf[page_num - 1], max_side, 2.5)
-            jpeg_bytes = pixmap.tobytes("jpeg", jpg_quality=quality)
-            rendered.append({
-                "page": page_num,
-                "width": pixmap.width,
-                "height": pixmap.height,
-                "bytes": jpeg_bytes,
-            })
-        next_page = end + 1 if end < total else None
-        return total, rendered, next_page
+        end = min(total, start + limit - 1)
+        pictures = []
+        for number in range(start, end + 1):
+            pixmap = render_page(pdf[number - 1], max_side, 2.5)
+            pictures.append((pixmap.tobytes("jpeg", jpg_quality=quality), pixmap.width, pixmap.height))
+        return total, pictures, end + 1 if end < total else None
 
 
 def open_image(content, max_side=0):
@@ -799,58 +788,70 @@ def replace_word_all(paragraph, find, replacement):
     return count
 
 
-def track_replace_word(paragraph, find, replacement, author="OpenLumara"):
-    """Apply an OOXML tracked change (<w:del>/<w:ins>) for an exact phrase in a paragraph."""
-    full_text = paragraph.text
-    start = unique_position(full_text, find)
+def replace_in_runs(runs, find, replacement):
+    """Replace text in place. A match that spans differently styled parts takes the style of the first."""
+    texts = [run.text for run in runs]
+    start = 0
+    while (start := "".join(texts).find(find, start)) >= 0:
+        position, new = 0, replacement
+        for index, text in enumerate(texts):
+            first, last = max(start - position, 0), min(start + len(find) - position, len(text))
+            position += len(text)
+            if first < last:
+                texts[index] = text[:first] + new + text[last:]
+                new = ""
+        start += len(replacement)
+    for run, text in zip(runs, texts):
+        if run.text != text:
+            run.text = text
+
+
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 19:20 +08:00 harness:Claude
+def track_replace_word(paragraph, find, replacement):
+    """Mark an exact phrase as deleted and its replacement as inserted, for people to accept in Word."""
+    start = unique_position(paragraph.text, find)
     end = start + len(find)
-    prefix, suffix = full_text[:start], full_text[end:]
-    sample_rpr = None
-    for run in word_runs(paragraph):
-        rpr = run._r.find(qn("w:rPr"))
-        if rpr is not None:
-            sample_rpr = rpr
-            break
-
-    def _copy_rpr(target_run):
-        if sample_rpr is not None:
-            from copy import deepcopy
-            target_run.append(deepcopy(sample_rpr))
-
-    for child in list(paragraph._p):
-        if child.tag != qn("w:pPr"):
-            paragraph._p.remove(child)
+    removed = []
+    position = 0
+    for run in list(word_runs(paragraph)):
+        text = run.text
+        first, last = max(start - position, 0), min(end - position, len(text))
+        position += len(text)
+        if first >= last:
+            continue
+        if last - first < len(text):
+            if run._r.xpath("w:drawing | w:pict | w:object"):
+                raise DocumentError("The match shares its formatting with a picture. Select a longer phrase.")
+            for kept, place in ((text[:first], run._r.addprevious), (text[last:], run._r.addnext)):
+                if kept:
+                    copy = deepcopy(run._r)
+                    place(copy)
+                    Run(copy, paragraph).text = kept
+            run.text = text[first:last]
+        removed.append(run._r)
 
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    rev_id = str(abs(hash((find, replacement, stamp))) % 900000 + 100)
+    used = paragraph.part.element.xpath("//w:ins/@w:id | //w:del/@w:id")
 
-    def _make_run(text_value, tag="w:t"):
-        run_el = OxmlElement("w:r")
-        _copy_rpr(run_el)
-        text_el = OxmlElement(tag)
-        text_el.set(qn("xml:space"), "preserve")
-        text_el.text = text_value
-        run_el.append(text_el)
-        return run_el
+    def tracked(tag, number):
+        change = OxmlElement(tag)
+        for name, value in (("id", number), ("author", AI_AUTHOR), ("date", stamp)):
+            change.set(qn(f"w:{name}"), str(value))
+        return change
 
-    if prefix:
-        paragraph._p.append(_make_run(prefix))
-    if find:
-        del_el = OxmlElement("w:del")
-        del_el.set(qn("w:id"), rev_id)
-        del_el.set(qn("w:author"), author)
-        del_el.set(qn("w:date"), stamp)
-        del_el.append(_make_run(find, "w:delText"))
-        paragraph._p.append(del_el)
+    number = max(map(int, used), default=0) + 1
     if replacement:
-        ins_el = OxmlElement("w:ins")
-        ins_el.set(qn("w:id"), str(int(rev_id) + 1))
-        ins_el.set(qn("w:author"), author)
-        ins_el.set(qn("w:date"), stamp)
-        ins_el.append(_make_run(replacement, "w:t"))
-        paragraph._p.append(ins_el)
-    if suffix:
-        paragraph._p.append(_make_run(suffix))
+        inserted = tracked("w:ins", number)
+        copy = deepcopy(removed[0])
+        inserted.append(copy)
+        Run(copy, paragraph).text = replacement
+        removed[-1].addnext(inserted)
+    for number, element in enumerate(removed, number + 1):
+        change = tracked("w:del", number)
+        element.addprevious(change)
+        change.append(element)
+        for text in element.xpath("w:t"):
+            text.tag = qn("w:delText")
 
 
 def replace_pdf_on_page(page, find, replacement, *, allow_multiple=False):
@@ -928,12 +929,7 @@ def redact_pdf(pdf, find, location=0):
 
 
 def fill_pdf_form(pdf, payload_text):
-    try:
-        values = json.loads(payload_text)
-    except json.JSONDecodeError as error:
-        raise DocumentError("fill_form requires a JSON object mapping field names to values.") from error
-    if not isinstance(values, dict) or not values:
-        raise DocumentError("Provide a non-empty JSON object of PDF form field values.")
+    values = json_object("fill_form", payload_text, '{"Name": "Ann", "Agree": true}')
     filled = 0
     for page in pdf:
         for widget in (page.widgets() or []):
@@ -954,58 +950,22 @@ def fill_pdf_form(pdf, payload_text):
 
 def parse_page_selection(spec, total_pages):
     indices = []
-    for token in str(spec or "").split(","):
-        part = token.strip()
-        if not part:
-            continue
-        if "-" in part:
-            bounds = part.split("-", 1)
-            if not (bounds[0].strip().isdigit() and bounds[1].strip().isdigit()):
-                raise DocumentError(f"Invalid page range: {part!r}.")
-            low, high = int(bounds[0].strip()), int(bounds[1].strip())
-            if not (1 <= low <= total_pages and 1 <= high <= total_pages):
-                raise DocumentError(f"Page range out of bounds (1..{total_pages}): {part!r}.")
-            step = 1 if low <= high else -1
-            indices.extend(page_num - 1 for page_num in range(low, high + step, step))
-        elif part.isdigit():
-            page_num = int(part)
-            if not 1 <= page_num <= total_pages:
-                raise DocumentError(f"Page number out of bounds (1..{total_pages}): {page_num}.")
-            indices.append(page_num - 1)
-        else:
-            raise DocumentError(f"Invalid page selection token: {part!r}.")
+    for part in filter(None, map(str.strip, spec.split(","))):
+        match = re.fullmatch(r"(\d+)(?:\s*-\s*(\d+))?", part)
+        if not match:
+            raise DocumentError(f"Invalid page selection: {part!r}.")
+        first, last = int(match[1]), int(match[2] or match[1])
+        if not (1 <= first <= total_pages and 1 <= last <= total_pages):
+            raise DocumentError(f"Pages out of bounds (1..{total_pages}): {part!r}.")
+        step = 1 if first <= last else -1
+        indices.extend(range(first - 1, last - 1 + step, step))
     if not indices:
         raise DocumentError("Provide page numbers or ranges, e.g. '3,1,2' or '1-3,5'.")
     return indices
 
 
-def write_word(word, original=None, force_full_save=False):
-    output = io.BytesIO()
-    if original is None or force_full_save:
-        word.save(output)
-    else:
-        changed_parts = {word.part.partname.membername: word.part.blob}
-        for section in word.sections:
-            for container in (section.header, section.footer, section.first_page_header, section.first_page_footer):
-                if container is not None and not container.is_linked_to_previous:
-                    changed_parts[container.part.partname.membername] = container.part.blob
-        with ZipFile(io.BytesIO(original)) as source, ZipFile(output, "w") as target:
-            target.comment = source.comment
-            for member in source.infolist():
-                data = changed_parts.get(member.filename)
-                if data is None:
-                    data = source.read(member)
-                target.writestr(member, data)
-    return output.getvalue()
-
-
 def split_table_row(line):
-    stripped = line.strip()
-    if stripped.startswith("|"):
-        stripped = stripped[1:]
-    if stripped.endswith("|"):
-        stripped = stripped[:-1]
-    return [cell.strip() for cell in stripped.split("|")]
+    return [cell.strip() for cell in line.strip().removeprefix("|").removesuffix("|").split("|")]
 
 
 def parse_markdown_blocks(text):
@@ -1156,17 +1116,31 @@ def set_xml_shading(element, fill_hex):
     props.append(shd)
 
 
+def _word_edge(side, size, space, color):
+    edge = OxmlElement(f"w:{side}")
+    for name, value in (("val", "single"), ("sz", size), ("space", space), ("color", color)):
+        edge.set(qn(f"w:{name}"), str(value))
+    return edge
+
+
 def style_word_table(table):
-    tbl_pr = table._tbl.tblPr
     borders = OxmlElement("w:tblBorders")
-    for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
-        edge = OxmlElement(f"w:{side}")
-        edge.set(qn("w:val"), "single")
-        edge.set(qn("w:sz"), "4")
-        edge.set(qn("w:space"), "0")
-        edge.set(qn("w:color"), "CBD5E1")
-        borders.append(edge)
-    tbl_pr.append(borders)
+    borders.extend(_word_edge(side, 4, 0, "CBD5E1") for side in ("top", "left", "bottom", "right", "insideH", "insideV"))
+    table._tbl.tblPr.append(borders)
+
+
+def _add_paragraph_border(paragraph, *edge):
+    borders = OxmlElement("w:pBdr")
+    borders.append(_word_edge(*edge))
+    paragraph._p.get_or_add_pPr().append(borders)
+
+
+def _add_styled_run(paragraph, text, size, color, bold=None, italic=None):
+    run = paragraph.add_run(text)
+    run.bold, run.italic = bold, italic
+    run.font.size = Pt(size)
+    run.font.color.rgb = RGBColor.from_string(color)
+    return run
 
 
 def append_word(word, text, insert_before_element=None, image_resolver=None):
@@ -1186,11 +1160,7 @@ def append_word(word, text, insert_before_element=None, image_resolver=None):
                 paragraph = add_para()
                 paragraph.add_run().add_picture(io.BytesIO(image_bytes), width=Inches(6.0))
                 if caption:
-                    cap_para = add_para()
-                    cap_run = cap_para.add_run(caption)
-                    cap_run.italic = True
-                    cap_run.font.size = Pt(9.5)
-                    cap_run.font.color.rgb = RGBColor(0x47, 0x55, 0x69)
+                    _add_styled_run(add_para(), caption, 9.5, "475569", italic=True)
         elif kind == "heading":
             level, title = payload
             style_name = f"Heading {level}"
@@ -1246,27 +1216,10 @@ def append_word(word, text, insert_before_element=None, image_resolver=None):
             paragraph = add_para()
             paragraph.paragraph_format.left_indent = Pt(14)
             set_xml_shading(paragraph._p, "F8FAFC")
-            p_pr = paragraph._p.get_or_add_pPr()
-            p_bdr = OxmlElement("w:pBdr")
-            left_edge = OxmlElement("w:left")
-            left_edge.set(qn("w:val"), "single")
-            left_edge.set(qn("w:sz"), "18")
-            left_edge.set(qn("w:space"), "8")
-            left_edge.set(qn("w:color"), "2563EB")
-            p_bdr.append(left_edge)
-            p_pr.append(p_bdr)
+            _add_paragraph_border(paragraph, "left", 18, 8, "2563EB")
             add_inline_runs_word(paragraph, payload, italic=True, color=RGBColor(0x33, 0x41, 0x55))
         elif kind == "rule":
-            paragraph = add_para()
-            p_pr = paragraph._p.get_or_add_pPr()
-            p_bdr = OxmlElement("w:pBdr")
-            bottom = OxmlElement("w:bottom")
-            bottom.set(qn("w:val"), "single")
-            bottom.set(qn("w:sz"), "6")
-            bottom.set(qn("w:space"), "1")
-            bottom.set(qn("w:color"), "CBD5E1")
-            p_bdr.append(bottom)
-            p_pr.append(p_bdr)
+            _add_paragraph_border(add_para(), "bottom", 6, 1, "CBD5E1")
         else:
             paragraph = add_para()
             add_inline_runs_word(paragraph, payload)
@@ -1277,9 +1230,7 @@ def append_word(word, text, insert_before_element=None, image_resolver=None):
 
 
 def _add_word_field(paragraph, field_name):
-    run = paragraph.add_run()
-    run.font.size = Pt(9)
-    run.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
+    run = _add_styled_run(paragraph, "", 9, MUTED)
     for kind in ("begin", "instr", "separate", "end"):
         if kind == "instr":
             instr = OxmlElement("w:instrText")
@@ -1292,6 +1243,12 @@ def _add_word_field(paragraph, field_name):
             run._r.append(fld)
 
 
+def page_labels(meta):
+    """(header, footer, whether to number the pages)"""
+    show_pages = meta.get("page_numbers", "true").lower() not in {"false", "0", "no"}
+    return meta.get("header") or meta.get("title") or "", meta.get("footer") or "", show_pages
+
+
 def create_word(text, image_resolver=None):
     meta, body = parse_frontmatter(text)
     word = Document()
@@ -1302,57 +1259,38 @@ def create_word(text, image_resolver=None):
 
     margin_in = {"narrow": 0.6, "wide": 1.25}.get(meta.get("margins", "").lower(), 0.9)
     section = word.sections[0]
-    section.top_margin = Inches(margin_in)
-    section.bottom_margin = Inches(margin_in)
-    section.left_margin = Inches(margin_in)
-    section.right_margin = Inches(margin_in)
+    section.top_margin = section.bottom_margin = section.left_margin = section.right_margin = Inches(margin_in)
 
     if meta.get("author"):
         word.core_properties.author = meta["author"][:100]
     if meta.get("title"):
         word.core_properties.title = meta["title"][:160]
-        title_p = word.add_paragraph()
-        title_p.paragraph_format.space_after = Pt(4)
-        title_run = title_p.add_run(meta["title"])
-        title_run.bold = True
-        title_run.font.size = Pt(22)
-        title_run.font.color.rgb = RGBColor(0x0F, 0x17, 0x2A)
+        title = word.add_paragraph()
+        title.paragraph_format.space_after = Pt(4)
+        _add_styled_run(title, meta["title"], 22, "0F172A", bold=True)
         if meta.get("subtitle"):
-            sub_p = word.add_paragraph()
-            sub_p.paragraph_format.space_after = Pt(14)
-            sub_run = sub_p.add_run(meta["subtitle"])
-            sub_run.font.size = Pt(11.5)
-            sub_run.font.color.rgb = RGBColor(0x47, 0x55, 0x69)
+            subtitle = word.add_paragraph()
+            subtitle.paragraph_format.space_after = Pt(14)
+            _add_styled_run(subtitle, meta["subtitle"], 11.5, "475569")
 
-    header_text = meta.get("header") or meta.get("title") or ""
-    if header_text:
-        hp = section.header.paragraphs[0]
-        hp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        hrun = hp.add_run(header_text[:100])
-        hrun.font.size = Pt(8.5)
-        hrun.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
-
-    show_pages = meta.get("page_numbers", "true").lower() not in {"false", "0", "no"}
-    footer_text = meta.get("footer") or ""
-    if footer_text or show_pages:
-        fp = section.footer.paragraphs[0]
-        fp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        if footer_text:
-            frun = fp.add_run(footer_text[:100] + ("   ·   " if show_pages else ""))
-            frun.font.size = Pt(8.5)
-            frun.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
+    header, footer, show_pages = page_labels(meta)
+    if header:
+        paragraph = section.header.paragraphs[0]
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        _add_styled_run(paragraph, header[:100], 8.5, MUTED)
+    if footer or show_pages:
+        paragraph = section.footer.paragraphs[0]
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        if footer:
+            _add_styled_run(paragraph, footer[:100] + ("   ·   " if show_pages else ""), 8.5, MUTED)
         if show_pages:
-            lbl = fp.add_run("Page ")
-            lbl.font.size = Pt(8.5)
-            lbl.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
-            _add_word_field(fp, "PAGE")
-            sep = fp.add_run(" / ")
-            sep.font.size = Pt(8.5)
-            sep.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
-            _add_word_field(fp, "NUMPAGES")
+            _add_styled_run(paragraph, "Page ", 8.5, MUTED)
+            _add_word_field(paragraph, "PAGE")
+            _add_styled_run(paragraph, " / ", 8.5, MUTED)
+            _add_word_field(paragraph, "NUMPAGES")
 
     append_word(word, body or text, image_resolver=image_resolver)
-    return write_word(word)
+    return saved_bytes(word)
 
 
 def _stamp(page, position, text, color):
@@ -1437,9 +1375,7 @@ def _create_pdf(text, image_resolver):
             raise DocumentError("Split this draft into shorter PDFs.")
 
     raw_bytes = output.getvalue()
-    show_pages = meta.get("page_numbers", "true").lower() not in {"false", "0", "no"}
-    header_text = meta.get("header") or meta.get("title") or ""
-    footer_text = meta.get("footer") or ""
+    header_text, footer_text, show_pages = page_labels(meta)
     if not (show_pages or header_text or footer_text or links):
         return raw_bytes
 
@@ -1471,161 +1407,113 @@ def create_content(extension, text, image_resolver=None):
     raise DocumentError("Create a PDF, Word, Excel, PowerPoint, or UTF-8 text document.")
 
 
-def edit_content(extension, content, action, location, find, text, max_bytes=MAX_BYTES,
-                 image_resolver=None, pdf_resolver=None):
-    if action in {"replace", "replace_all", "track_replace"} and not find:
-        raise DocumentError("Enter the exact text to replace.")
+def edit_pdf(content, action, location, find, text, image_resolver, pdf_resolver):
+    with open_pdf(content) as pdf:
+        page_number = location or 1
+        if action in {"append", "insert_after"} and text.strip():
+            place = len(pdf) if action == "append" else max(1, min(len(pdf), location or len(pdf)))
+            with open_pdf(create_pdf(text, image_resolver=image_resolver)) as extra:
+                pdf.insert_pdf(extra, start_at=place)
+        elif action == "merge":
+            other = pdf_resolver((text or find).strip().removeprefix("doc:"))
+            if not other:
+                raise DocumentError("Provide a valid PDF document_id in text to merge.")
+            with open_pdf(other) as extra:
+                pdf.insert_pdf(extra)
+        elif action == "redact":
+            redact_pdf(pdf, find or text, location)
+        elif action == "fill_form":
+            fill_pdf_form(pdf, text)
+        elif action == "reorder":
+            pdf.select(parse_page_selection(text or find, len(pdf)))
+        elif action == "replace_all":
+            if not sum(replace_pdf_on_page(page, find, text, allow_multiple=True) for page in pdf):
+                raise DocumentError("Text was not found on any upright PDF page.")
+        elif action == "replace":
+            if not (1 <= location <= len(pdf) and replace_pdf_on_page(pdf[location - 1], find, text)):
+                pages = [page for page in pdf if find in page_text(page, sort=True)]
+                if len(pages) != 1 or not replace_pdf_on_page(pages[0], find, text):
+                    raise DocumentError("Select a page with one exact match on a single line.")
+        elif action == "note" and text.strip():
+            page = get_pdf_page(pdf, page_number)
+            page.add_text_annot((page.cropbox.width * 0.04, page.cropbox.height * 0.04), text)
+        elif action == "rotate":
+            page = get_pdf_page(pdf, page_number)
+            page.set_rotation(page.rotation + 90)
+        elif action == "delete":
+            if len(pdf) <= 1:
+                raise DocumentError("Cannot delete the only page of a PDF.")
+            pdf.delete_page(get_pdf_page(pdf, page_number).number)
+        else:
+            raise DocumentError("PDF actions: replace, replace_all, redact, fill_form, reorder, merge, append, insert_after, note, rotate, delete, rewrite.")
+        return pdf.tobytes(garbage=3, deflate=True)
+
+
+def edit_word(content, action, location, find, text, image_resolver):
+    word = open_word(content)
+    paragraphs = []
+    paragraph_tree(word, paragraphs)
+
+    def chosen(number):
+        if not 1 <= number <= len(paragraphs):
+            raise DocumentError(f"Choose a Word paragraph from 1 to {len(paragraphs)}.")
+        return paragraphs[number - 1]
+
+    if action == "append" and text.strip():
+        append_word(word, text, image_resolver=image_resolver)
+    elif action == "insert_after" and text.strip():
+        append_word(word, text, insert_before_element=chosen(location)._p.getnext(), image_resolver=image_resolver)
+    elif action == "delete":
+        element = chosen(location)._p
+        element.getparent().remove(element)
+    elif action == "comment" and text.strip():
+        target = chosen(location or 1)
+        word.add_comment(runs=target.runs or [target.add_run("")], text=text.strip(), author=AI_AUTHOR, initials="AI")
+    elif action == "set_cell":
+        spec = json_object(action, text, '{"table":1,"row":2,"col":3,"text":"value"}')
+        number, row, column = int(spec.get("table", location or 1)), int(spec.get("row", 0)), int(spec.get("col", 0))
+        if not 1 <= number <= len(word.tables):
+            raise DocumentError(f"Word table index out of range (1..{len(word.tables)}).")
+        table = word.tables[number - 1]
+        if not (1 <= row <= len(table.rows) and 1 <= column <= len(table.columns)):
+            raise DocumentError(f"Cell out of range ({len(table.rows)}x{len(table.columns)}).")
+        cell = table.cell(row - 1, column - 1)
+        cell.text = ""
+        add_inline_runs_word(cell.paragraphs[0], str(spec.get("text", "")))
+    elif action in {"replace", "replace_all", "track_replace"}:
+        everywhere = paragraphs + [box for _, box in word_boxes(word, paragraphs)] + word_header_footer_paragraphs(word)
+        matching = [paragraph for paragraph in everywhere if find in paragraph.text]
+        if not matching:
+            raise DocumentError("Text was not found. Copy the exact text from the document.")
+        if action == "replace_all":
+            for paragraph in matching:
+                replace_word_all(paragraph, find, text)
+        else:
+            here = [paragraph for paragraph in paragraphs[max(location, 1) - 1:location] if find in paragraph.text]
+            if len(here or matching) > 1:
+                raise DocumentError("More than one paragraph matches. Specify paragraph location or use replace_all.")
+            (replace_word if action == "replace" else track_replace_word)((here or matching)[0], find, text)
+    else:
+        raise DocumentError("Word actions: replace, replace_all, track_replace, comment, set_cell, append, insert_after, delete, rewrite.")
+    return saved_bytes(word)
+
+
+def edit_content(extension, content, action, location, find, text, image_resolver=None, pdf_resolver=None):
+    if action in {"replace", "replace_all", "track_replace"}:
+        if not find:
+            raise DocumentError("Enter the exact text to replace.")
+        if extension in {"pdf", "docx"} and re.search(r"[\r\n\t]", find + text):
+            raise DocumentError("Replace text within one line, without line breaks or tabs.")
     if action == "rewrite":
         return create_content(extension, text, image_resolver=image_resolver)
-
     if extension == "pdf":
-        with open_pdf(content) as pdf:
-            if action == "append" and text.strip():
-                extra_bytes = create_pdf(text, image_resolver=image_resolver)
-                with open_pdf(extra_bytes) as extra_pdf:
-                    pdf.insert_pdf(extra_pdf)
-                return pdf.tobytes(garbage=3, deflate=True)
-            if action == "insert_after" and text.strip():
-                insert_pos = max(1, min(len(pdf), location or len(pdf)))
-                extra_bytes = create_pdf(text, image_resolver=image_resolver)
-                with open_pdf(extra_bytes) as extra_pdf:
-                    pdf.insert_pdf(extra_pdf, start_at=insert_pos)
-                return pdf.tobytes(garbage=3, deflate=True)
-            if action == "merge":
-                other_id = (text or find).strip().removeprefix("doc:")
-                other_bytes = pdf_resolver(other_id) if pdf_resolver else None
-                if not other_bytes:
-                    raise DocumentError("Provide a valid PDF document_id in text to merge.")
-                with open_pdf(other_bytes) as other_pdf:
-                    pdf.insert_pdf(other_pdf)
-                return pdf.tobytes(garbage=3, deflate=True)
-            if action == "redact":
-                redact_pdf(pdf, find or text, location)
-                return pdf.tobytes(garbage=3, deflate=True)
-            if action == "fill_form":
-                fill_pdf_form(pdf, text)
-                return pdf.tobytes(garbage=3, deflate=True)
-            if action == "reorder":
-                pdf.select(parse_page_selection(text or find, len(pdf)))
-                return pdf.tobytes(garbage=3, deflate=True)
-            if action == "replace_all" and not any(char in find + text for char in "\r\n\t"):
-                replaced = 0
-                for page in pdf:
-                    replaced += replace_pdf_on_page(page, find, text, allow_multiple=True)
-                if not replaced:
-                    raise DocumentError("Text was not found on any upright PDF page.")
-                return pdf.tobytes(garbage=3, deflate=True)
-            if action == "replace" and not any(char in find + text for char in "\r\n\t"):
-                if location and 1 <= location <= len(pdf):
-                    page = get_pdf_page(pdf, location)
-                    if replace_pdf_on_page(page, find, text) == 1:
-                        return pdf.tobytes(garbage=3, deflate=True)
-                matching_pages = [page for page in pdf if find in page_text(page, sort=True)]
-                if len(matching_pages) != 1:
-                    raise DocumentError("Select a page with one exact match on a single line.")
-                if replace_pdf_on_page(matching_pages[0], find, text) != 1:
-                    raise DocumentError("Select a page with one exact match on a single line.")
-                return pdf.tobytes(garbage=3, deflate=True)
-
-            page = get_pdf_page(pdf, location or 1)
-            if action == "note" and text.strip():
-                page.add_text_annot((page.cropbox.width * 0.04, page.cropbox.height * 0.04), text)
-            elif action == "rotate":
-                page.set_rotation(page.rotation + 90)
-            elif action == "delete":
-                if len(pdf) <= 1:
-                    raise DocumentError("Cannot delete the only page of a PDF.")
-                pdf.delete_page((location or 1) - 1)
-            else:
-                raise DocumentError("PDF actions: replace, replace_all, redact, fill_form, reorder, merge, append, insert_after, note, rotate, delete, rewrite.")
-            return pdf.tobytes(garbage=3, deflate=True)
-
+        return edit_pdf(content, action, location, find, text, image_resolver, pdf_resolver)
     if extension == "docx":
-        word = open_word(content, max_bytes=max_bytes)
-        paragraphs = []
-        paragraph_tree(word, paragraphs)
-        boxes = [paragraph for _, paragraph in word_boxes(word, paragraphs)]
-        all_paragraphs = paragraphs + boxes + word_header_footer_paragraphs(word)
-        force_full_save = False
+        return edit_word(content, action, location, find, text, image_resolver)
+    return edit_text(content, action, location, find, text)
 
-        if action == "append" and text.strip():
-            append_word(word, text, image_resolver=image_resolver)
-            force_full_save = bool(INLINE_LINKS.search(text))
-        elif action == "insert_after" and text.strip():
-            if not 1 <= location <= len(paragraphs):
-                raise DocumentError("Choose a Word paragraph to insert after.")
-            target = paragraphs[location - 1]
-            next_sibling = target._p.getnext()
-            append_word(word, text, insert_before_element=next_sibling, image_resolver=image_resolver)
-            force_full_save = bool(INLINE_LINKS.search(text))
-        elif action == "delete":
-            if not 1 <= location <= len(paragraphs):
-                raise DocumentError("Choose a Word paragraph to delete.")
-            target = paragraphs[location - 1]
-            parent = target._p.getparent()
-            if parent is None:
-                raise DocumentError("This paragraph cannot be removed.")
-            parent.remove(target._p)
-        elif action == "comment" and text.strip():
-            if not 1 <= (location or 1) <= len(paragraphs):
-                raise DocumentError("Choose a Word paragraph location to comment on.")
-            target = paragraphs[(location or 1) - 1]
-            runs = list(target.runs) or [target.add_run("")]
-            word.add_comment(runs=runs, text=text.strip(), author="OpenLumara", initials="OL")
-            force_full_save = True
-        elif action == "set_cell":
-            try:
-                spec = json.loads(text)
-            except json.JSONDecodeError as error:
-                raise DocumentError('set_cell requires JSON like {"table":1,"row":2,"col":3,"text":"value"}.') from error
-            if not isinstance(spec, dict):
-                raise DocumentError("set_cell requires a JSON object.")
-            t_idx = int(spec.get("table", location or 1))
-            r_idx = int(spec.get("row", 0))
-            c_idx = int(spec.get("col", 0))
-            if not 1 <= t_idx <= len(word.tables):
-                raise DocumentError(f"Word table index out of range (1..{len(word.tables)}).")
-            tbl = word.tables[t_idx - 1]
-            if not (1 <= r_idx <= len(tbl.rows) and 1 <= c_idx <= len(tbl.columns)):
-                raise DocumentError(f"Cell out of range ({len(tbl.rows)}x{len(tbl.columns)}).")
-            cell = tbl.cell(r_idx - 1, c_idx - 1)
-            cell.text = ""
-            add_inline_runs_word(cell.paragraphs[0], str(spec.get("text", "")))
-            force_full_save = bool(INLINE_LINKS.search(text))
-        elif action == "track_replace" and not any(char in find + text for char in "\r\n\t"):
-            target = None
-            if 1 <= location <= len(paragraphs) and find in paragraphs[location - 1].text:
-                target = paragraphs[location - 1]
-            else:
-                candidates = [paragraph for paragraph in paragraphs if find in paragraph.text]
-                if len(candidates) == 1:
-                    target = candidates[0]
-                elif len(candidates) > 1:
-                    raise DocumentError("More than one paragraph matches. Specify paragraph location.")
-                else:
-                    raise DocumentError("Text was not found. Copy the exact text from the document.")
-            track_replace_word(target, find, text)
-        elif action == "replace_all" and not any(char in find + text for char in "\r\n\t"):
-            replaced = sum(replace_word_all(paragraph, find, text) for paragraph in all_paragraphs if find in paragraph.text)
-            if not replaced:
-                raise DocumentError("Text was not found in the Word document.")
-        elif action == "replace" and not any(char in find + text for char in "\r\n\t"):
-            target = None
-            if 1 <= location <= len(paragraphs) and find in paragraphs[location - 1].text:
-                target = paragraphs[location - 1]
-            else:
-                candidates = [paragraph for paragraph in all_paragraphs if find in paragraph.text]
-                if len(candidates) == 1:
-                    target = candidates[0]
-                elif len(candidates) > 1:
-                    raise DocumentError("More than one paragraph matches. Specify paragraph location or use replace_all.")
-                else:
-                    raise DocumentError("Text was not found. Copy the exact text from the document.")
-            replace_word(target, find, text)
-        else:
-            raise DocumentError("Word actions: replace, replace_all, track_replace, comment, set_cell, append, insert_after, delete, rewrite.")
-        return write_word(word, original=content, force_full_save=force_full_save)
 
+def edit_text(content, action, location, find, text):
     original = decode_text(content)
     lines = original.splitlines()
     if action == "append" and text:
@@ -1645,8 +1533,7 @@ def edit_content(extension, content, action, location, find, text, max_bytes=MAX
     elif action == "insert_after" and text:
         if not 1 <= location <= max(1, len(lines)):
             raise DocumentError("Choose a line number to insert after.")
-        insert_lines = text.splitlines()
-        edited = "\n".join(lines[:location] + insert_lines + lines[location:])
+        edited = "\n".join(lines[:location] + text.splitlines() + lines[location:])
     elif action == "delete":
         if not 1 <= location <= len(lines):
             raise DocumentError("Choose a line number to delete.")

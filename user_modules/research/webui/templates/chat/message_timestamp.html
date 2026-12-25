@@ -1,4 +1,37 @@
 {# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 14:08 +08:00 harness:Antigravity #}
+{# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 20:05 +08:00 harness:Claude #}
+{% macro report_card(shown, badge) %}
+<div class="res-card-group" x-data="{ get report() { return {{ shown }}; }, get details() { return $store.research.details[this.report.id]; } }">
+    <div class="res-chat-card">
+        <div class="res-chat-head">
+            <span class="res-badge">{{ badge }}</span>
+            <span class="res-chat-meta">
+                <strong x-text="report.title"></strong>
+                <small x-text="$store.research.statsLabel(report)"></small>
+            </span>
+        </div>
+        <button type="button" class="res-chat-action" @click="$store.research.toggleRead(report.id)"
+                x-text="$store.research.expanded[report.id] ? 'Hide' : 'Read'"></button>
+        <button type="button" class="res-chat-action" x-show="$store.documents"
+                @click="$store.research.openInDocs(report.id)">Open in Documents</button>
+        <button type="button" class="res-chat-action" @click="$store.research.download(report.id)">Download</button>
+    </div>
+    <template x-if="$store.research.expanded[report.id] && details">
+        <div class="res-inline-body">
+            <p class="res-inline-summary" x-show="details.summary" x-text="details.summary"></p>
+            <article class="res-inline-md" x-html="$store.research.renderMarkdown(details.markdown)"></article>
+            <div class="res-inline-cites" x-show="details.citations.length">
+                <div class="res-inline-cites-title">Sources</div>
+                <ol>
+                    <template x-for="(cite, index) in details.citations" :key="index">
+                        <li><a :href="cite.url" target="_blank" rel="noopener noreferrer" x-text="cite.title"></a></li>
+                    </template>
+                </ol>
+            </div>
+        </div>
+    </template>
+</div>
+{% endmacro %}
 {% macro before_timestamp(ctx) %}
 {# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 11:20 +08:00 harness:Claude #}
 <template x-for="row in $store.research.sources(turn)" :key="turn.hash">
@@ -22,118 +55,40 @@
 </template>
 {% if ctx.config.get("enable_admin_settings", true) %}
 <template x-for="job in $store.research.jobs(turn)" :key="job.job_id">
-    <div class="res-output-row" x-init="$store.research.watchJob(job)">
-        <template x-if="$store.research.jobStates[job.job_id]?.status === 'done' && $store.research.jobStates[job.job_id]?.report">
-            <div class="res-card-group">
-                <div class="res-chat-card">
-                    <div class="res-chat-head">
-                        <span class="res-badge">DEEP RESEARCH</span>
-                        <span class="res-chat-meta">
-                            <strong x-text="$store.research.jobStates[job.job_id].report.title"></strong>
-                            <small x-text="$store.research.statsLabel($store.research.jobStates[job.job_id].report)"></small>
-                        </span>
-                    </div>
-                    <button type="button" class="res-chat-action"
-                            @click="$store.research.toggleRead($store.research.jobStates[job.job_id].report.id)"
-                            x-text="$store.research.expanded[$store.research.jobStates[job.job_id].report.id] ? 'Hide' : 'Read'"></button>
-                    <button type="button" class="res-chat-action"
-                            @click="$store.research.openInDocs($store.research.jobStates[job.job_id].report.id)">Open in Documents</button>
-                    <button type="button" class="res-chat-action"
-                            @click="$store.research.download($store.research.jobStates[job.job_id].report)">Download</button>
-                </div>
-                <div class="res-inline-body"
-                     x-show="$store.research.expanded[$store.research.jobStates[job.job_id].report.id]" x-cloak>
-                    <template x-if="$store.research.details[$store.research.jobStates[job.job_id].report.id]">
-                        <div>
-                            <p class="res-inline-summary"
-                               x-show="$store.research.details[$store.research.jobStates[job.job_id].report.id].summary"
-                               x-text="$store.research.details[$store.research.jobStates[job.job_id].report.id].summary"></p>
-                            <article class="res-inline-md"
-                                     x-html="$store.research.renderMarkdown($store.research.details[$store.research.jobStates[job.job_id].report.id].markdown)"></article>
-                            <div class="res-inline-cites"
-                                 x-show="($store.research.details[$store.research.jobStates[job.job_id].report.id].citations || []).length">
-                                <div class="res-inline-cites-title">Sources</div>
-                                <ol>
-                                    <template x-for="cite in $store.research.details[$store.research.jobStates[job.job_id].report.id].citations || []" :key="cite.url">
-                                        <li><a :href="cite.url" target="_blank" rel="noopener noreferrer" x-text="cite.title || cite.url"></a></li>
-                                    </template>
-                                </ol>
-                            </div>
-                        </div>
-                    </template>
-                </div>
-            </div>
-        </template>
-        <template x-if="!$store.research.jobStates[job.job_id] || $store.research.jobStates[job.job_id].status !== 'done' || !$store.research.jobStates[job.job_id].report">
-            <div class="res-chat-card" :data-status="$store.research.jobStates[job.job_id]?.status || 'running'">
+    <div class="res-output-row" x-init="$store.research.watchJob(job)"
+         x-data="{ get finished() { return $store.research.jobStates[job.job_id]?.report; }, get status() { return $store.research.jobStatus(job.job_id); }, get plan() { return $store.research.planOf(job.job_id); }, get isEditing() { return job.job_id in $store.research.planDrafts; } }">
+        <template x-if="finished">{{ report_card("finished", "DEEP RESEARCH") }}</template>
+        <template x-if="!finished">
+            <div class="res-chat-card">
                 <div class="res-chat-head">
-                    <span class="res-badge" :data-status="$store.research.jobStates[job.job_id]?.status || 'running'"
-                          x-text="$store.research.jobBadge(job.job_id)"></span>
+                    <span class="res-badge" :data-status="status" x-text="$store.research.jobBadge(job.job_id)"></span>
                     <span class="res-chat-meta">
                         <strong x-text="job.topic"></strong>
                         <small x-text="$store.research.jobSubtitle(job.job_id)"></small>
                     </span>
                 </div>
-                <template x-if="$store.research.planOf(job.job_id)">
-                    <button type="button" class="res-chat-action" @click="$store.research.startPlan(job.job_id)">Start now</button>
-                </template>
-                <template x-if="$store.research.planOf(job.job_id) && !(job.job_id in $store.research.planDrafts)">
-                    <button type="button" class="res-chat-action" @click="$store.research.editPlan(job.job_id)">Edit</button>
-                </template>
-                <button type="button" class="res-chat-action res-cancel-btn"
-                        x-show="($store.research.jobStates[job.job_id]?.status || 'running') === 'running'"
+                <button type="button" class="res-chat-action" x-show="plan" @click="$store.research.startPlan(job.job_id)">Start now</button>
+                <button type="button" class="res-chat-action" x-show="plan && !isEditing" @click="$store.research.editPlan(job.job_id)">Edit</button>
+                <button type="button" class="res-chat-action res-cancel-btn" x-show="status === 'running'"
                         @click="$store.research.cancelJob(job.job_id)">Cancel</button>
             </div>
         </template>
-        <template x-if="$store.research.planOf(job.job_id)">
+        <template x-if="plan">
             <div class="res-plan">
-                <template x-if="!(job.job_id in $store.research.planDrafts)">
-                    <ol>
-                        <template x-for="part in $store.research.planOf(job.job_id).parts" :key="part"><li x-text="part"></li></template>
-                    </ol>
-                </template>
-                <template x-if="job.job_id in $store.research.planDrafts">
+                <ol x-show="!isEditing">
+                    <template x-for="part in plan?.parts" :key="part"><li x-text="part"></li></template>
+                </ol>
+                <template x-if="isEditing">
                     <textarea x-model="$store.research.planDrafts[job.job_id]" aria-label="Research plan, one question per line"
-                              :rows="$store.research.planOf(job.job_id).parts.length + 3" x-init="$el.focus({ preventScroll: true })"></textarea>
+                              :rows="(plan?.parts.length ?? 0) + 3" x-init="$el.focus({ preventScroll: true })"></textarea>
                 </template>
-                <small x-show="job.job_id in $store.research.planDrafts">One question per line, up to 8.</small>
+                <small x-show="isEditing">One question per line, up to 8.</small>
             </div>
         </template>
     </div>
 </template>
-<template x-for="rep in $store.research.outputs(turn)" :key="rep.id">
-    <div class="res-output-row">
-        <div class="res-chat-card">
-            <div class="res-chat-head">
-                <span class="res-badge">REPORT</span>
-                <span class="res-chat-meta">
-                    <strong x-text="rep.title"></strong>
-                    <small x-text="$store.research.statsLabel(rep)"></small>
-                </span>
-            </div>
-            <button type="button" class="res-chat-action" @click="$store.research.toggleRead(rep.id)"
-                    x-text="$store.research.expanded[rep.id] ? 'Hide' : 'Read'"></button>
-            <button type="button" class="res-chat-action" @click="$store.research.openInDocs(rep.id)">Open in Documents</button>
-            <button type="button" class="res-chat-action" @click="$store.research.download(rep)">Download</button>
-        </div>
-        <div class="res-inline-body" x-show="$store.research.expanded[rep.id]" x-cloak>
-            <template x-if="$store.research.details[rep.id]">
-                <div>
-                    <p class="res-inline-summary" x-show="$store.research.details[rep.id].summary"
-                       x-text="$store.research.details[rep.id].summary"></p>
-                    <article class="res-inline-md" x-html="$store.research.renderMarkdown($store.research.details[rep.id].markdown)"></article>
-                    <div class="res-inline-cites" x-show="($store.research.details[rep.id].citations || []).length">
-                        <div class="res-inline-cites-title">Sources</div>
-                        <ol>
-                            <template x-for="cite in $store.research.details[rep.id].citations || []" :key="cite.url">
-                                <li><a :href="cite.url" target="_blank" rel="noopener noreferrer" x-text="cite.title || cite.url"></a></li>
-                            </template>
-                        </ol>
-                    </div>
-                </div>
-            </template>
-        </div>
-    </div>
+<template x-for="saved in $store.research.outputs(turn)" :key="saved.id">
+    <div class="res-output-row">{{ report_card("saved", "REPORT") }}</div>
 </template>
 {% endif %}
 {% endmacro %}

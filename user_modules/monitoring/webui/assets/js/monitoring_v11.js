@@ -1,6 +1,5 @@
 // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-11-22 22:30 +08:00 harness:Antigravity
 (() => {
-    const endpoint = "/api/ext/monitoring/snapshot";
     const route = "#monitoring";
     const integer = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
     const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -34,18 +33,7 @@
         timed_out: "Collector timed out over the network",
     };
 
-    async function fetchSnapshot(query = "") {
-        const response = await fetch(query ? endpoint + "?" + query : endpoint, {
-            cache: "no-store", headers: { "X-OpenLumara": "1" },
-        });
-        if (response.status === 404) throw new Error("Monitoring endpoint missing. Restart OpenLumara after updating the module.");
-        if (response.status === 401) throw new Error("Sign in to OpenLumara to view monitoring data.");
-        if (response.status === 403) throw new Error("Monitoring requires WebUI admin access.");
-        if (!response.ok) throw new Error(`Monitoring server returned HTTP ${response.status}.`);
-        const result = await response.json();
-        if (!result.success) throw new Error("Monitoring is unavailable");
-        return result.data;
-    }
+    const fetchSnapshot = query => simpleApiFetch("/api/ext/monitoring/snapshot?" + query);
 
     function poll(delay, update, allowed = () => true) {
         let timer;
@@ -101,7 +89,7 @@
 
     const get = id => document.getElementById("monitor-" + id);
     const setText = (node, value) => {
-        if (node && node.textContent !== String(value)) node.textContent = value;
+        if (node.textContent !== String(value)) node.textContent = value;
     };
     const put = (id, value) => setText(get(id), value);
     const create = (tag, value) => {
@@ -178,51 +166,32 @@
         return bar;
     }
 
-    function sparkline(values, { width = 240, height = 36, minSlots = 24, maxVal = null, severity = "" } = {}) {
-        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        svg.setAttribute("class", "monitor-spark");
-        svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-        svg.setAttribute("preserveAspectRatio", "none");
-        if (severity) svg.dataset.severity = severity;
-        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        svg.append(path);
-        fillSparkPath(path, values, { width, height, minSlots, maxVal });
-        return svg;
-    }
-
-    function fillSparkPath(path, values, { width = 240, height = 36, minSlots = 24, maxVal = null } = {}) {
-        if (!path) return;
-        const series = (values || []).filter(valid).slice(-36);
-        if (!series.length) {
-            path.setAttribute("d", "");
-            return;
-        }
-        const ceiling = Math.max(1, maxVal || 0, ...series);
-        const slots = Math.max(series.length, minSlots);
-        const step = width / slots;
+    function drawSpark(svg, values, ceiling = 1) {
+        const { width, height } = svg.viewBox.baseVal;
+        const series = values.filter(valid).slice(-36);
+        ceiling = Math.max(ceiling, ...series);
+        const step = width / Math.max(series.length, 24);
         const gap = Math.min(2, step * 0.25);
         const inset = width - step * series.length;
         const baseline = height - 2;
-        const usable = height - 5;
         const bars = series.map((value, index) => {
             const left = inset + step * index;
-            const barHeight = Math.max(2, usable * value / ceiling);
-            const top = baseline - barHeight;
-            const right = Math.max(left + 1, left + step - gap);
-            return `M${left.toFixed(1)} ${baseline}V${top.toFixed(1)}H${right.toFixed(1)}V${baseline}Z`;
+            const top = baseline - Math.max(2, (height - 5) * value / ceiling);
+            return `M${left.toFixed(1)} ${baseline}V${top.toFixed(1)}H${(left + step - gap).toFixed(1)}V${baseline}Z`;
         });
-        path.setAttribute("d", bars.join(""));
+        svg.querySelector("path").setAttribute("d", bars.join(""));
     }
 
-    function plotSvg(id, values, options = {}) {
-        const svg = get(id + "-plot");
-        if (!svg) return;
-        const box = svg.viewBox.baseVal;
-        fillSparkPath(svg.querySelector("path"), values, {
-            width: box.width || 240,
-            height: box.height || 36,
-            ...options,
-        });
+    const plotSvg = (id, values, ceiling) => drawSpark(get(id + "-plot"), values, ceiling);
+
+    function sparkline(values, ceiling) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("class", "monitor-spark");
+        svg.setAttribute("viewBox", "0 0 240 36");
+        svg.setAttribute("preserveAspectRatio", "none");
+        svg.append(document.createElementNS("http://www.w3.org/2000/svg", "path"));
+        drawSpark(svg, values, ceiling);
+        return svg;
     }
 
     function tuiBox(legendText, primaryText, subText) {
@@ -265,7 +234,7 @@
     }
 
     function renderGpus(hardware, history, thresholds) {
-        const gpus = hardware.gpus || [];
+        const gpus = hardware.gpus;
         const container = get("gpus");
         if (!gpus.length) {
             put("gpu-summary", "No GPU data");
@@ -301,10 +270,10 @@
             const grid = create("div");
             grid.className = "monitor-tui-grid monitor-tui-5";
 
-            const loadSeries = history.map(point => point.gpus?.[index]?.utilization);
+            const loadSeries = history.map(point => point.gpus[index]?.utilization);
             const loadBox = tuiBox("GPU load", format(gpu.utilization, " %", integer), gpu.name);
             loadBox.append(progress(`GPU ${index} load`, gpu.utilization));
-            if (loadSeries.some(valid)) loadBox.append(sparkline(loadSeries, { maxVal: 100 }));
+            if (loadSeries.some(valid)) loadBox.append(sparkline(loadSeries, 100));
 
             const vramPct = valid(gpu.used_mib) && valid(gpu.total_mib) && gpu.total_mib > 0
                 ? Math.min(100, gpu.used_mib * 100 / gpu.total_mib) : null;
@@ -336,14 +305,14 @@
 
             const powerPct = valid(gpu.power_w) && valid(gpu.power_limit_w) && gpu.power_limit_w > 0
                 ? Math.min(100, gpu.power_w * 100 / gpu.power_limit_w) : null;
-            const powerSeries = history.map(point => point.gpus?.[index]?.power_w);
+            const powerSeries = history.map(point => point.gpus[index]?.power_w);
             const powerBox = tuiBox(
                 "Power",
                 format(gpu.power_w, " W", integer),
                 valid(gpu.power_limit_w) ? `of ${format(gpu.power_limit_w, " W", integer)} limit` : "limit N/A",
             );
             if (valid(powerPct)) powerBox.append(progress(`GPU ${index} power`, powerPct));
-            if (powerSeries.some(valid)) powerBox.append(sparkline(powerSeries, { maxVal: gpu.power_limit_w || null }));
+            if (powerSeries.some(valid)) powerBox.append(sparkline(powerSeries, gpu.power_limit_w || 1));
 
             const pcieBox = tuiBox(
                 "PCIe & clock",
@@ -382,7 +351,7 @@
         const cpuBar = get("cpu-bar");
         cpuBar.value = valid(hardware.cpu) ? Math.min(100, hardware.cpu) : 0;
         cpuBar.dataset.severity = valid(hardware.cpu) && hardware.cpu >= 90 ? "warm" : "";
-        plotSvg("cpu", history.map(point => point.cpu), { maxVal: 100 });
+        plotSvg("cpu", history.map(point => point.cpu), 100);
 
         const coreTemps = cores.map(core => core.temperature).filter(valid);
         const pkgSensor = sensors.find(sensor => /package|tctl|tdie/i.test(sensor.name)) || sensors[0];
@@ -462,9 +431,7 @@
         const ramThresholds = { warm: 55, hot: 70 };
         const ramSensors = hardware.ram_sensors || [];
         const sensorTemps = ramSensors.map(sensor => sensor.temperature).filter(valid);
-        const peakRamTemp = valid(hardware.ram_temp_c)
-            ? hardware.ram_temp_c
-            : (sensorTemps.length ? Math.max(...sensorTemps) : null);
+        const peakRamTemp = hardware.ram_temp_c;
         const ramTempSeverity = tempSeverity(peakRamTemp, ramThresholds);
 
         const ramSummary = valid(hardware.ram_used_mib) && valid(hardware.ram_total_mib)
@@ -495,40 +462,23 @@
                 ? `${format(Math.min(...sensorTemps), "", integer)}–${format(Math.max(...sensorTemps), " °C", integer)}`
                 : format(peakRamTemp, " °C", integer))
             : "N/A";
-        const ramTempEl = get("ram-temp");
-        if (ramTempEl) {
-            setText(ramTempEl, ramTempLabel);
-            ramTempEl.dataset.severity = ramTempSeverity;
-        }
+        put("ram-temp", ramTempLabel);
+        get("ram-temp").dataset.severity = ramTempSeverity;
         const ramTempBar = get("ram-temp-bar");
-        if (ramTempBar) {
-            ramTempBar.value = valid(peakRamTemp) ? Math.min(85, peakRamTemp) : 0;
-            ramTempBar.dataset.severity = ramTempSeverity;
-            ramTempBar.hidden = !valid(peakRamTemp);
-        }
-        const sensorBox = get("ram-sensors");
-        if (sensorBox) {
-            if (ramSensors.length) {
-                fill(sensorBox, ...ramSensors.map(sensor => {
-                    const tag = create("span", `${sensor.name} · ${format(sensor.temperature, " °C", integer)}`);
-                    tag.dataset.severity = tempSeverity(sensor.temperature, ramThresholds);
-                    return tag;
-                }));
-            } else {
-                const hint = create("span", "No DIMM thermal sensor exposed");
-                hint.className = "monitor-sensor-muted";
-                fill(sensorBox, hint);
-            }
-        }
+        ramTempBar.value = valid(peakRamTemp) ? Math.min(85, peakRamTemp) : 0;
+        ramTempBar.dataset.severity = ramTempSeverity;
+        ramTempBar.hidden = !valid(peakRamTemp);
+        const hint = create("span", "No DIMM thermal sensor exposed");
+        hint.className = "monitor-sensor-muted";
+        fill(get("ram-sensors"), ...(ramSensors.length ? ramSensors.map(sensor => {
+            const tag = create("span", `${sensor.name} · ${format(sensor.temperature, " °C", integer)}`);
+            tag.dataset.severity = tempSeverity(sensor.temperature, ramThresholds);
+            return tag;
+        }) : [hint]));
 
-        const availMib = valid(hardware.ram_available_mib)
-            ? hardware.ram_available_mib
-            : (valid(hardware.ram_total_mib) && valid(hardware.ram_used_mib)
-                ? Math.max(0, hardware.ram_total_mib - hardware.ram_used_mib)
-                : null);
         const detailRows = [];
-        if (valid(availMib)) {
-            detailRows.push(metricRow("Available", `${format(availMib / 1024, " GiB")}`));
+        if (valid(hardware.ram_available_mib)) {
+            detailRows.push(metricRow("Available", format(hardware.ram_available_mib / 1024, " GiB")));
         }
         if (valid(hardware.ram_cached_mib) || valid(hardware.ram_buffers_mib)) {
             const cacheParts = [
@@ -551,7 +501,7 @@
             detailRows.push(metricRow("ECC errors", `${integer.format(ce)} CE · ${integer.format(ue)} UE`, eccSev));
         }
         fill(get("ram-details"), ...detailRows);
-        plotSvg("ram", history.map(point => point.ram_pct), { maxVal: 100 });
+        plotSvg("ram", history.map(point => point.ram_pct), 100);
 
         // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-14 10:10 +08:00 harness:Antigravity
         const mounts = hardware.mounts || [];
@@ -597,82 +547,59 @@
         plotSvg("net", history.map(point => (point.net_rx_bps || 0) + (point.net_tx_bps || 0)));
     }
 
-    let visibleRows = "";
+    let shownRequests = "";
     let expanded = null;
+
+    function requestRows(data) {
+        const key = String(data.time);
+        const button = create("button", new Date(data.time * 1000).toLocaleTimeString());
+        button.type = "button";
+        button.dataset.request = key;
+        button.setAttribute("aria-expanded", String(expanded === key));
+        const time = create("td");
+        time.append(button);
+        const status = create("td", { ok: "Done", error: "Error", cancelled: "Cancel" }[data.status]);
+        status.dataset.status = data.status;
+        const row = create("tr");
+        row.append(time, status, create("td", data.source), ...[
+            format(data.input, "", integer),
+            format(data.cached, "", integer),
+            format(data.output, "", integer),
+            format(data.decode_rate, data.decode_estimate ? " est." : ""),
+            duration(data.total_ms),
+        ].map(value => {
+            const cell = create("td", value);
+            cell.className = "num";
+            return cell;
+        }));
+
+        const description = create("td", [
+            data.model || "Unknown model",
+            "TTFT " + duration(data.ttft_ms),
+            "Prefill " + duration(data.prefill_ms),
+            "Decode " + duration(data.decode_ms),
+            "Total " + duration(data.total_ms),
+        ].join("  ·  "));
+        description.colSpan = 8;
+        const details = create("tr");
+        details.className = "monitor-request-details";
+        details.hidden = expanded !== key;
+        details.append(description);
+        return [row, details];
+    }
+
     function renderRequests(rows, windowMinutes) {
-        const signature = JSON.stringify(rows) + ":" + windowMinutes;
-        if (visibleRows === signature) return;
-        visibleRows = signature;
-        const body = get("requests");
-        const focusKey = body.contains(document.activeElement) ? document.activeElement.dataset.request : null;
-        const fragment = document.createDocumentFragment();
-        let restoreFocus;
-        rows.forEach(data => {
-            const key = String(data.time);
-            const row = create("tr");
-            const details = create("tr");
-            details.className = "monitor-request-details";
-            details.hidden = expanded !== key;
-            const description = create("td");
-            description.colSpan = 8;
-            description.textContent = [
-                data.model || "Unknown model",
-                "TTFT " + duration(data.ttft_ms),
-                "Prefill " + duration(data.prefill_ms),
-                "Decode " + duration(data.decode_ms),
-                "Total " + duration(data.total_ms),
-            ].join("  ·  ");
-            details.append(description);
-
-            const timeCell = create("td");
-            const button = create("button", new Date(data.time * 1000).toLocaleTimeString());
-            button.type = "button";
-            button.dataset.request = key;
-            button.setAttribute("aria-expanded", String(!details.hidden));
-            button.addEventListener("click", () => {
-                expanded = details.hidden ? key : null;
-                visibleRows = "";
-                renderRequests(rows, windowMinutes);
-                get("requests").querySelectorAll("button").forEach(item => {
-                    if (item.dataset.request === key) item.focus({ preventScroll: true });
-                });
-            });
-            if (key === focusKey) restoreFocus = button;
-            timeCell.append(button);
-            row.append(timeCell);
-
-            const statusLabel = { ok: "Done", error: "Error", cancelled: "Cancel" }[data.status] || data.status;
-            const statusCell = create("td", statusLabel);
-            statusCell.dataset.status = data.status;
-            row.append(statusCell);
-
-            row.append(create("td", data.source || "—"));
-            for (const value of [
-                format(data.input, "", integer),
-                format(data.cached, "", integer),
-                format(data.output, "", integer),
-                format(data.decode_rate, data.decode_estimate ? " est." : ""),
-                duration(data.total_ms),
-            ]) {
-                const cell = create("td", value);
-                cell.className = "num";
-                row.append(cell);
-            }
-            fragment.append(row, details);
-        });
-        if (!rows.length) {
-            const row = create("tr");
-            const cell = create("td", `No requests in the last ${windowMinutes} minutes.`);
-            cell.colSpan = 8;
-            row.append(cell);
-            fragment.append(row);
-        }
-        body.replaceChildren(fragment);
-        restoreFocus?.focus({ preventScroll: true });
+        const signature = JSON.stringify([rows, windowMinutes]);
+        if (shownRequests === signature) return;
+        shownRequests = signature;
+        const empty = create("tr");
+        empty.append(create("td", `No requests in the last ${windowMinutes} minutes.`));
+        empty.firstChild.colSpan = 8;
+        fill(get("requests"), ...(rows.length ? rows.flatMap(requestRows) : [empty]));
     }
 
     function renderModelState(data) {
-        const last = data.last || {};
+        const last = data.last;
         let state = "idle";
         if (data.connection === "Loading / swapping") state = "loading";
         else if (data.active > 0 || data.engine?.live) state = "active";
@@ -701,12 +628,10 @@
     }
 
     function render(data) {
-        const last = data.last || {};
-        const hardware = data.hardware || { status: "unavailable", gpus: [] };
-        const history = data.history || [];
-        const thresholds = data.gpu_thresholds || { warm: 75, hot: 85 };
+        const last = data.last;
+        const { hardware, history, gpu_thresholds: thresholds } = data;
 
-        put("backend", data.backend || "—");
+        put("backend", data.backend);
         put("model", data.model || "N/A");
         put("context-cap", formatContext(data.max_context));
         // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 09:10 +08:00 harness:Claude
@@ -724,7 +649,7 @@
 
         renderModelState(data);
 
-        const collectorText = COLLECTOR_STATUS[hardware.status] || "Collector unavailable";
+        const collectorText = COLLECTOR_STATUS[hardware.status];
         put("collector", collectorText);
         get("collector").dataset.status = hardware.status === "online" ? "ok" : "warning";
         get("connect").hidden = hardware.status === "online";
@@ -737,7 +662,7 @@
         setText(inlineAlerts, data.alerts.length ? "Alert: " + alertText : "");
         inlineAlerts.dataset.severity = data.alerts.length ? "warm" : "";
 
-        put("inference-meta", `${data.window_minutes || 15}m window · ${format(data.rpm)} rpm · ${format(data.error_rate, "%")} err`);
+        put("inference-meta", `${data.window_minutes}m window · ${format(data.rpm)} rpm · ${format(data.error_rate, "%")} err`);
         if (valid(live?.decode_rate)) {
             put("decode", format(live.decode_rate, " tok/s"));
             put("decode-sub", `live · ${live.phase} · ${format(live.output, " tok", integer)}`);
@@ -766,7 +691,7 @@
             ? format(last.cached, " cached", integer) +
               (valid(last.input) ? " / " + format(Math.max(0, last.input - last.cached), " new", integer) : "")
             : "N/A");
-        put("load-mini", `${integer.format(data.active || 0)} active · ${format(data.rpm)} rpm`);
+        put("load-mini", `${integer.format(data.active)} active · ${format(data.rpm)} rpm`);
 
         renderGpus(hardware, history, thresholds);
         renderCpu(hardware, history);
@@ -775,19 +700,18 @@
         put("active", format(data.active, "", integer));
         put("rpm", format(data.rpm));
         put("errors", format(data.error_rate, "%"));
-        fill(get("channels"), ...Object.entries(data.channels || {}).map(([name, source]) =>
+        fill(get("channels"), ...Object.entries(data.channels).map(([name, source]) =>
             create("p", `${name} · ${format(source.requests, " req", integer)} · ${format(source.input, " in", integer)} / ${format(source.output, " out", integer)}`),
         ));
         put("count", data.request_count > data.requests.length
             ? `${data.requests.length} of ${data.request_count} requests`
             : format(data.request_count, " requests", integer));
-        renderRequests(data.requests || [], data.window_minutes || 15);
+        renderRequests(data.requests, data.window_minutes);
     }
 
     function dashboard(pane) {
         const main = pane.querySelector(".monitor-main");
         const pause = get("pause");
-        const refreshBtn = get("refresh");
         const mode = get("mode");
         const notice = get("notice");
         let paused = false;
@@ -801,15 +725,13 @@
             while (performance.now() - scrolledAt < 200) await new Promise(resolve => setTimeout(resolve, 100));
         }
 
-        function setView(viewId) {
-            const target = VIEWS.find(item => item.id === viewId) || VIEWS[0];
-            main.dataset.view = target.id;
-            put("view-title", target.label);
-            pane.querySelectorAll(".monitor-tabs button").forEach(button => {
-                const item = VIEWS.find(entry => entry.id === button.dataset.tab);
-                const active = item && item.id === target.id;
-                button.setAttribute("aria-pressed", String(active));
-                if (item) button.textContent = active ? `[${item.key} ${item.label}]` : `${item.key} ${item.label}`;
+        function setView(view) {
+            main.dataset.view = view.id;
+            put("view-title", view.label);
+            pane.querySelectorAll(".monitor-tabs button").forEach((button, index) => {
+                const { id, key, label } = VIEWS[index];
+                button.setAttribute("aria-pressed", String(id === view.id));
+                button.textContent = id === view.id ? `[${key} ${label}]` : `${key} ${label}`;
             });
         }
 
@@ -823,7 +745,7 @@
                 notice.hidden = true;
             } catch (error) {
                 if ((!force && paused) || pane.hidden) return;
-                notice.textContent = error instanceof TypeError ? "Could not reach Monitoring. Retrying." : error.message;
+                notice.textContent = typeof error === "string" ? error : "Could not reach Monitoring. Retrying.";
                 put("connection", "Unavailable");
                 get("connection").dataset.status = "warning";
                 notice.hidden = false;
@@ -837,8 +759,7 @@
                 button.setAttribute("aria-pressed", String(active));
                 button.textContent = active ? `[${button.dataset.window}m]` : `${button.dataset.window}m`;
             });
-            if (paused) fetchAndRender(true);
-            else refresh();
+            reload();
         }
 
         function togglePause() {
@@ -850,106 +771,44 @@
             refresh();
         }
 
-        function cycleView() {
-            const index = VIEWS.findIndex(item => item.id === (main.dataset.view || "overview"));
-            setView(VIEWS[(index + 1) % VIEWS.length].id);
-        }
-
         const refresh = poll(() => (generating ? 1000 : 5000), () => fetchAndRender(false), () => !paused && !pane.hidden);
+        const reload = () => (paused ? fetchAndRender(true) : refresh());
+        const actions = {
+            cycle: () => setView(VIEWS[(VIEWS.findIndex(view => view.id === main.dataset.view) + 1) % VIEWS.length]),
+            pause: togglePause,
+            refresh: reload,
+            chat: () => { location.hash = "#"; },
+        };
 
-        pane.querySelectorAll(".monitor-tabs button").forEach(button =>
-            button.addEventListener("click", () => setView(button.dataset.tab)),
-        );
-        pane.querySelectorAll(".monitor-window-group button").forEach(button =>
-            button.addEventListener("click", () => setWindow(button.dataset.window)),
-        );
-        pause.addEventListener("click", togglePause);
-        refreshBtn.addEventListener("click", () => (paused ? fetchAndRender(true) : refresh()));
-        pane.querySelectorAll(".monitor-keybinds button").forEach(button => {
-            button.addEventListener("click", () => {
-                if (button.dataset.action === "cycle") cycleView();
-                else if (button.dataset.action === "pause") togglePause();
-                else if (button.dataset.action === "refresh") (paused ? fetchAndRender(true) : refresh());
-                else if (button.dataset.action === "chat") location.hash = "#";
-            });
+        pane.addEventListener("click", ({ target }) => {
+            const button = target.closest("button");
+            if (!button) return;
+            const { tab, window: minutes, action, request } = button.dataset;
+            if (tab) setView(VIEWS.find(view => view.id === tab));
+            if (minutes) setWindow(minutes);
+            if (action) actions[action]();
+            if (request) {
+                expanded = expanded === request ? null : request;
+                pane.querySelectorAll(".monitor-request-details").forEach(details => {
+                    const owner = details.previousElementSibling.querySelector("button");
+                    details.hidden = owner.dataset.request !== expanded;
+                    owner.setAttribute("aria-expanded", String(!details.hidden));
+                });
+            }
         });
 
         document.addEventListener("keydown", event => {
             if (pane.hidden || event.ctrlKey || event.metaKey || event.altKey) return;
-            const tag = event.target?.tagName;
-            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || event.target?.isContentEditable) return;
-            const viewMatch = VIEWS.find(item => item.key === event.key);
-            if (viewMatch) {
-                event.preventDefault();
-                setView(viewMatch.id);
-            } else if (event.key === " ") {
-                event.preventDefault();
-                togglePause();
-            } else if (event.key === "r" || event.key === "R") {
-                event.preventDefault();
-                if (paused) fetchAndRender(true);
-                else refresh();
-            } else if (event.key === "Escape") {
-                event.preventDefault();
-                location.hash = "#";
-            }
+            if (event.target.closest?.("input, textarea, select, [contenteditable]")) return;
+            const view = VIEWS.find(item => item.key === event.key);
+            const action = { " ": "pause", r: "refresh", R: "refresh", Escape: "chat" }[event.key];
+            if (!view && !action) return;
+            event.preventDefault();
+            if (view) setView(view);
+            else actions[action]();
         });
 
         return refresh;
-    }
-
-    function collectorTokenForm() {
-        const form = create("form");
-        form.className = "monitor-token-form";
-        form.innerHTML = '<label>Collector token<input type="password" autocomplete="new-password" spellcheck="false" required></label><button type="submit">Save token</button><p role="status"></p>';
-        const input = form.querySelector("input");
-        const submit = form.querySelector('button[type="submit"]');
-        const message = form.querySelector('[role="status"]');
-        form.addEventListener("submit", async event => {
-            event.preventDefault();
-            submit.disabled = true;
-            message.textContent = "";
-            try {
-                const response = await fetch("/api/ext/monitoring/collector-token", {
-                    method: "POST",
-                    headers: { "X-OpenLumara": "1", "Content-Type": "application/json" },
-                    body: JSON.stringify({ token: input.value.trim() }),
-                });
-                if (!response.ok) {
-                    const messages = {
-                        401: "Sign in again, then save the token.",
-                        403: "Token saving requires WebUI admin access.",
-                        404: "Token endpoint missing. Update the Monitoring module on the server and restart OpenLumara.",
-                    };
-                    const result = await response.json().catch(() => ({}));
-                    throw new Error(messages[response.status] || result.message || `Could not save the collector token (HTTP ${response.status}).`);
-                }
-                input.value = "";
-                message.textContent = "Collector token saved.";
-            } catch (error) {
-                message.textContent = error instanceof TypeError ? "Could not reach OpenLumara." : error.message;
-            } finally {
-                submit.disabled = false;
-            }
-        });
-        return form;
-    }
-
-    function attachCollectorSettings() {
-        const modals = document.getElementById("modals");
-        if (!modals) return;
-        function mount() {
-            const panel = modals.querySelector(".module-drilldown");
-            if (!panel || panel.querySelector(".monitor-token-form")) return;
-            if (panel.querySelector(".section-title")?.textContent.trim().toLowerCase() !== "monitoring") return;
-            const label = Array.from(panel.querySelectorAll(".setting-parent label"))
-                .find(field => field.textContent.trim().toLowerCase() === "collector url");
-            const field = label?.closest(".setting-parent");
-            if (field) field.after(collectorTokenForm());
-        }
-        const observer = new MutationObserver(mount);
-        observer.observe(modals, { childList: true, characterData: true, subtree: true });
-        mount();
     }
 
     function dashboardLink(className, content) {
@@ -962,13 +821,8 @@
         return link;
     }
 
-    function setupPage(wrapper) {
-        const pane = create("section");
-        pane.className = "monitor-page";
-        pane.hidden = true;
-        pane.setAttribute("aria-label", "Monitoring");
+    function setupPage(wrapper, pane) {
         wrapper.append(pane);
-        let loading;
         let refresh;
         let opener;
 
@@ -984,134 +838,53 @@
             }
             const tab = event.target.closest(".sidebar-tab[data-tab]:not(.monitor-nav)");
             if (tab && location.hash === route) {
-                const ui = window.Alpine?.store("ui");
-                const alreadyOpen = tab.classList.contains("active") && !ui?.sidebarCollapsed && !ui?.isMobile;
+                const ui = Alpine.store("ui");
+                const alreadyOpen = tab.classList.contains("active") && !ui.sidebarCollapsed && !ui.isMobile;
                 location.hash = "#";
                 if (alreadyOpen) event.stopImmediatePropagation();
             }
         }, true);
 
-        async function update() {
+        function update() {
             const open = location.hash === route;
             const wasOpen = !pane.hidden;
             wrapper.classList.toggle("monitor-open", open);
             pane.hidden = !open;
             const nav = wrapper.querySelector(".monitor-nav");
-            if (open) nav?.setAttribute("aria-current", "page");
-            else nav?.removeAttribute("aria-current");
+            if (open) nav.setAttribute("aria-current", "page");
+            else nav.removeAttribute("aria-current");
             if (!open) {
                 if (wasOpen) opener?.focus({ preventScroll: true });
                 return;
             }
-            const ui = window.Alpine?.store("ui");
-            if (ui?.isMobile) ui.showSidebar = false;
-            if (!refresh) {
-                if (!loading) {
-                    const status = create("p", "Loading monitoring…");
-                    status.className = "monitor-main";
-                    status.setAttribute("role", "status");
-                    pane.replaceChildren(status);
-                    loading = fetch("/ext-assets/monitoring/dashboard.html", { cache: "no-store" })
-                        .then(response => {
-                            if (!response.ok) throw new Error("Monitoring page unavailable");
-                            return response.text();
-                        })
-                        .then(html => new DOMParser().parseFromString(html, "text/html").querySelector(".monitor-main"))
-                        .then(main => {
-                            if (!main) throw new Error("Monitoring page unavailable");
-                            pane.replaceChildren(main);
-                            refresh = dashboard(pane);
-                        })
-                        .catch(() => {
-                            status.textContent = "Could not open Monitoring. ";
-                            const back = create("a", "Back to chat");
-                            back.href = "#";
-                            status.append(back);
-                        })
-                        .finally(() => { loading = null; });
-                }
-                await loading;
-            } else {
-                refresh();
-            }
-            if (!pane.hidden && !wasOpen) pane.querySelector(".monitor-close")?.focus({ preventScroll: true });
+            const ui = Alpine.store("ui");
+            if (ui.isMobile) ui.showSidebar = false;
+            if (refresh) refresh();
+            else refresh = dashboard(pane);
+            if (!wasOpen) pane.querySelector(".monitor-close").focus({ preventScroll: true });
         }
         window.addEventListener("hashchange", update);
         update();
     }
 
-    function findTerminalTab(root = document) {
-        const direct = root.querySelector(
-            '.sidebar-tab[data-tab="shell/terminal"], .sidebar-tab[data-tab$="/terminal"], .sidebar-tab[data-tab*="terminal" i]',
-        );
-        if (direct) return direct;
-        return Array.from(root.querySelectorAll(".sidebar-tab")).find(item => {
-            const label = (item.getAttribute("title") || item.getAttribute("aria-label") || "").trim().toLowerCase();
-            return label === "terminal" || label.includes("terminal");
-        }) || null;
-    }
-
     function mountSidebarNav() {
-        const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-7 4 14 2.5-7H21"/></svg>';
-        function place() {
-            const terminal = findTerminalTab();
-            const tabList = document.querySelector(".sidebar-tab-list");
-            const footer = document.querySelector(".sidebar-tabbar-footer");
-            const tabbar = document.querySelector(".sidebar-tabbar");
-            if (!terminal && !tabList && !footer && !tabbar) return false;
-
-            let nav = document.querySelector(".monitor-nav");
-            if (!nav) {
-                nav = dashboardLink("sidebar-tab ext monitor-nav", icon);
-                nav.dataset.tab = "monitoring";
-            }
-            if (terminal) {
-                if (terminal.nextElementSibling !== nav) terminal.after(nav);
-                return true;
-            }
-            if (tabList) {
-                if (nav.parentElement !== tabList) tabList.append(nav);
-                return false;
-            }
-            if (footer) {
-                if (nav.parentElement !== footer) footer.prepend(nav);
-                return false;
-            }
-            if (tabbar && nav.parentElement !== tabbar) tabbar.append(nav);
-            return false;
-        }
-
-        if (place()) return;
-        const target = document.getElementById("sidebar") || document.body;
-        const observer = new MutationObserver(() => {
-            if (place()) observer.disconnect();
-        });
-        observer.observe(target, { childList: true, subtree: true });
-        document.addEventListener("alpine:initialized", () => {
-            if (place()) observer.disconnect();
-        }, { once: true });
+        const nav = dashboardLink("sidebar-tab ext monitor-nav", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-7 4 14 2.5-7H21"/></svg>');
+        const terminal = document.querySelector('.sidebar-tab[data-tab="shell/terminal"]');
+        if (terminal) terminal.after(nav);
+        else document.querySelector(".sidebar-tab-list").append(nav);
     }
 
     function init() {
-        if (document.body.hasAttribute("data-monitor-page")) {
-            window.location.replace("/" + route);
-            return;
-        }
-        if (window.ADMIN_SETTINGS_DISABLED) return;
-        const wrapper = document.getElementById("main-wrapper");
-        if (!wrapper) return;
-        attachCollectorSettings();
+        const pane = document.getElementById("monitor-page");
+        if (!pane) return;
         mountSidebarNav();
-
-        const rate = document.getElementById("tok-rate");
-        if (rate) {
-            const element = dashboardLink("monitor-chip",
-                '<span>TTFT <strong data-chip="ttft">—</strong></span><span data-chip="gpu">GPU —</span><span class="monitor-dot" data-chip="alert" hidden></span>');
-            rate.after(element);
-            chip(element);
-        }
-        setupPage(wrapper);
+        setupPage(document.getElementById("main-wrapper"), pane);
+        const speed = document.getElementById("tok-rate"); // the original OpenLumara has none
+        if (!speed) return;
+        const element = dashboardLink("monitor-chip",
+            '<span>TTFT <strong data-chip="ttft">—</strong></span><span data-chip="gpu">GPU —</span><span class="monitor-dot" data-chip="alert" hidden></span>');
+        speed.after(element);
+        chip(element);
     }
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
-    else init();
+    document.addEventListener("DOMContentLoaded", init);
 })();

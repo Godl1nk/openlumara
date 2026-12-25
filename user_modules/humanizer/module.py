@@ -1,6 +1,4 @@
-import json
-import urllib.parse
-
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 20:10 +08:00 harness:Claude
 import aiohttp
 
 import core
@@ -27,7 +25,7 @@ class Humanizer(core.module.Module):
         "model": {
             "type": "model_select",
             "default": "",
-            "description": "Model to use, picked from the models configured in OpenLumara. For `jialinyyzz/humanizer`, add its server as a provider in Settings → API, then select the model here. Leave empty to use the active chat model."
+            "description": "Model to use, picked from the models you have set up. For `jialinyyzz/humanizer`, add its server as a provider in Settings → API, then select the model here. Leave empty to use the active chat model."
         },
         "api_style": {
             "type": "select",
@@ -42,7 +40,7 @@ class Humanizer(core.module.Module):
         "base_url": {
             "type": "text",
             "default": "",
-            "description": "Fallback endpoint used only when the selected model is not listed under any OpenLumara provider. Leave empty to use the core API URL."
+            "description": "Fallback endpoint used only when the selected model is not listed under any provider. Leave empty to use the core API URL."
         },
         "api_key": {
             "type": "text",
@@ -120,174 +118,71 @@ class Humanizer(core.module.Module):
         }
     }
 
-    def _setting_number(self, key, default, cast=float):
-        try:
-            return cast(self.config.get(key, default))
-        except (TypeError, ValueError):
-            return default
-
-    def _active_model(self):
-        try:
-            return str(self.manager.API.get_model() or "").strip()
-        except Exception:
-            return str(core.config.get("model", "name", default="") or "").strip()
-
-    def _resolve_target(self):
-        """Resolve model, endpoint and key from OpenLumara's provider config."""
-        model = str(self.config.get("model", default="") or "").strip() or self._active_model()
+    def _target(self):
+        """The model, its endpoint and key."""
+        chat_model = core.config.get("model", "name")
+        model = self.config.get("model") or chat_model
         if not model:
-            raise ValueError("No model selected. Pick one in the Humanizer settings or configure an active chat model.")
+            raise ValueError("No model selected. Pick one in the Humanizer settings or a chat model.")
 
-        provider = None
-        try:
-            provider, entry = self.manager.API.find_provider_for_model(model)
-            if provider and isinstance(entry, dict) and entry.get("id"):
-                model = str(entry["id"]).strip()
-        except Exception:
-            provider = None
+        # the original OpenLumara has one endpoint, under `api`, instead of providers
+        api = self.manager.API
+        if hasattr(api, "find_provider_for_model"):
+            provider, entry = api.find_provider_for_model(model)
+            if provider:
+                return entry["id"], provider["url"], provider.get("key")
+            if model == chat_model and core.config.get("model", "provider_id"):
+                raise ValueError("Selected chat provider or model is unavailable.")
 
-        # -- AI GENERATED CODE (GPT-6) :: 2026-11-21 18:29:26 +08:00 harness:Codex
-        if not provider and model == self._active_model() and core.config.get("model", "provider_id"):
-            raise ValueError("Selected chat provider or model is unavailable.")
+        if self.config.get("base_url"):
+            return model, self.config.get("base_url"), self.config.get("api_key")
+        return model, core.config.get("api", "url"), self.config.get("api_key") or core.config.get("api", "key")
 
-        # a model listed in a configured provider always uses that provider;
-        # the URL/key settings are only a fallback for uncatalogued models
-        if provider:
-            base_url = str(provider.get("url") or "").strip().rstrip("/")
-            api_key = str(provider.get("key") or "").strip()
-        else:
-            base_url = str(self.config.get("base_url", default="") or "").strip().rstrip("/")
-            api_key = str(self.config.get("api_key", default="") or "").strip()
-            if not base_url:
-                base_url = str(core.config.get("api", "url", default="") or "").strip().rstrip("/")
-                if not api_key:
-                    api_key = str(core.config.get("api", "key", default="") or "").strip()
-
-        parsed = urllib.parse.urlparse(base_url)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise ValueError("No usable provider URL found. Add the model's provider in Settings → API, or set a Humanizer base URL override.")
-
-        return model, base_url, api_key
-
-    def _completion_url(self, base_url, style):
-        if style == "llama_cpp":
-            if base_url.endswith("/v1"):
-                base_url = base_url[:-3]
-            return base_url + "/completion"
-        if style == "ollama":
-            if base_url.endswith("/v1"):
-                base_url = base_url[:-3]
-            elif base_url.endswith("/api"):
-                base_url = base_url[:-4]
-            return base_url + "/api/generate"
-        if base_url.endswith("/v1"):
-            return base_url + "/completions"
-        return base_url + "/v1/completions"
-
-    def _sampling(self):
-        return {
-            "temperature": self._setting_number("temperature", 1.0),
-            "top_p": self._setting_number("top_p", 0.95),
-            "top_k": self._setting_number("top_k", 0, int),
-            "min_p": self._setting_number("min_p", 0.0),
-            "repeat_penalty": self._setting_number("repeat_penalty", 1.0),
-            "max_output_tokens": self._setting_number("max_output_tokens", 2048, int),
-        }
-
-    def _build_prompt(self, draft):
-        instruction = str(self.config.get("prompt_instruction", default=DEFAULT_INSTRUCTION) or DEFAULT_INSTRUCTION).strip()
-        separator = str(self.config.get("prompt_separator", default=DEFAULT_SEPARATOR) or DEFAULT_SEPARATOR)
-        return instruction + "\n\n" + draft.strip() + separator
-
-    def _request_body(self, style, model, prompt, sampling):
-        if style == "llama_cpp":
-            return {
-                "prompt": prompt,
-                "temperature": sampling["temperature"],
-                "top_p": sampling["top_p"],
-                "top_k": sampling["top_k"],
-                "min_p": sampling["min_p"],
-                "repeat_penalty": sampling["repeat_penalty"],
-                "n_predict": sampling["max_output_tokens"],
-                "stream": False,
-            }
-        if style == "ollama":
-            return {
-                "model": model,
-                "prompt": prompt,
-                "stream": False,
-                "options": {
-                    "temperature": sampling["temperature"],
-                    "top_p": sampling["top_p"],
-                    "top_k": sampling["top_k"],
-                    "min_p": sampling["min_p"],
-                    "repeat_penalty": sampling["repeat_penalty"],
-                    "num_predict": sampling["max_output_tokens"],
-                },
-            }
-        return {
-            "model": model,
-            "prompt": prompt,
-            "temperature": sampling["temperature"],
-            "top_p": sampling["top_p"],
-            "top_k": sampling["top_k"],
-            "min_p": sampling["min_p"],
-            "repetition_penalty": sampling["repeat_penalty"],
-            "max_tokens": sampling["max_output_tokens"],
+    def _request(self, draft):
+        """Where to send the draft, with which key and what body."""
+        model, url, key = self._target()
+        if not url:
+            raise ValueError("No usable provider URL found. Add the model's provider in Settings → API, or set a base URL in the Humanizer settings.")
+        url = url.strip().rstrip("/").removesuffix("/v1")
+        body = {
+            "prompt": f"{self.config.get('prompt_instruction').strip()}\n\n{draft}{self.config.get('prompt_separator')}",
             "stream": False,
         }
+        sampling = {name: self.config.get(name) for name in ("temperature", "top_p", "top_k", "min_p")}
+        penalty = self.config.get("repeat_penalty")
+        limit = self.config.get("max_output_tokens")
 
-    @staticmethod
-    def _extract_text(style, payload):
+        style = self.config.get("api_style")
         if style == "llama_cpp":
-            return payload.get("content")
+            return f"{url}/completion", key, {**body, **sampling, "repeat_penalty": penalty, "n_predict": limit}
         if style == "ollama":
-            return payload.get("response")
-        choices = payload.get("choices") or []
-        if choices:
-            return choices[0].get("text")
-        return None
+            options = {**sampling, "repeat_penalty": penalty, "num_predict": limit}
+            return f"{url.removesuffix('/api')}/api/generate", key, {**body, "model": model, "options": options}
+        return f"{url}/v1/completions", key, {**body, **sampling, "model": model, "repetition_penalty": penalty, "max_tokens": limit}
 
     async def _humanize(self, draft):
-        draft = str(draft or "").strip()
+        draft = draft.strip()
         if not draft:
             raise ValueError("Draft cannot be empty.")
+        longest = self.config.get("max_input_chars")
+        if len(draft) > longest:
+            raise ValueError(f"Draft is too long ({len(draft)} characters); the limit is {longest}.")
 
-        max_input_chars = self._setting_number("max_input_chars", 20000, int)
-        if max_input_chars > 0 and len(draft) > max_input_chars:
-            raise ValueError(f"Draft is too long ({len(draft)} characters); the configured limit is {max_input_chars}.")
-
-        style = str(self.config.get("api_style", default="openai") or "openai").strip().lower()
-        if style not in ("llama_cpp", "openai", "ollama"):
-            raise ValueError(f"Unsupported Humanizer API style: {style}")
-
-        model, base_url, api_key = self._resolve_target()
-        url = self._completion_url(base_url, style)
-        sampling = self._sampling()
-        body = self._request_body(style, model, self._build_prompt(draft), sampling)
-
-        headers = {"Content-Type": "application/json"}
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
-
-        timeout = self._setting_number("request_timeout", 900, int)
-        client_timeout = aiohttp.ClientTimeout(total=max(10, timeout), connect=min(10, max(10, timeout)))
-        async with aiohttp.ClientSession(timeout=client_timeout) as session:
-            async with session.post(url, json=body, headers=headers) as response:
-                text = await response.text()
-                if response.status != 200:
-                    raise RuntimeError(f"Humanizer server returned HTTP {response.status}: {text[:500]}")
-
+        url, key, body = self._request(draft)
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        timeout = aiohttp.ClientTimeout(total=self.config.get("request_timeout"), connect=10)
         try:
-            payload = json.loads(text)
-        except (TypeError, ValueError) as exc:
-            raise RuntimeError(f"Humanizer server returned invalid JSON: {text[:500]}") from exc
+            async with aiohttp.ClientSession(timeout=timeout) as session, session.post(url, json=body, headers=headers) as response:
+                if response.status != 200:
+                    raise RuntimeError(f"The model's server answered HTTP {response.status}: {(await response.text())[:500]}")
+                answer = await response.json(content_type=None)
+        except TimeoutError:
+            raise RuntimeError("The model took too long to answer.") from None
 
-        output = self._extract_text(style, payload)
-        output = str(output or "").strip()
-        if not output:
-            raise RuntimeError("Humanizer server returned an empty completion.")
-        return output
+        text = answer["choices"][0]["text"] if "choices" in answer else answer.get("content") or answer.get("response")
+        if not (text or "").strip():
+            raise RuntimeError("The model returned an empty text.")
+        return text.strip()
 
     @core.module.tool
     async def humanize(self, draft: str):
@@ -299,34 +194,20 @@ class Humanizer(core.module.Module):
         Args:
             draft: The complete text to rewrite.
         """
-        try:
-            output = await self._humanize(draft)
-        except Exception as exc:
-            return self.result(f"Humanization failed: {core.detail_error(exc)}", success=False)
-        return self.result(output, success=True)
+        return self.result(await self._humanize(draft))
 
     @webui.route("humanize", method="POST", admin_only=True)
     async def _route_humanize(self, body=None, query=None):
-        """Rewrite a draft submitted from Humanizer Studio."""
-        draft = str((body or {}).get("draft", "") or "").strip()
-        if not draft:
-            return self.result("Draft cannot be empty.", success=False)
-        try:
-            output = await self._humanize(draft)
-        except Exception as exc:
-            self.log(self.name, f"Humanizer Studio request failed: {core.detail_error(exc)}")
-            return self.result(f"Humanization failed: {core.detail_error(exc)}", success=False)
-        return self.result({"humanized": output}, success=True)
+        return await self._humanize(body["draft"])
 
     @core.module.command("humanize", help={
         "<text>": "Rewrite the given draft so it reads naturally while preserving its facts"
     })
     async def humanize_command(self, args: list):
         """Rewrite a draft from the command line."""
-        draft = " ".join(args).strip()
-        if not draft:
+        if not args:
             return "Usage: `/humanize <text>`."
         try:
-            return await self._humanize(draft)
-        except Exception as exc:
-            return f"Humanization failed: {core.detail_error(exc)}"
+            return await self._humanize(" ".join(args))
+        except Exception as error:
+            return f"Humanization failed: {error}"

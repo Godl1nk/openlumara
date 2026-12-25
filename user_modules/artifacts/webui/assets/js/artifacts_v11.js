@@ -5,18 +5,7 @@
     const mermaidVendorUrl = location.origin + "/ext-assets/artifacts/vendor/mermaid-11.4.1.min.js";
     const url = (route, params = {}) => prefix + route + "?" + new URLSearchParams(params);
     const message = error => typeof error === "string" ? error : error?.message || "Artifact request failed.";
-    const sizeLabel = size => {
-        if (!Number.isFinite(size)) return "";
-        if (size < 1024) return size + " B";
-        const units = size < 1024 * 1024 ? ["KB", 1024] : ["MB", 1024 * 1024];
-        return (size / units[1]).toFixed(1) + " " + units[0];
-    };
-    const escapeHtml = text => String(text || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    const safeJsonScript = value => JSON.stringify(value).replace(/<\//g, "<\\/");
+    const sizeLabel = size => size < 1024 * 1024 ? (size / 1024).toFixed(1) + " KB" : (size / 1024 / 1024).toFixed(1) + " MB";
 
     // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 15:45 +08:00 harness:Claude
     // Runs inside the preview before the page's own code. It becomes one line there, so error line numbers stay right.
@@ -56,17 +45,12 @@
     const HTML_GUARD = `<script>(${guardPage.toString().replace(/\s*\n\s*/g, " ")})()</scr` + "ipt>";
 
     function buildHtmlSrcdoc(source) {
-        if (!source) return "";
-        const doctype = /^\s*<!DOCTYPE[^>]*>/i.exec(source);
-        if (doctype) {
-            const end = doctype.index + doctype[0].length;
-            return source.slice(0, end) + HTML_GUARD + source.slice(end);
-        }
-        return HTML_GUARD + source;
+        const page = window.localizeLibraries(source);
+        const doctype = /^\s*<!DOCTYPE[^>]*>/i.exec(page)?.[0] ?? "";
+        return doctype + HTML_GUARD + page.slice(doctype.length);
     }
 
     function buildSvgSrcdoc(source) {
-        if (!source) return "";
         return `<!doctype html><html lang="en"><meta charset="utf-8"><style>` +
             `html,body{margin:0;min-height:100%;background:#ffffff;color:#0f172a}` +
             `body{display:grid;place-items:center;padding:20px;box-sizing:border-box;overflow:auto}` +
@@ -75,7 +59,6 @@
     }
 
     function buildMermaidSrcdoc(source) {
-        if (!source) return "";
         return `<!doctype html><html lang="en"><meta charset="utf-8">` +
             `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${mermaidVendorUrl} 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:;">` +
             `<style>html,body{margin:0;min-height:100%;font-family:system-ui,-apple-system,sans-serif;background:#ffffff;color:#0f172a}` +
@@ -83,7 +66,7 @@
             `#out svg{display:block;max-width:100%;height:auto}` +
             `#err{max-width:640px;padding:12px 16px;border-radius:8px;border:1px solid #ef4444;background:rgba(239,68,68,.12);color:#ef4444;white-space:pre-wrap;font-family:monospace;font-size:13px;display:none}</style>` +
             `<div id="out">Rendering diagram…</div><pre id="err"></pre>` +
-            `<script type="application/json" id="mmd-src">${safeJsonScript(source)}</scr` + `ipt>` +
+            `<script type="application/json" id="mmd-src">${JSON.stringify(source).replace(/<\//g, "<\\/")}</scr` + `ipt>` +
             `<script src="${mermaidVendorUrl}"></scr` + `ipt>` +
             `<script>(async()=>{const out=document.getElementById("out"),err=document.getElementById("err");` +
             `try{if(!window.mermaid)throw new Error("Mermaid renderer failed to load.");` +
@@ -93,22 +76,28 @@
             `}catch(e){out.textContent="";err.style.display="block";err.textContent=e&&e.message?e.message:String(e);parent.postMessage({artifactProblem:err.textContent},"*");}})();</scr` + `ipt>`;
     }
 
-    async function downloadArtifact(id, title, publishedRevision = 0) {
-        const response = await fetch(url("download", {id, published_revision: publishedRevision}));
-        if (response.headers.get("content-type")?.includes("application/json")) {
-            const payload = await response.json();
-            throw Error(payload.data ?? payload.detail ?? "Artifact unavailable.");
+    async function downloadArtifact({id, published_revision}) {
+        try {
+            const response = await fetch(url("download", {id, published_revision: published_revision || 0}));
+            const [, filename] = /filename\*=utf-8''(.+)/.exec(response.headers.get("content-disposition")) ?? [];
+            if (!filename) throw Error((await response.json()).data);
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(await response.blob());
+            link.download = decodeURIComponent(filename);
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+        } catch (error) {
+            Alpine.store("ui").toast(message(error));
         }
-        if (!response.ok) throw Error("Artifact unavailable.");
-        const blob = await response.blob();
-        const disposition = response.headers.get("content-disposition") || "";
-        const match = disposition.match(/filename\*=utf-8''([^;]+)/i);
-        const filename = match ? decodeURIComponent(match[1]) : (title || "artifact.txt");
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        link.download = filename;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+    }
+
+    async function copyText(title, text) {
+        try {
+            await navigator.clipboard.writeText(await text);
+            Alpine.store("ui").toast("Copied " + title);
+        } catch (error) {
+            Alpine.store("ui").toast(message(error));
+        }
     }
 
     const widthKey = "artifactPanelWidth";
@@ -126,8 +115,7 @@
 
     function openHash() {
         const match = location.hash.match(artifactLink);
-        if (!match || window.ADMIN_SETTINGS_DISABLED || !window.Alpine?.store("artifacts")) return;
-        window.Alpine.store("artifacts").open(match[1], Number(match[2] || 0));
+        if (match) Alpine.store("artifacts").open(match[1], Number(match[2] || 0));
     }
 
     // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 11:45 +08:00 harness:Claude
@@ -140,65 +128,33 @@
         Alpine.store("artifacts", {
             docked: false,
             dockRequest: null,
-            open(id = "", publishedRevision = 0) {
-                this.dock(id, publishedRevision);
-            },
-            dock(id, publishedRevision = 0) {
-                if (window.ADMIN_SETTINGS_DISABLED || !id) return;
+            open(id, publishedRevision = 0) {
+                if (window.ADMIN_SETTINGS_DISABLED) return;
                 closeCrowdedSidebar();
                 this.docked = true;
-                this.dockRequest = {id, publishedRevision, nonce: Date.now()};
+                this.dockRequest = {id, publishedRevision};
                 document.body.classList.add("art-dock-open");
             },
             closeDock() {
                 this.docked = false;
-                this.dockRequest = null;
                 document.body.classList.remove("art-dock-open");
             },
             metaLabel(item) {
-                return [
-                    item.label || String(item.kind || "").toUpperCase(),
-                    item.language || null,
-                    sizeLabel(item.size),
-                    item.published_revision ? "Rev " + item.published_revision : null,
-                ].filter(Boolean).join(" · ");
+                return [item.label, item.language, sizeLabel(item.size), item.published_revision && "Rev " + item.published_revision]
+                    .filter(Boolean).join(" · ");
             },
+            // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 20:05 +08:00 harness:Claude
             outputs(turn) {
-                if (turn.role !== "assistant") return [];
-                const found = new Map();
-                for (const step of turn.steps ?? []) {
-                    for (const tool of step.tool_calls ?? []) {
-                        const name = toolDisplayName(tool);
-                        if (name !== "artifacts_create" && name !== "artifacts_update") continue;
-                        const result = toolResponse(tool);
-                        const item = result?.content;
-                        if (result?.status !== "success" || typeof item?.link !== "string" ||
-                            typeof item.title !== "string" || typeof item.kind !== "string") continue;
-                        const link = item.link.match(artifactLink);
-                        if (!link?.[2] || link[1] !== item.id || Number(link[2]) !== item.published_revision) continue;
-                        found.set(item.link, item);
-                    }
-                }
-                return [...found.values()];
+                const results = (turn.steps ?? []).flatMap(step => step.tool_calls ?? [])
+                    .filter(tool => ["artifacts_create", "artifacts_update"].includes(toolDisplayName(tool))).map(toolResponse);
+                return results.filter(result => result?.status === "success" && result.content?.published_revision)
+                    .map(result => result.content);
             },
-            async copyOutput(item) {
-                try {
-                    const full = await simpleApiFetch(url("open", {
-                        id: item.id, published_revision: item.published_revision || 0,
-                    }));
-                    await navigator.clipboard.writeText(full.content || "");
-                    Alpine.store("ui").toast("Copied " + item.title);
-                } catch (error) {
-                    Alpine.store("ui").toast(message(error));
-                }
+            copyOutput(item) {
+                const source = simpleApiFetch(url("open", {id: item.id, published_revision: item.published_revision}));
+                return copyText(item.title, source.then(artifact => artifact.content));
             },
-            async downloadOutput(item) {
-                try {
-                    await downloadArtifact(item.id, item.title, item.published_revision || 0);
-                } catch (error) {
-                    Alpine.store("ui").toast(message(error));
-                }
-            },
+            downloadOutput: downloadArtifact,
         });
 
         Alpine.data("artifactsDock", () => ({
@@ -214,7 +170,7 @@
 
             init() {
                 this.$watch("$store.artifacts.dockRequest", req => {
-                    if (req?.id) this.load(req.id, req.publishedRevision || 0);
+                    this.load(req.id, req.publishedRevision);
                 });
                 this.$watch("mode", () => { this.problems = []; });
                 window.addEventListener("message", ({source, data}) => {
@@ -277,7 +233,7 @@
             },
 
             get htmlSrcdoc() {
-                return this.item?.kind === "html" ? buildHtmlSrcdoc(window.localizeLibraries(this.editorText)) : "";
+                return this.item?.kind === "html" ? buildHtmlSrcdoc(this.editorText) : "";
             },
 
             get svgSrcdoc() {
@@ -290,7 +246,7 @@
 
             get markdownHtml() {
                 if (this.item?.kind !== "markdown") return "";
-                return DOMPurify.sanitize(marked.parse(this.editorText || ""), {
+                return DOMPurify.sanitize(marked.parse(this.editorText), {
                     ALLOWED_TAGS: ["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li",
                         "pre", "code", "strong", "em", "del", "blockquote", "table", "thead", "tbody",
                         "tr", "th", "td", "hr", "br"],
@@ -300,18 +256,8 @@
 
             get highlightedCode() {
                 if (this.item?.kind !== "code") return "";
-                const src = this.editorText || "";
-                if (window.hljs) {
-                    try {
-                        if (this.item.language && hljs.getLanguage(this.item.language)) {
-                            return hljs.highlight(src, {language: this.item.language}).value;
-                        }
-                        return hljs.highlightAuto(src).value;
-                    } catch {
-                        return escapeHtml(src);
-                    }
-                }
-                return escapeHtml(src);
+                const {language} = this.item;
+                return (hljs.getLanguage(language) ? hljs.highlight(this.editorText, {language}) : hljs.highlightAuto(this.editorText)).value;
             },
 
             async load(id, publishedRevision = 0) {
@@ -325,7 +271,7 @@
                     if (seq !== this.loadSeq) return;
                     this.item = data;
                     this.revisions = revisions;
-                    this.editorText = data.content || "";
+                    this.editorText = data.content;
                     this.selectedSnippet = "";
                     this.reload();
                 } catch (error) {
@@ -333,15 +279,12 @@
                 }
             },
 
-            captureSelection(textarea) {
-                if (!textarea) return;
-                const start = textarea.selectionStart ?? 0;
-                const end = textarea.selectionEnd ?? 0;
-                this.selectedSnippet = end > start ? textarea.value.slice(start, end).trim().slice(0, 1200) : "";
+            captureSelection({value, selectionStart, selectionEnd}) {
+                this.selectedSnippet = value.slice(selectionStart, selectionEnd).trim().slice(0, 1200);
             },
 
             async saveEdit() {
-                if (!this.item || !this.isDirty || this.saving) return;
+                if (!this.isDirty || this.saving) return;
                 this.saving = true;
                 try {
                     // A chat card opens its own older revision. Saving it adds a new latest revision.
@@ -371,23 +314,12 @@
                 }
             },
 
-            async copy() {
-                if (!this.item) return;
-                try {
-                    await navigator.clipboard.writeText(this.editorText || "");
-                    Alpine.store("ui").toast("Copied " + this.item.title);
-                } catch (error) {
-                    Alpine.store("ui").toast(message(error));
-                }
+            copy() {
+                return copyText(this.item.title, this.editorText);
             },
 
-            async download() {
-                if (!this.item) return;
-                try {
-                    await downloadArtifact(this.item.id, this.item.title, this.item.published_revision || 0);
-                } catch (error) {
-                    Alpine.store("ui").toast(message(error));
-                }
+            download() {
+                return downloadArtifact(this.item);
             },
 
             writeMessage(text) {
@@ -419,6 +351,8 @@
             },
         }));
     });
-    document.addEventListener("alpine:initialized", openHash);
-    window.addEventListener("hashchange", openHash);
+    document.addEventListener("alpine:initialized", () => {
+        openHash();
+        window.addEventListener("hashchange", openHash);
+    });
 })();

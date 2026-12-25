@@ -1,4 +1,4 @@
-// -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 21:40 +08:00 harness:Claude
+// -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 21:06 +08:00 harness:Claude
 /* Puts the art of the Aegis theme on the page: stone behind the chat (each chat has its own cracks), the
  * emblem on the start and login pages, a pillar beside the sidebar, and what moves on its own or with the mouse.
  * aegis_shapes_v1.js draws it, custom-aegis.css colours it and has the moves that never stop. */
@@ -137,8 +137,9 @@
         old?.remove();
         panel.insertBefore(newEmblem(Math.floor(randomFrom(chat)() * emblemCount)), icon);
         // core leaves its greeting out when a module has a card here, also once that card is closed.
-        // claude_theme_v6.js puts the right words in
+        // claude_theme_v7.js puts the right words in
         if (!panel.querySelector(".welcome-title")) panel.append(Object.assign(document.createElement("h2"), { className: "welcome-title aegis-greeting", textContent: "Hello there!" }));
+        window.dispatchEvent(new Event("claude-greet"));
     }
     // the page puts a new panel in whenever a chat is empty again
     const panelWatch = new MutationObserver(() => requestAnimationFrame(drawEmblem));
@@ -166,12 +167,13 @@
         else if (on) takeDown();
     }
 
-    // lines without their colours would show as thick black ones
+    // lines without their colours would show as thick black ones. link.sheet is there before the styles
+    // work, the file it imports has to load first
     function whenStyled(then) {
         const link = document.querySelector(`link[href$="/${THEME}.css"]`);
         const start = () => wanted === THEME && !on && then();
-        if (!link || link.sheet) start();
-        else link.addEventListener("load", start, { once: true });
+        if (getComputedStyle(document.documentElement).getPropertyValue("--aegis-crack")) start();
+        else link?.addEventListener("load", start, { once: true });
     }
 
     function takeDown() {

@@ -137,8 +137,8 @@
     });
 
     window.addEventListener("claude-theme", event => {
-        shown.on = Boolean(event.detail.family);
-        words = event.detail.family === "custom-aegis" ? WARRIOR_WORDS : CLAUDE_WORDS;
+        shown.on = Boolean(event.detail);
+        words = event.detail === "aegis" ? WARRIOR_WORDS : CLAUDE_WORDS;
     });
     document.addEventListener("alpine:initialized", () => Alpine.effect(follow), { once: true });
 })();

@@ -19,6 +19,30 @@
         reader.readAsDataURL(file);
     });
     const plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 19:00 +08:00 harness:Claude
+    const toast = (...args) => Alpine.store("ui").toast(...args);
+    // a failed action shows its message and gives undefined
+    const attempt = async action => {
+        try {
+            return await action();
+        } catch (error) {
+            toast(errMsg(error));
+        }
+    };
+    const fetchFile = async (route, params) => {
+        const response = await fetch(endpoint(route, params));
+        // an error arrives as JSON; a JSON file has a file name
+        if (!response.headers.has("Content-Disposition")) throw (await response.json()).data;
+        return response;
+    };
+    const saveAs = async (response, name) => {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(await response.blob());
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+    };
+    const fileName = path => path.split("/").pop();
 
     const EXT_LANG = {
         py: "python", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript",
@@ -350,12 +374,7 @@
     const RUN_PREFS_KEY = "piCoder.runPrefs";
     function loadRunPrefs() {
         try {
-            const saved = JSON.parse(localStorage.getItem(RUN_PREFS_KEY) || "{}");
-            const prefs = {};
-            if (typeof saved.model === "string") prefs.model = saved.model;
-            if (typeof saved.thinking === "string") prefs.thinking = saved.thinking;
-            if (typeof saved.shell === "boolean") prefs.shell = saved.shell;
-            return prefs;
+            return JSON.parse(localStorage.getItem(RUN_PREFS_KEY));
         } catch (_) {
             return {};
         }
@@ -374,6 +393,7 @@
 
     // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 10:30 +08:00 harness:Claude
     // polls hand back fresh objects every time; these keep unchanged data from re-rendering
+    const requestedImages = new Set();
     const RENDER_CACHE_LIMIT = 200;
     const RENDER_CACHE_MAX_KEY = 200000;
     const RUN_CACHE_LIMIT = 40;
@@ -406,13 +426,12 @@
     // an unchanged step keeps its object across polls, so x-for leaves its bindings idle
     const stepMemory = new Map();
     function shareSteps(detail) {
-        if (!detail?.run_id || !Array.isArray(detail.tool_events)) return detail;
         const previous = stepMemory.get(detail.run_id) || new Map();
         const next = new Map();
-        detail.tool_events = detail.tool_events.map(step => {
+        detail.tool_steps = detail.stream_log.filter(entry => entry.kind === "tool").map(step => {
             const json = JSON.stringify(step);
             const seen = previous.get(step.id);
-            const kept = seen && seen.json === json ? seen.step : step;
+            const kept = seen?.json === json ? seen.step : step;
             next.set(step.id, {json, step: kept});
             return kept;
         });
@@ -432,72 +451,26 @@
         return value;
     }
 
-    function findPhotoTab(root = document) {
-        const direct = root.querySelector(
-            '.sidebar-tab[data-tab^="stable_diffusion/"], .sidebar-tab[data-tab*="gallery" i], .sidebar-tab[data-tab*="image" i]'
-        );
-        if (direct) return direct;
-        return Array.from(root.querySelectorAll(".sidebar-tab-list .sidebar-tab")).find(item => {
-            const label = (item.getAttribute("title") || item.getAttribute("aria-label") || "").trim().toLowerCase();
-            return label.includes("gallery") || label.includes("image") || label.includes("photo");
-        }) || null;
-    }
-
-    function syncSidebarButton(store) {
-        const btn = document.querySelector(".pi-sidebar-nav");
-        if (!btn || !store) return;
-        const running = store.activeRun !== null;
-        btn.classList.toggle("active", Boolean(store.pageOpen));
-        btn.classList.toggle("is-running", running);
-        btn.title = store.navTitle();
-        if (store.pageOpen) btn.setAttribute("aria-current", "page");
-        else btn.removeAttribute("aria-current");
-    }
-
-    function mountSidebarButton() {
-        function place() {
-            const tabList = document.querySelector(".sidebar-tab-list");
-            const photoTab = findPhotoTab();
-            if (!tabList && !photoTab) return false;
-
-            let btn = document.querySelector(".pi-sidebar-nav");
-            if (!btn) {
-                btn = document.createElement("button");
-                btn.type = "button";
-                btn.className = "sidebar-tab ext pi-sidebar-nav";
-                btn.title = "Pi Coder";
-                btn.setAttribute("aria-label", "Pi Coder");
-                btn.innerHTML = PI_ICON_SVG + '<span class="pi-nav-dot" aria-hidden="true"></span>';
-                btn.addEventListener("click", () => {
-                    const store = window.Alpine?.store?.("piCoder");
-                    if (!store) return;
-                    if (store.pageOpen) store.closePage();
-                    else store.openPage(store.project || store.activeWorkspacePath());
-                });
-            }
-
-            if (photoTab) {
-                if (photoTab.nextElementSibling !== btn) photoTab.after(btn);
-                syncSidebarButton(window.Alpine?.store?.("piCoder"));
-                return true;
-            }
-            if (tabList) {
-                if (btn.parentElement !== tabList) tabList.append(btn);
-                syncSidebarButton(window.Alpine?.store?.("piCoder"));
-                return true;
-            }
-            return false;
-        }
-
-        if (place()) return;
-        const target = document.getElementById("sidebar") || document.body;
-        const observer = new MutationObserver(() => {
-            if (place()) observer.disconnect();
+    function mountSidebarButton(store) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "sidebar-tab ext pi-sidebar-nav";
+        button.setAttribute("aria-label", "Pi Coder");
+        button.innerHTML = PI_ICON_SVG + '<span class="pi-nav-dot" aria-hidden="true"></span>';
+        button.addEventListener("click", () => {
+            if (store.pageOpen) store.closePage();
+            else store.openPage(store.project || store.activeWorkspacePath());
         });
-        observer.observe(target, { childList: true, subtree: true });
-        document.addEventListener("alpine:initialized", () => {
-            place();
-        }, { once: true });
+        const gallery = document.querySelector('.sidebar-tab[data-tab^="stable_diffusion/"]');
+        if (gallery) gallery.after(button);
+        else document.querySelector(".sidebar-tab-list").append(button);
+        Alpine.effect(() => {
+            button.classList.toggle("active", store.pageOpen);
+            button.classList.toggle("is-running", store.activeRun !== null);
+            button.title = store.navTitle();
+            if (store.pageOpen) button.setAttribute("aria-current", "page");
+            else button.removeAttribute("aria-current");
+        });
     }
 
     function toolPromptSymbol(toolName) {
@@ -509,10 +482,11 @@
         return "▸";
     }
 
-    function imageKey(img) {
-        if (!img) return "";
-        if (img.kind === "capture" && img.capture) return `cap:${img.capture}`;
-        return `ws:${img.workspace || ""}::${img.path || ""}`;
+    const imageKey = img => img.kind === "capture" ? `cap:${img.capture}` : `ws:${img.workspace}::${img.path}::${img.modified}`;
+
+    function renderEditHtml(patch, path) {
+        return [["- ", patch.old], ["+ ", patch.new]].filter(([, lines]) => lines)
+            .map(([sign, lines]) => renderDiffHtml(sign + lines.replace(/\n/g, "\n" + sign), path)).join("");
     }
 
     function buildEntryHtml(item, wsRef, store) {
@@ -536,38 +510,31 @@
         const dur = item.status === "running"
             ? "live…"
             : (item.duration_ms != null ? `${item.duration_ms}ms` : "");
-        const statusCls = item.status === "running" ? "is-running" : (item.is_error ? "is-error" : "is-done");
+        const statusCls = item.status === "running" ? "is-running" : (item.status === "error" ? "is-error" : "is-done");
         const isFileTool = (toolName === "read" || toolName === "edit" || toolName === "write") && item.summary;
 
         let bodyHtml = "";
         if (item.patch?.kind === "diff" && item.patch.diff) {
             bodyHtml += `<div class="pi-diff-lines">${renderDiffHtml(item.patch.diff, item.summary)}</div>`;
         } else if (item.patch?.kind === "edit") {
-            let editLines = "";
-            if (item.patch.old) {
-                editLines += renderDiffHtml("- " + String(item.patch.old).replace(/\n/g, "\n- "), item.summary);
-            }
-            if (item.patch.new) {
-                editLines += renderDiffHtml("+ " + String(item.patch.new).replace(/\n/g, "\n+ "), item.summary);
-            }
-            if (editLines) bodyHtml += `<div class="pi-diff-lines">${editLines}</div>`;
+            bodyHtml += `<div class="pi-diff-lines">${renderEditHtml(item.patch, item.summary)}</div>`;
         } else if (item.patch?.kind === "write" && item.patch.content) {
             bodyHtml += renderCodeBlockHtml(item.patch.content, item.summary, 28);
         }
 
-        if (item.output_preview && !(item.patch?.kind === "diff") && (toolName === "bash" || toolName === "powershell" || item.is_error || item.status === "running")) {
+        if (item.output_preview && item.patch?.kind !== "diff" && (toolName === "bash" || toolName === "powershell" || item.status !== "done")) {
             bodyHtml += `<pre class="pi-term-out">${renderAnsiHtml(item.output_preview)}</pre>`;
         }
 
-        if (Array.isArray(item.images) && item.images.length) {
+        if (item.images?.length) {
             const thumbs = item.images.map(img => {
                 const key = imageKey(img);
-                const blobUrl = store?.imageUrls?.[key] || "";
-                if (!blobUrl && store) store.loadImage(img);
-                const label = img.label || img.path || img.capture || "image";
+                const blobUrl = store.imageUrls[key];
+                if (!blobUrl) store.loadImage(img);
+                const label = img.label;
                 const dataAttrs = img.kind === "capture"
                     ? `data-img-kind="capture" data-img-capture="${esc(img.capture)}" data-img-label="${esc(label)}"`
-                    : `data-img-kind="workspace" data-img-ws="${esc(img.workspace || wsRef)}" data-img-path="${esc(img.path)}" data-img-label="${esc(label)}"`;
+                    : `data-img-kind="workspace" data-img-ws="${esc(img.workspace)}" data-img-path="${esc(img.path)}" data-img-label="${esc(label)}"`;
                 const inner = blobUrl
                     ? `<img src="${esc(blobUrl)}" alt="${esc(label)}" loading="lazy">`
                     : `<span class="pi-img-loading">Loading ${esc(label)}…</span>`;
@@ -593,17 +560,10 @@
     }
 
     function entrySignature(item, store) {
-        if (!item) return "";
-        if (item.kind === "thinking" || item.kind === "text") {
-            const text = String(item.text || "");
-            return `${item.kind}:${text.length}:${text.slice(-24)}`;
-        }
-        let imgLoaded = 0;
-        for (const img of item.images || []) {
-            if (store?.imageUrls?.[imageKey(img)]) imgLoaded++;
-        }
-        const out = String(item.output_preview || "");
-        return `tool:${item.tool || ""}:${item.summary || ""}:${item.status || ""}:${item.duration_ms ?? ""}:${item.patch?.kind || ""}:${out.length}:${(item.images || []).length}:${imgLoaded}`;
+        if (item.kind !== "tool") return `${item.kind}:${item.text.length}:${item.text.slice(-24)}`;
+        const images = item.images || [];
+        return [item.tool, item.summary, item.status, item.duration_ms, item.patch?.kind, item.output_preview.length,
+            images.length, images.filter(img => store.imageUrls[imageKey(img)]).length].join(":");
     }
 
     function ensureTerminalChrome(container) {
@@ -655,8 +615,8 @@
     function renderInlineTerminal(container, run, store) {
         const { headEl, scrollEl, jumpBtn } = ensureTerminalChrome(container);
         const last = renderedRuns.get(container);
-        if (run && last && last.run === run && last.images === store?.imageUrls) return;
-        renderedRuns.set(container, {run, images: store?.imageUrls});
+        if (run && last && last.run === run && last.images === store.imageUrls) return;
+        renderedRuns.set(container, {run, images: store.imageUrls});
 
         if (!run) {
             if (container.dataset.piHeadSig !== "connecting") {
@@ -707,10 +667,8 @@
         }
 
         // 2. Incrementally reconcile stream entries inside the persistent .pi-term-scroll node.
-        const entries = Array.isArray(run.stream_log) && run.stream_log.length
-            ? run.stream_log
-            : (run.tool_events || []).map(ev => ({...ev, kind: "tool"}));
-        const wsRef = run.workspace_path || run.workspace || "";
+        const entries = run.stream_log;
+        const wsRef = run.workspace_path;
 
         // If switching to a completely different run_id, clear scrollback cleanly once.
         if (scrollEl.dataset.piBoundRun !== run.run_id) {
@@ -737,9 +695,8 @@
             if (child.classList.contains("pi-term-slot")) slots.set(child.dataset.entryId, child);
         }
 
-        for (let idx = 0; idx < entries.length; idx++) {
-            const item = entries[idx];
-            const entryKey = String(item.id || `idx-${idx}`);
+        for (const item of entries) {
+            const entryKey = item.id;
             const sig = entrySignature(item, store);
             let slot = slots.get(entryKey);
             if (!slot) {
@@ -829,142 +786,67 @@
         jumpBtn.hidden = !isRunning || stickToBottom || distFromBottom <= 24;
     }
 
-    function extractRunIdFromCard(card) {
-        if (card.dataset.piRunId) return card.dataset.piRunId;
-        try {
-            const data = window.Alpine?.$data?.(card);
-            const resp = data?.tool ? toolResponse(data.tool) : null;
-            if (typeof resp?.content?.run_id === "string" && resp.content.run_id) {
-                return resp.content.run_id;
-            }
-        } catch (_) {
-            // Fall through to text fallback.
-        }
-        const respEl = card.querySelector(".response-row");
-        if (!respEl) return "";
-        const text = respEl.textContent || "";
-        const match = text.match(/run_id[\s:="']*([a-f0-9]{8,16})/i);
-        return match ? match[1] : "";
+    // a tool card in the chat -> the Pi run it shows, or nothing for another tool's card
+    function piCallOf(card) {
+        const tool = Alpine.$data(card).tool;
+        return tool && toolDisplayName(tool) === "pi_coder_run" ? tool : null;
     }
 
-    function isPiCoderRunCard(card) {
-        const nameEl = card.querySelector(":scope > .header .name");
-        if (!nameEl) return false;
-        const label = (nameEl.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
-        return label === "pi: coder run" || label === "pi_coder_run";
-    }
-
-    let _syncingTerminals = false;
     let _syncRaf = 0;
 
-    function syncInlineProcessTerminals(store) {
-        if (_syncingTerminals) return;
-        const ui = window.Alpine?.store?.("ui");
-        if (ui?.isMobile && ui?.showSidebar) return;
-        const root = document.getElementById("messages");
-        if (!root || !store || store.pageOpen) return;
-
-        _syncingTerminals = true;
-        try {
-            const cards = root.querySelectorAll(".tool-call-card");
-            for (const card of cards) {
-                if (!isPiCoderRunCard(card)) continue;
-                const body = card.querySelector(":scope > .body");
-                if (!body) continue;
-
-                let term = body.querySelector(":scope > .pi-inline-term");
-                if (!term) {
-                    term = document.createElement("div");
-                    term.className = "pi-inline-term";
-                    term.addEventListener("click", event => {
-                        const btn = event.target.closest("[data-pi-action]");
-                        if (!btn) return;
-                        event.stopPropagation();
-                        const action = btn.dataset.piAction;
-                        const runId = btn.dataset.runId;
-                        if (action === "stop" && runId) store.cancel(runId);
-                        if (action === "drawer" && runId) store.openRun(runId);
-                        if (action === "file" && btn.dataset.ws && btn.dataset.path) {
-                            store.openFilePreview(btn.dataset.ws, btn.dataset.path);
-                        }
-                        if (action === "lightbox") {
-                            const spec = btn.dataset.imgKind === "capture"
-                                ? {kind: "capture", capture: btn.dataset.imgCapture, label: btn.dataset.imgLabel}
-                                : {kind: "workspace", workspace: btn.dataset.imgWs, path: btn.dataset.imgPath, label: btn.dataset.imgLabel};
-                            store.openLightbox(spec);
-                        }
-                    });
-                    body.prepend(term);
-                }
-
-                const isPending = card.classList.contains("tool-pending");
-                if (isPending) {
-                    const liveRun = store.activeDetail || store.activeRun;
-                    if (liveRun?.run_id) card.dataset.piRunId = liveRun.run_id;
-                    renderInlineTerminal(term, liveRun, store);
-                    if (!liveRun && !store._refreshInFlight) {
-                        store.refresh(false);
-                    }
-                } else {
-                    const runId = extractRunIdFromCard(card);
-                    if (runId) {
-                        card.dataset.piRunId = runId;
-                        const cached = store.runCache[runId];
-                        if (cached) {
-                            renderInlineTerminal(term, cached, store);
-                        } else {
-                            const loadSig = "loading:" + runId;
-                            if (term.dataset.piSig !== loadSig) {
-                                term.dataset.piSig = loadSig;
-                                term.innerHTML = `<div class="pi-term-head"><div class="pi-term-title"><span class="pi-term-dot"></span><strong>pi</strong><span class="pi-term-sub">loading transcript…</span></div></div>`;
-                            }
-                            store.fetchRunCached(runId);
-                        }
-                    }
-                }
+    function mountTerminal(body, store) {
+        const terminal = document.createElement("div");
+        terminal.className = "pi-inline-term";
+        terminal.addEventListener("click", event => {
+            const button = event.target.closest("[data-pi-action]");
+            if (!button) return;
+            event.stopPropagation();
+            const {piAction, runId, ws, path, imgKind, imgCapture, imgWs, imgPath, imgLabel} = button.dataset;
+            if (piAction === "stop") store.cancel(runId);
+            if (piAction === "drawer") store.openRun(runId);
+            if (piAction === "file") store.openFilePreview(ws, path);
+            if (piAction === "lightbox") {
+                store.openLightbox({kind: imgKind, capture: imgCapture, workspace: imgWs, path: imgPath, label: imgLabel});
             }
-        } finally {
-            _syncingTerminals = false;
+        });
+        body.prepend(terminal);
+        return terminal;
+    }
+
+    function syncInlineProcessTerminals(store) {
+        const ui = Alpine.store("ui");
+        if (store.pageOpen || (ui.isMobile && ui.showSidebar)) return;
+        for (const card of document.querySelectorAll("#messages .tool-call-card")) {
+            const call = piCallOf(card);
+            const body = call && card.querySelector(":scope > .body");
+            if (!body) continue;
+            const terminal = body.querySelector(":scope > .pi-inline-term") || mountTerminal(body, store);
+            if (!call._metadata?.response) {
+                const liveRun = store.activeDetail || store.activeRun;
+                renderInlineTerminal(terminal, liveRun, store);
+                continue;
+            }
+            const runId = toolResponse(call)?.content?.run_id || terminal.dataset.piRunId;
+            if (!runId) continue;
+            if (store.runCache[runId]) renderInlineTerminal(terminal, store.runCache[runId], store);
+            else store.fetchRunCached(runId);
         }
     }
 
-    function scheduleTerminalSync(store) {
-        if (_syncRaf || _syncingTerminals) return;
-        _syncRaf = requestAnimationFrame(() => {
+    function scheduleTerminalSync() {
+        _syncRaf ||= requestAnimationFrame(() => {
             _syncRaf = 0;
-            const activeStore = store || window.Alpine?.store?.("piCoder");
-            if (activeStore) syncInlineProcessTerminals(activeStore);
+            syncInlineProcessTerminals(Alpine.store("piCoder"));
         });
     }
 
     function watchProcessCards() {
-        const attach = () => {
-            const messagesEl = document.getElementById("messages");
-            if (!messagesEl) return false;
-            const observer = new MutationObserver(mutations => {
-                if (_syncingTerminals) return;
-                const hasExternalChange = mutations.some(mutation => {
-                    const node = mutation.target;
-                    if (node instanceof Element && node.closest(".pi-inline-term")) return false;
-                    if (mutation.type === "childList" && mutation.addedNodes.length > 0 && mutation.removedNodes.length === 0) {
-                        const onlyOwnTerm = Array.from(mutation.addedNodes).every(
-                            added => added instanceof Element && added.classList.contains("pi-inline-term")
-                        );
-                        if (onlyOwnTerm) return false;
-                    }
-                    return true;
-                });
-                if (!hasExternalChange) return;
-                scheduleTerminalSync();
-            });
-            observer.observe(messagesEl, { childList: true, subtree: true });
-            return true;
-        };
-        if (attach()) return;
-        const bodyObs = new MutationObserver(() => {
-            if (attach()) bodyObs.disconnect();
-        });
-        bodyObs.observe(document.body, { childList: true, subtree: true });
+        const isOurs = node => node instanceof Element && node.closest(".pi-inline-term");
+        new MutationObserver(mutations => {
+            const fromChat = mutations.some(({target, addedNodes, removedNodes}) => !isOurs(target)
+                && (removedNodes.length || ![...addedNodes].every(isOurs)));
+            if (fromChat) scheduleTerminalSync();
+        }).observe(document.getElementById("messages"), { childList: true, subtree: true });
     }
 
     // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 11:45 +08:00 harness:Claude
@@ -1036,7 +918,6 @@
             runCache: {},
             _fetchingRuns: {},
             imageUrls: {},
-            _loadingImages: {},
             lightbox: null,
             expandedSteps: {},
             filePreview: null,
@@ -1074,8 +955,7 @@
             _refreshInFlight: false,
 
             init() {
-                // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-20 11:02 +08:00 harness:Antigravity
-                mountSidebarButton();
+                mountSidebarButton(this);
                 watchProcessCards();
 
                 let wasMobileSidebarOpen = false;
@@ -1122,23 +1002,21 @@
                     }
                 });
 
-                if (typeof Alpine.effect === "function") {
-                    let prevMobileOpen = false;
-                    Alpine.effect(() => {
-                        const ui = Alpine.store("ui");
-                        const mobileOpen = Boolean(ui?.isMobile && ui?.showSidebar);
-                        // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-22 10:20 +08:00 harness:Claude
-                        // the drawer fills a phone screen, so it would hide the sidebar opening under it
-                        if (mobileOpen && !prevMobileOpen && this.open) this.close();
-                        if (prevMobileOpen && !mobileOpen) {
-                            queueMicrotask(() => {
-                                if (this.active.length > 0) this.refresh(false);
-                                else scheduleTerminalSync(this);
-                            });
-                        }
-                        prevMobileOpen = mobileOpen;
-                    });
-                }
+                let prevMobileOpen = false;
+                Alpine.effect(() => {
+                    const ui = Alpine.store("ui"); // registered after ours
+                    const mobileOpen = Boolean(ui?.isMobile && ui.showSidebar);
+                    // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-22 10:20 +08:00 harness:Claude
+                    // the drawer fills a phone screen, so it would hide the sidebar opening under it
+                    if (mobileOpen && !prevMobileOpen && this.open) this.close();
+                    if (prevMobileOpen && !mobileOpen) {
+                        queueMicrotask(() => {
+                            if (this.active.length > 0) this.refresh(false);
+                            else scheduleTerminalSync();
+                        });
+                    }
+                    prevMobileOpen = mobileOpen;
+                });
 
                 window.addEventListener("hashchange", () => {
                     this._syncPageRoute();
@@ -1186,12 +1064,8 @@
                 return cachedRender("diff", renderDiffHtml, diffText, path);
             },
 
-            renderEditPatch(patch, path = "") {
-                if (!patch) return "";
-                let out = "";
-                if (patch.old) out += this.renderDiff("- " + String(patch.old).replace(/\n/g, "\n- "), path);
-                if (patch.new) out += this.renderDiff("+ " + String(patch.new).replace(/\n/g, "\n+ "), path);
-                return out;
+            renderEditPatch(patch, path) {
+                return cachedRender("edit", renderEditHtml, patch, path);
             },
 
             renderGitDiff(diffText) {
@@ -1259,22 +1133,19 @@
 
             cardSubtitle(run) {
                 const parts = [];
-                if (run.tool_count != null) parts.push(`${run.tool_count} tool${run.tool_count === 1 ? "" : "s"}`);
+                if (run.tool_count != null) parts.push(plural(run.tool_count, "tool"));
                 const changed = (run.files_changed || []).length;
-                if (changed) parts.push(`${changed} file${changed === 1 ? "" : "s"}`);
+                if (changed) parts.push(plural(changed, "file"));
                 if (run.elapsed_sec != null) parts.push(`${Math.round(run.elapsed_sec)}s`);
                 return parts.join(" · ") || "Completed";
             },
 
             stepExpanded(step) {
-                if (!step) return false;
-                if (step.id in this.expandedSteps) return Boolean(this.expandedSteps[step.id]);
-                return step.status === "running" || Boolean(step.patch) || (step.images || []).length > 0;
+                return this.expandedSteps[step.id] ?? (step.status === "running" || Boolean(step.patch) || step.images?.length > 0);
             },
 
-            toggleStep(stepId) {
-                const current = this.stepExpanded((this.selected?.tool_events || []).find(s => s.id === stepId));
-                this.expandedSteps = {...this.expandedSteps, [stepId]: !current};
+            toggleStep(step) {
+                this.expandedSteps = {...this.expandedSteps, [step.id]: !this.stepExpanded(step)};
             },
 
             setTab(nextTab) {
@@ -1288,21 +1159,13 @@
                 }
             },
 
-            toggle() {
-                this.open = !this.open;
-                syncSidebarButton(this);
-                if (this.open) this.refresh(true);
-            },
-
             close() {
                 this.open = false;
-                syncSidebarButton(this);
             },
 
             async openRun(runId) {
                 this.open = true;
                 this.tab = "live";
-                syncSidebarButton(this);
                 await this.selectRun(runId);
                 this.refresh(false);
             },
@@ -1311,7 +1174,6 @@
                 this.open = true;
                 this.tab = "files";
                 this.filePreview = null;
-                syncSidebarButton(this);
                 await this.refresh(false);
                 const resolved = workspace || this.binding?.workspace_path || this.workspaces[0]?.path || "";
                 if (resolved) {
@@ -1323,7 +1185,6 @@
             async openFilePreview(workspace, path) {
                 this.open = true;
                 this.tab = "files";
-                syncSidebarButton(this);
                 await this.refresh(false);
                 if (workspace) {
                     this.filesWorkspace = workspace;
@@ -1352,7 +1213,7 @@
                 this._fetchingRuns[runId] = true;
                 try {
                     this._cacheRun(runId, await this._fetchRun(runId));
-                    scheduleTerminalSync(this);
+                    scheduleTerminalSync();
                 } catch (_) {
                     // Ignore missing historical runs.
                 } finally {
@@ -1361,16 +1222,12 @@
             },
 
             async selectRun(runId) {
-                if (!runId) return;
                 this.selectedId = runId;
                 this.filePreview = null;
-                try {
-                    const detail = await this._fetchRun(runId);
-                    this.selected = detail;
-                    this._cacheRun(runId, detail);
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+                await attempt(async () => {
+                    this.selected = await this._fetchRun(runId);
+                    this._cacheRun(runId, this.selected);
+                });
             },
 
             async loadFiles(workspace, reset = false) {
@@ -1463,8 +1320,7 @@
 
             treeSummary() {
                 const root = buildFileTree(this.filesList, this.filesDirs, this.filesSkipped);
-                const folders = this.filesDirs.length;
-                return `${root.count} file${root.count === 1 ? "" : "s"} · ${folders} folder${folders === 1 ? "" : "s"} · ${this.formatBytes(root.size)}`;
+                return `${plural(root.count, "file")} · ${plural(this.filesDirs.length, "folder")} · ${this.formatBytes(root.size)}`;
             },
 
             pathParts(path) {
@@ -1483,26 +1339,18 @@
             },
 
             async previewHtmlFile() {
-                const file = this.filePreview;
-                if (!this.canPreviewHtml()) return;
-                try {
-                    const response = await fetch(endpoint("download", {
-                        workspace: file.workspace || this.filesWorkspace || "",
-                        path: file.path || "",
-                    }), { headers: { "X-OpenLumara": "1" } });
-                    if (!response.ok) throw Error("Could not load the page.");
-                    Alpine.store("htmlPreview").show(await response.text());
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+                const {workspace, path} = this.filePreview;
+                await attempt(async () => {
+                    Alpine.store("htmlPreview").show(await (await fetchFile("download", {workspace, path})).text());
+                });
             },
 
-            async copyText(text, message = "Copied") {
+            async copyText(text, message) {
                 try {
-                    await navigator.clipboard.writeText(String(text || ""));
-                    Alpine.store("ui").toast(message);
+                    await navigator.clipboard.writeText(text);
+                    toast(message);
                 } catch (_) {
-                    Alpine.store("ui").toast("Clipboard access unavailable.");
+                    toast("Clipboard access unavailable.");
                 }
             },
 
@@ -1568,11 +1416,10 @@
                 const open = isPageRoute();
                 const wasOpen = this.pageOpen;
                 this.pageOpen = open;
-                document.getElementById("main-wrapper")?.classList.toggle("pi-page-open", open);
-                syncSidebarButton(this);
+                document.getElementById("main-wrapper").classList.toggle("pi-page-open", open);
                 if (!open) {
                     this.projectsMenu = false;
-                    if (wasOpen) scheduleTerminalSync(this);
+                    if (wasOpen) scheduleTerminalSync();
                     return;
                 }
                 const ui = Alpine.store("ui");
@@ -1645,7 +1492,7 @@
             projectSubtitle(ws) {
                 if (ws.running) return "Pi is working…";
                 const parts = [];
-                if (ws.runs) parts.push(`${ws.runs} run${ws.runs === 1 ? "" : "s"}`);
+                if (ws.runs) parts.push(plural(ws.runs, "run"));
                 const when = timeAgo(ws.last_activity);
                 if (when) parts.push(when);
                 return parts.join(" · ") || "empty";
@@ -1688,7 +1535,7 @@
                     await this.refresh(true);
                     return true;
                 } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
+                    toast(errMsg(error));
                     this.refresh(true);
                     return false;
                 }
@@ -1705,15 +1552,14 @@
                 return this.recent.find(run => run.run_id === runId)?.undo || "";
             },
 
-            async undoRun(runId) {
-                const run = this.recent.find(item => item.run_id === runId);
-                const redo = run?.undo === "redo";
-                const word = redo ? "Redo" : "Undo";
-                try {
+            undoRun(runId) {
+                return attempt(async () => {
+                    const run = this.recent.find(item => item.run_id === runId);
+                    const redo = run.undo === "redo";
+                    const word = redo ? "Redo" : "Undo";
                     const {restored, removed, runs} = await simpleApiPost(prefix + "undo", {id: runId, redo, preview: true});
                     if (!restored.length && !removed.length) {
-                        Alpine.store("ui").toast(`Nothing to ${word.toLowerCase()}: the files are already like that.`);
-                        return;
+                        return toast(`Nothing to ${word.toLowerCase()}: the files are already like that.`);
                     }
                     const files = (title, paths) => paths.length
                         && `${title}:\n` + paths.slice(0, 8).join("\n") + (paths.length > 8 ? `\n+ ${paths.length - 8} more` : "");
@@ -1729,10 +1575,8 @@
                     this.filePreview = null;
                     await this.refresh(true);
                     if (this.filesWorkspace) this.loadFiles(this.filesWorkspace);
-                    Alpine.store("ui").toast(redo ? "The changes are back." : "Undone: the files are as they were before that run.");
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+                    toast(redo ? "The changes are back." : "Undone: the files are as they were before that run.");
+                });
             },
 
             projectSessions() {
@@ -1788,7 +1632,7 @@
                     if (outcome === "cancelled") continue;
                     const verb = outcome === "done" ? "finished" : "failed";
                     const task = String(item.task || "").slice(0, 48);
-                    Alpine.store("ui").toast(`Pi ${verb} in ${item.workspace || "default"}: ${task}`, 5000);
+                    toast(`Pi ${verb} in ${item.workspace || "default"}: ${task}`, 5000);
                 }
             },
 
@@ -1806,7 +1650,6 @@
                 return this.modelInfo.model_override || this.modelInfo.active || "";
             },
 
-            // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:10 +08:00 harness:Claude
             // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 22:40 +08:00 harness:Claude
             // thinking choices are the selected model's own options from the API settings
             _modelThinking() {
@@ -1844,7 +1687,7 @@
                 if (!run) return "";
                 const tool = run.current_tool ? run.current_tool.split(":")[0] : "";
                 const step = tool === "thinking" ? "thinking" : (tool ? `running ${tool}` : "planning");
-                return [step, run.model, run.tool_count ? `${run.tool_count} tools` : ""].filter(Boolean).join(" · ");
+                return [step, run.model, run.tool_count ? plural(run.tool_count, "tool") : ""].filter(Boolean).join(" · ");
             },
 
             canStart() {
@@ -1878,26 +1721,24 @@
                     await this.refresh(true);
                     await this.selectRun(res.run_id);
                 } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
+                    toast(errMsg(error));
                 } finally {
                     this.starting = false;
                 }
             },
 
             async createProject() {
-                const name = (this.newProjectName || "").trim();
+                const name = this.newProjectName.trim();
                 if (!name) return;
-                try {
+                await attempt(async () => {
                     const res = await simpleApiPost(prefix + "create_workspace", {chat_id: "", name});
                     this.newProjectName = "";
                     this.newProjectOpen = false;
                     await this.refresh(false);
                     this.selectProject(res.path);
-                    if (res.existed) Alpine.store("ui").toast(`Opened existing project "${res.name}".`);
+                    if (res.existed) toast(`Opened existing project "${res.name}".`);
                     document.querySelector(".pi-composer-input")?.focus();
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+                });
             },
 
             // follow the project's live run, keep a valid selection, reload files when Pi touched them
@@ -1920,105 +1761,56 @@
 
             imageUrl(img) {
                 if (!img) return "";
-                const key = imageKey(img);
-                if (!key) return "";
-                if (this.imageUrls[key]) return this.imageUrls[key];
-                this.loadImage(img);
-                return "";
+                const url = this.imageUrls[imageKey(img)];
+                if (!url) this.loadImage(img);
+                return url || "";
+            },
+
+            _fetchImage(img) {
+                return fetchFile("image", img.kind === "capture" ? {capture: img.capture} : {workspace: img.workspace, path: img.path});
             },
 
             async loadImage(img) {
                 const key = imageKey(img);
-                if (!key || this.imageUrls[key] || this._loadingImages[key]) return;
-                this._loadingImages[key] = true;
+                if (requestedImages.has(key)) return;
+                requestedImages.add(key);
                 try {
-                    const params = img.kind === "capture"
-                        ? {capture: img.capture}
-                        : {workspace: img.workspace || this.filesWorkspace || "", path: img.path || ""};
-                    const response = await fetch(endpoint("image", params), {
-                        headers: { "X-OpenLumara": "1" },
-                    });
-                    if (!response.ok) return;
-                    const blob = await response.blob();
+                    const blob = await (await this._fetchImage(img)).blob();
                     this.imageUrls = {...this.imageUrls, [key]: URL.createObjectURL(blob)};
-                    scheduleTerminalSync(this);
+                    scheduleTerminalSync();
                 } catch (_) {
-                    // Ignore transient image fetch failures.
-                } finally {
-                    delete this._loadingImages[key];
+                    // the picture is gone, its name stays
                 }
             },
 
-            async openLightbox(img) {
-                if (!img) return;
+            openLightbox(img) {
                 this.lightbox = img;
-                await this.loadImage(img);
+                this.loadImage(img);
             },
 
             closeLightbox() {
                 this.lightbox = null;
             },
 
-            async downloadImage(img) {
-                if (!img) return;
-                try {
-                    const params = img.kind === "capture"
-                        ? {capture: img.capture}
-                        : {workspace: img.workspace || this.filesWorkspace || "", path: img.path || ""};
-                    const response = await fetch(endpoint("image", params), {
-                        headers: { "X-OpenLumara": "1" },
-                    });
-                    if (!response.ok) throw Error("Image download failed.");
-                    const blob = await response.blob();
-                    const link = document.createElement("a");
-                    link.href = URL.createObjectURL(blob);
-                    link.download = img.label || (img.path || img.capture || "screenshot.png").split("/").pop();
-                    link.click();
-                    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+            downloadImage(img) {
+                return attempt(async () => saveAs(await this._fetchImage(img), fileName(img.path || img.capture)));
             },
 
             async viewFile(workspace, path) {
-                try {
-                    const data = await simpleApiFetch(endpoint("file", {workspace, path}));
-                    this.filePreview = data;
-                    if (data?.is_image) {
-                        this.loadImage({kind: "workspace", workspace: data.workspace || workspace, path: data.path, label: (data.path || "").split("/").pop()});
-                    }
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+                await attempt(async () => {
+                    this.filePreview = await simpleApiFetch(endpoint("file", {workspace, path}));
+                });
             },
 
-            async copyPreview() {
-                if (!this.filePreview) return;
-                try {
-                    await navigator.clipboard.writeText(this.filePreview.content || "");
-                    Alpine.store("ui").toast(`Copied ${this.filePreview.path}`);
-                } catch (_) {
-                    Alpine.store("ui").toast("Clipboard access unavailable.");
-                }
+            downloadFile(workspace, path) {
+                return attempt(async () => saveAs(await fetchFile("download", {workspace, path}), fileName(path)));
             },
 
-            async downloadPreview() {
-                if (this.filePreview) await this.downloadFile(this.filePreview.workspace || this.filesWorkspace || "", this.filePreview.path || "");
-            },
-
-            async downloadFile(workspace, path) {
-                try {
-                    const response = await fetch(endpoint("download", {workspace, path}), { headers: { "X-OpenLumara": "1" } });
-                    if (!response.ok) throw Error("Download failed.");
-                    const blob = await response.blob();
-                    const link = document.createElement("a");
-                    link.href = URL.createObjectURL(blob);
-                    link.download = (path || "file").split("/").pop();
-                    link.click();
-                    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+            downloadWorkspaceZip(workspace) {
+                return attempt(async () => {
+                    const {name} = this.workspaces.find(ws => samePath(ws.path, workspace));
+                    await saveAs(await fetchFile("download_zip", {workspace}), `${name}.zip`);
+                });
             },
 
             // -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 21:40 +08:00 harness:Claude
@@ -2027,7 +1819,7 @@
                 try {
                     return await simpleApiPost(prefix + route, {workspace: this.filesWorkspace, ...body});
                 } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
+                    toast(errMsg(error));
                     return null;
                 } finally {
                     await this.loadFiles(this.filesWorkspace);
@@ -2047,7 +1839,7 @@
                 const shown = this.filePreview?.path;
                 if (shown && paths.some(path => shown === path || shown.startsWith(path + "/"))) this.filePreview = null;
                 this.clearFileSelection();
-                Alpine.store("ui").toast(`Deleted ${plural(result.deleted.length, "item")}.`);
+                toast(`Deleted ${plural(result.deleted.length, "item")}.`);
             },
 
             async renameFile(path) {
@@ -2094,21 +1886,12 @@
                         });
                         uploaded++;
                     } catch (error) {
-                        Alpine.store("ui").toast(`${file.name}: ${errMsg(error)}`);
+                        toast(`${file.name}: ${errMsg(error)}`);
                     }
                 }
                 this._openDir(dirPath);
                 await this.loadFiles(workspace);
-                if (uploaded) Alpine.store("ui").toast(`Uploaded ${plural(uploaded, "file")}.`);
-            },
-
-            async copyFilePath(path) {
-                try {
-                    await navigator.clipboard.writeText(path);
-                    Alpine.store("ui").toast(`Copied ${path}`);
-                } catch (_) {
-                    Alpine.store("ui").toast("Clipboard access unavailable.");
-                }
+                if (uploaded) toast(`Uploaded ${plural(uploaded, "file")}.`);
             },
 
             mentionInTask(path) {
@@ -2153,112 +1936,84 @@
                         ...(below + 250 > box.height ? {bottom: box.bottom - at.top} : {top: below})};
             },
 
-            async downloadWorkspaceZip(workspace) {
-                if (!workspace) return;
-                try {
-                    const response = await fetch(endpoint("download_zip", {workspace}), {
-                        headers: { "X-OpenLumara": "1" },
-                    });
-                    if (!response.ok) throw Error("ZIP download failed.");
-                    const blob = await response.blob();
-                    const match = this.workspaces.find(ws => ws.path === workspace || ws.name === workspace);
-                    const safeName = (match?.name || "workspace").replace(/[^A-Za-z0-9._-]+/g, "_");
-                    const link = document.createElement("a");
-                    link.href = URL.createObjectURL(blob);
-                    link.download = `${safeName}.zip`;
-                    link.click();
-                    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
-            },
-
             async bindWorkspace(workspace) {
-                const target = String(workspace || "").trim();
-                if (!target) {
-                    Alpine.store("ui").toast("Enter a workspace name or allowed path.");
-                    return;
-                }
-                try {
-                    const res = await simpleApiPost(prefix + "bind", {workspace: target});
-                    this.binding = res.binding;
+                const target = workspace.trim();
+                if (!target) return toast("Enter a workspace name or allowed path.");
+                await attempt(async () => {
+                    this.binding = (await simpleApiPost(prefix + "bind", {workspace: target})).binding;
                     this.bindWorkspaceInput = "";
-                    syncSidebarButton(this);
                     await this.refresh(false);
-                    Alpine.store("ui").toast(`Bound workspace "${res.binding.workspace}" to this chat.`);
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+                    toast(`Bound workspace "${this.binding.workspace}" to this chat.`);
+                });
             },
 
-            async deleteSession(sessionId) {
-                try {
+            attachSession(sess) {
+                return attempt(async () => {
+                    this.binding = (await simpleApiPost(prefix + "bind", {
+                        session_id: sess.session_id, workspace: sess.workspace_path,
+                    })).binding;
+                    toast(`Attached Pi session ${sess.workspace} (${sess.session_id.slice(0, 8)}) to this chat.`);
+                });
+            },
+
+            detachChat() {
+                return attempt(async () => {
+                    await simpleApiPost(prefix + "bind", {detach: true});
+                    this.binding = null;
+                    toast("Detached Pi session. Next coding task will start fresh.");
+                });
+            },
+
+            deleteSession(sessionId) {
+                return attempt(async () => {
                     await simpleApiPost(prefix + "delete_session", {session_id: sessionId});
-                    if (this.binding?.session_id === sessionId) this.binding = null;
-                    await this.refresh(false);
-                    Alpine.store("ui").toast("Deleted Pi session.");
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+                    await this.refresh(true);
+                    toast("Deleted Pi session.");
+                });
             },
 
             async clearSessions() {
                 if (!window.confirm("Delete all saved Pi sessions?")) return;
-                try {
-                    const res = await simpleApiPost(prefix + "delete_session", {clear_all: true});
-                    await this.refresh(false);
-                    Alpine.store("ui").toast(`Deleted ${res.deleted_count || 0} Pi session(s).`);
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+                await attempt(async () => {
+                    const {deleted_count} = await simpleApiPost(prefix + "delete_session", {clear_all: true});
+                    await this.refresh(true);
+                    toast(`Deleted ${plural(deleted_count, "Pi session")}.`);
+                });
             },
 
-            async deleteRun(runId) {
-                if (!runId) return;
-                try {
+            deleteRun(runId) {
+                return attempt(async () => {
                     await simpleApiPost(prefix + "delete_run", {id: runId});
                     if (this.selectedId === runId) {
                         this.selectedId = "";
                         this.selected = null;
                     }
-                    const nextCache = {...this.runCache};
-                    delete nextCache[runId];
-                    this.runCache = nextCache;
                     await this.refresh(true);
-                    Alpine.store("ui").toast("Deleted Pi run.");
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+                    toast("Deleted Pi run.");
+                });
             },
 
             async clearRuns() {
                 if (!window.confirm("Clear all finished Pi run history?")) return;
-                try {
-                    const res = await simpleApiPost(prefix + "delete_run", {clear_all: true});
+                await attempt(async () => {
+                    const {deleted_count} = await simpleApiPost(prefix + "delete_run", {clear_all: true});
                     if (this.selected?.status !== "running") {
                         this.selectedId = "";
                         this.selected = null;
                     }
                     await this.refresh(true);
-                    Alpine.store("ui").toast(`Cleared ${res.deleted_count || 0} Pi run(s).`);
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+                    toast(`Cleared ${plural(deleted_count, "Pi run")}.`);
+                });
             },
 
             canDeleteSelectedWorkspace() {
-                if (!this.filesWorkspace) return false;
-                const match = this.workspaces.find(
-                    ws => ws.path === this.filesWorkspace || ws.name === this.filesWorkspace
-                );
-                return Boolean(match && match.scope === "sandbox");
+                return this.workspaces.some(ws => samePath(ws.path, this.filesWorkspace) && ws.scope === "sandbox");
             },
 
             async deleteWorkspace(workspace) {
-                const match = this.workspaces.find(ws => ws.path === workspace || ws.name === workspace);
-                const label = match?.name || workspace;
-                if (!window.confirm(`Delete sandbox workspace "${label}" and all its files + Pi sessions?`)) return;
-                try {
+                const {name} = this.workspaces.find(ws => samePath(ws.path, workspace));
+                if (!window.confirm(`Delete project "${name}" and all its files + Pi sessions?`)) return;
+                await attempt(async () => {
                     await simpleApiPost(prefix + "delete_workspace", {workspace});
                     this.filePreview = null;
                     this.filesList = [];
@@ -2266,75 +2021,32 @@
                     await this.refresh(true);
                     if (this.pageOpen) {
                         this.project = "";
-                        this._pickProject("");
-                        Alpine.store("ui").toast(`Deleted project "${label}".`);
-                        return;
+                        this._pickProject();
+                    } else if (this.workspaces.length && !this.filesWorkspace) {
+                        await this.loadFiles(this.workspaces[0].path);
                     }
-                    if (this.workspaces.length > 0) {
-                        this.filesWorkspace = this.workspaces[0].path;
-                        await this.loadFiles(this.filesWorkspace);
-                    }
-                    Alpine.store("ui").toast(`Deleted workspace "${label}".`);
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+                    toast(`Deleted project "${name}".`);
+                });
             },
 
-            async attachSession(sess) {
-                try {
-                    const res = await simpleApiPost(prefix + "bind", {
-                        session_id: sess.session_id,
-                        workspace: sess.workspace_path || sess.workspace,
-                    });
-                    this.binding = res.binding;
-                    syncSidebarButton(this);
-                    Alpine.store("ui").toast(`Attached Pi session ${sess.workspace} (${sess.session_id.slice(0, 8)}) to this chat.`);
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
-            },
-
-            async detachChat() {
-                try {
-                    await simpleApiPost(prefix + "bind", {detach: true});
-                    this.binding = null;
-                    syncSidebarButton(this);
-                    Alpine.store("ui").toast("Detached Pi session. Next coding task will start fresh.");
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
-            },
-
-            async cancel(runId) {
-                try {
-                    const currentChat = String(Alpine.store("chat")?.selectedChat || "");
-                    const targetRun = this.active.find(item => item.run_id === runId) || this.selected;
-                    await simpleApiPost(prefix + "cancel", {id: runId, chat_id: currentChat});
-                    if (
-                        typeof stopActiveStream === "function" &&
-                        currentChat &&
-                        (!targetRun?.chat_id || targetRun.chat_id === currentChat) &&
-                        Alpine.store("stream")?.isStreamingChat?.(currentChat)
-                    ) {
-                        stopActiveStream();
-                    }
-                    Alpine.store("ui").toast("Stopped Pi Coder run.");
+            cancel(runId) {
+                return attempt(async () => {
+                    const run = this.active.find(item => item.run_id === runId);
+                    const chatId = Alpine.store("chat").selectedChat;
+                    await simpleApiPost(prefix + "cancel", {id: runId});
+                    if (run?.chat_id && run.chat_id === chatId && Alpine.store("stream").isStreamingChat(chatId)) stopActiveStream();
+                    toast("Stopped Pi Coder run.");
                     await this.refresh(true);
-                } catch (error) {
-                    Alpine.store("ui").toast(errMsg(error));
-                }
+                });
             },
 
             async cancelActiveForChat(chatId) {
-                const targetChat = String(chatId || Alpine.store("chat")?.selectedChat || "");
-                if (!targetChat) return;
-                const hasRunning = this.active.some(item => !item.chat_id || item.chat_id === targetChat);
-                if (!hasRunning) return;
+                if (!this.active.some(run => run.chat_id === chatId)) return;
                 try {
-                    await simpleApiPost(prefix + "cancel", {chat_id: targetChat});
+                    await simpleApiPost(prefix + "cancel", {chat_id: chatId});
                     await this.refresh(true);
                 } catch (_) {
-                    // Best-effort parallel cancel alongside WS stop.
+                    // the chat's own Stop ends the run too
                 }
             },
 
@@ -2350,17 +2062,13 @@
                     const prevActive = [...this.active];
                     const snap = await simpleApiFetch(endpoint("status", wantDetail ? {} : {detail: "0"}));
                     this.piAvailable = snap.pi_available;
-                    this.piError = snap.pi_error || "";
-                    assignIfChanged(this, "binding", snap.binding || null);
-                    assignIfChanged(this, "active", snap.active || []);
-                    assignIfChanged(this, "recent", snap.recent || []);
-                    assignIfChanged(this, "sessions", snap.sessions || []);
-                    assignIfChanged(this, "workspaces", snap.workspaces || []);
-                    assignIfChanged(this, "queue", snap.queue || {});
-                    syncSidebarButton(this);
+                    this.piError = snap.pi_error;
+                    for (const key of ["binding", "active", "recent", "sessions", "workspaces", "queue"]) {
+                        assignIfChanged(this, key, snap[key]);
+                    }
 
                     const currentActiveId = this.activeRun?.run_id || "";
-                    if (snap.active_detail && snap.active_detail.run_id) {
+                    if (snap.active_detail) {
                         this.activeDetail = shareSteps(snap.active_detail);
                         this._cacheRun(snap.active_detail.run_id, snap.active_detail);
                     } else if (currentActiveId && (viewing || !sidebarCoversChat)) {
@@ -2401,7 +2109,7 @@
                     }
 
                     if (!sidebarCoversChat && !this.pageOpen) {
-                        scheduleTerminalSync(this);
+                        scheduleTerminalSync();
                     }
                 } catch (_) {
                     // Ignore transient polling failures.
@@ -2414,19 +2122,6 @@
 
     // -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-13 19:26 +08:00 harness:Antigravity
     document.addEventListener("click", event => {
-        if (!event.target || !event.target.closest("#stop")) return;
-        const store = window.Alpine?.store?.("piCoder");
-        const chatId = String(window.Alpine?.store?.("chat")?.selectedChat || "");
-        if (store && chatId) store.cancelActiveForChat(chatId);
+        if (event.target.closest?.("#stop")) Alpine.store("piCoder").cancelActiveForChat(Alpine.store("chat").selectedChat);
     }, true);
-
-    if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", () => {
-            mountSidebarButton();
-            watchProcessCards();
-        }, { once: true });
-    } else {
-        mountSidebarButton();
-        watchProcessCards();
-    }
 })();

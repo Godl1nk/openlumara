@@ -1,7 +1,6 @@
 /* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 16:37 +08:00 harness:Antigravity */
 #messages .turn:has(.anl-output-row) {
-    content-visibility: visible !important;
-    contain-intrinsic-size: none !important;
+    content-visibility: visible;
 }
 /* -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 20:55 +08:00 harness:Claude
    the row sits in the message's column flex (chat/message_timestamp.html slot); stretch keeps it message-wide */
@@ -13,6 +12,7 @@
     gap: 8px;
     margin-block: 8px;
 }
+.anl-outputs { display: contents; }
 .anl-badge {
     display: inline-flex;
     align-items: center;
@@ -87,7 +87,6 @@
 .anl-chat-meta { display: flex; flex-direction: column; min-width: 0; gap: 1px; flex: 1; }
 .anl-chat-meta strong { overflow-wrap: anywhere; font-size: .88rem; line-height: 1.25; }
 .anl-chat-meta small { color: var(--text-secondary); font-size: .74rem; }
-.message-buttons .anl-chat-dl,
 .anl-chat-card .anl-chat-dl,
 .anl-chat-plot-bar .anl-chat-dl {
     display: inline-flex;
@@ -111,7 +110,6 @@
     cursor: pointer;
     white-space: nowrap;
 }
-.message-buttons .anl-chat-dl:hover,
 .anl-chat-card .anl-chat-dl:hover,
 .anl-chat-plot-bar .anl-chat-dl:hover {
     background: var(--bg-tertiary);
@@ -147,7 +145,6 @@
     width: 100%;
     max-width: min(720px, 100%);
 }
-.message-buttons .anl-runs-pill,
 .anl-runs-pill {
     display: inline-flex;
     align-items: center;
@@ -168,7 +165,6 @@
     cursor: pointer;
     transition: border-color 140ms ease, color 140ms ease, opacity 140ms ease, background-color 140ms ease;
 }
-.message-buttons .anl-runs-pill:hover,
 .anl-runs-pill:hover,
 .anl-runs-pill.is-open {
     opacity: 1;
@@ -229,12 +225,6 @@
     flex-shrink: 0;
 }
 
-@media (max-width: 900px) {
-    #messages .turn {
-        content-visibility: visible !important;
-        contain-intrinsic-size: none !important;
-    }
-}
 @media (max-width: 640px) {
     .anl-chat-card { flex-wrap: wrap; width: 100%; }
     .anl-chat-head { flex: 1 0 100%; }
@@ -307,8 +297,7 @@ img[data-image-tool-view^="/api/ext/analyst/plot"] { touch-action: pan-y; }
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
-.anl-small-btn,
-.message-buttons .anl-small-btn {
+.anl-small-btn {
     width: auto;
     height: auto;
     min-height: 28px;

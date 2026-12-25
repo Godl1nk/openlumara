@@ -29,7 +29,7 @@
 }
 
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude */
-/* beats the fonts core writes inline on <html>; claude_theme_v6.js sets the class when
+/* beats the fonts core writes inline on <html>; claude_theme_v7.js sets the class when
    a font is picked in Settings while this theme is on */
 :root {
     --font-display: var(--claude-serif) !important;
@@ -489,11 +489,6 @@ html:not(.claude-custom-font) :is(.message.assistant > .segment, .live-turn-shel
 
 .message-wrapper .message .content tbody tr:hover td {
     background: color-mix(in srgb, var(--bg-tertiary) 35%, transparent);
-}
-
-/* core's bubble bounces in */
-.message-wrapper .message.animate-in {
-    animation-timing-function: var(--claude-ease);
 }
 
 :is(.message.assistant, .live-turn-shell) > .agent-chain ~ :is(.segment, .live-answer) {
@@ -1221,7 +1216,6 @@ html :is(.docs-modal select.docs-input, .modal select) {
  *  Modals, Popovers & Model Picker
  *  ========================================================================== */
 .modal,
-.confirm-modal,
 .cmd-palette,
 .model-picker-panel,
 .category-menu,
@@ -1234,7 +1228,7 @@ html :is(.docs-modal select.docs-input, .modal select) {
 
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude */
 /* crisp hairlines: core drops the borders inside pop-ups and floats every card on a shadow */
-body :is(.modal, .confirm-modal, .cmd-palette, .global-search-modal-content, .category-menu, .filter-menu, .popup-menu, .tag-popup),
+body :is(.modal, .cmd-palette, .global-search-modal-content, .category-menu, .filter-menu, .popup-menu, .tag-popup),
 body #scroll-to-bottom {
     border-color: var(--border-color);
 }
@@ -1255,7 +1249,7 @@ body #scroll-to-bottom {
     }
 }
 
-:is(.modal, .confirm-modal, .cmd-palette, .global-search-modal-content, .filter-menu, .forge-row) {
+:is(.modal, .cmd-palette, .global-search-modal-content, .filter-menu, .forge-row) {
     --frost-drop: 0 0 0 1px var(--border-color);
     --frost-drop-sm: 0 0 0 1px var(--border-color);
 }
@@ -1328,7 +1322,7 @@ html[data-theme-mode="light"] body:not(.no-frosted) {
     --frost-shadow: rgba(31, 30, 29, 0.12);
 }
 
-html[data-theme-mode] body:not(.no-frosted) :is(.modal, .confirm-modal, .cmd-palette, .global-search-modal-content) {
+html[data-theme-mode] body:not(.no-frosted) :is(.modal, .cmd-palette, .global-search-modal-content) {
     background: var(--src-bg-primary);
     --bg-primary: var(--src-bg-primary);
     --bg-secondary: var(--src-bg-secondary);
@@ -1359,14 +1353,13 @@ html[data-theme-mode="light"] #chat-window :is(.ask-prompt, .ask-confirm) {
 }
 
 /* the filled clay button is for the main action, so Cancel and hover stay neutral */
-.confirm-modal .cancel,
 .ask-confirm-btn.cancel,
 .settings-modal .body .sidebar .nav .item:hover:not(.active) {
     background: var(--bg-tertiary);
     color: var(--text-primary);
 }
 
-:is(.confirm-modal .cancel, .ask-confirm-btn.cancel):hover {
+.ask-confirm-btn.cancel:hover {
     background: color-mix(in srgb, var(--text-primary) 9%, var(--bg-tertiary));
 }
 
@@ -1386,7 +1379,6 @@ html[data-theme-mode="light"] #chat-window :is(.ask-prompt, .ask-confirm) {
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-23 08:40 +08:00 harness:Claude */
 /* a wash, not a new colour, so hover and disabled states keep working underneath */
 :is(#send, .library-btn.primary, .footer-btn.save, .update-btn.primary, .docs-primary, .pi-btn-primary, .art-primary),
-.confirm-modal .btn:not(.cancel),
 .login-wrapper .login-card button[type="submit"] {
     background-image: var(--claude-depth) !important;
 }
@@ -1409,7 +1401,7 @@ html[data-theme-mode="light"] #chat-window :is(.ask-prompt, .ask-confirm) {
 
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude */
 /* ==========================================================================
- *  Login page (claude_theme_v6.js is loaded there for the fonts)
+ *  Login page (claude_theme_v7.js is loaded there for the fonts)
  *  ========================================================================== */
 .login-wrapper {
     font-family: var(--font-primary);

@@ -6,8 +6,8 @@ After a first "ready" line, each {"code", "timeout"} line on stdin gets one {"ok
 import ast
 import builtins
 import contextlib
-import importlib.util
 import ctypes  # loaded before the lock: numpy, pandas and scipy import it, and it cannot load afterwards
+import importlib.util
 import io
 import json
 import linecache
@@ -274,7 +274,7 @@ def main():
     os.chdir(work_dir)
     if not os.listdir(font_cache):
         with contextlib.suppress(ImportError):
-            import matplotlib.font_manager
+            import matplotlib.font_manager  # noqa: F401 - writes the list of fonts, which the lock would stop
 
     readable = [work_dir, font_cache, sys.prefix, sys.base_prefix, *filter(None, sys.path), *SYSTEM_READS]
     if os.name == "nt":

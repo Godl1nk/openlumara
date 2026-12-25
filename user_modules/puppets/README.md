@@ -29,7 +29,7 @@ All of them know `pizza` `cookie` `hungry` `good night` `sleepy` `fishing` `bubb
 | File | What it does |
 | --- | --- |
 | `webui/assets/js/cast_v2.js` | which puppet is on the message box, and the preview in the settings |
-| `webui/assets/js/engine_v4.js` | where a puppet stands, what it does and says; the same for all |
+| `webui/assets/js/engine_v5.js` | where a puppet stands, what it does and says; the same for all |
 | `webui/assets/js/props_v2.js` | what any puppet can hold or wear, made of blocks |
 | `webui/assets/css/base_v4.css` | blocks, moves of the whole body, speech bubble |
 | `webui/assets/css/parts_v1.css` | how arms, legs and faces move in every pose |
@@ -57,7 +57,7 @@ Add the last two files. The name shows up in the settings by itself; restart Ope
         '<div class="puppet-head"></div></div>',
 
     moves: { tilt: 900 },  // how long its stylesheet takes for each of its own moves
-    // own moves of several steps; what they are made with is `stage` in engine_v4.js
+    // own moves of several steps; what they are made with is `stage` in engine_v5.js
     stunts: ({ pose, say, ride, home, farEnd }) => ({
         beep: () => [() => { say("beep"); return pose("tilt"); }, ride("skate", farEnd()), ride("skate", home())],
     }),

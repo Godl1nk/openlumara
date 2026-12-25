@@ -1,7 +1,6 @@
 /* -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 16:37 +08:00 harness:Antigravity */
 #messages .turn:has(.res-output-row) {
-    content-visibility: visible !important;
-    contain-intrinsic-size: none !important;
+    content-visibility: visible;
 }
 /* -- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 20:55 +08:00 harness:Claude
    the row sits in the message's column flex (chat/message_timestamp.html slot); stretch keeps it message-wide */
@@ -61,7 +60,6 @@
 .res-chat-meta { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
 .res-chat-meta strong { overflow-wrap: anywhere; font-size: .88rem; line-height: 1.25; }
 .res-chat-meta small { color: var(--text-secondary); font-size: .74rem; }
-.message-buttons .res-chat-action,
 .res-chat-card .res-chat-action {
     display: inline-flex;
     align-items: center;
@@ -84,12 +82,10 @@
     cursor: pointer;
     white-space: nowrap;
 }
-.message-buttons .res-chat-action:hover,
 .res-chat-card .res-chat-action:hover {
     background: var(--bg-tertiary);
     color: var(--text-primary);
 }
-.message-buttons .res-cancel-btn:hover,
 .res-chat-card .res-cancel-btn:hover { color: #f87171; }
 .res-inline-body {
     max-width: min(760px, 100%);
@@ -159,7 +155,7 @@ html[data-theme-mode="light"] .res-badge { color: #1d4ed8; }
 html[data-theme-mode="light"] .res-badge[data-status="running"] { color: #7e22ce; }
 html[data-theme-mode="light"] .res-badge[data-status="error"],
 html[data-theme-mode="light"] .res-badge[data-status="cancelled"],
-html[data-theme-mode="light"] :is(.message-buttons, .res-chat-card) .res-cancel-btn:hover { color: #b91c1c; }
+html[data-theme-mode="light"] .res-chat-card .res-cancel-btn:hover { color: #b91c1c; }
 html[data-theme-mode="light"] .res-inline-body a { color: var(--accent, #1d4ed8); }
 
 /* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 11:20 +08:00 harness:Claude */

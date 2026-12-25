@@ -31,7 +31,7 @@ If the OpenLumara server and inference host already share a WireGuard network, r
 python3 hardware.py --bind 10.0.0.2 --allow-peer 10.0.0.1
 ```
 
-Set **Collector URL** to `http://10.0.0.2:8765/stats` and enable **Collector WireGuard** in Monitoring settings. Paste the collector token in the masked field directly below the URL and click **Save token**. The module uses the saved token immediately. `OPENLUMARA_MONITOR_TOKEN` on the OpenLumara server remains a fallback for existing setups. Verify that the route uses the WireGuard interface. If the inference host has a firewall, allow TCP 8765 only from the OpenLumara tunnel IP on that interface. Keep port 8765 off public port forwarding.
+Set **Collector URL** to `http://10.0.0.2:8765/stats` and enable **Collector WireGuard** in Monitoring settings. Paste the collector token in **Collector Token** and save. `OPENLUMARA_MONITOR_TOKEN` on the OpenLumara server works too. Verify that the route uses the WireGuard interface. If the inference host has a firewall, allow TCP 8765 only from the OpenLumara tunnel IP on that interface. Keep port 8765 off public port forwarding.
 
 ### Ubuntu service
 
@@ -59,6 +59,6 @@ On the OpenLumara web server, open an SSH tunnel to the LLM host. Keep the tunne
 ssh -NT -L 8765:127.0.0.1:8765 llm-user@llm-host
 ```
 
-In **Settings → Your Modules → Monitoring**, save `http://127.0.0.1:8765/stats` as the **Collector URL** and paste the token in the masked field below it. An HTTPS reverse proxy on the LLM host can also forward `/stats` to the loopback collector. Use the resulting HTTPS URL in the module.
+In **Settings → Your Modules → Monitoring**, save `http://127.0.0.1:8765/stats` as the **Collector URL** and paste the token in **Collector Token**. An HTTPS reverse proxy on the LLM host can also forward `/stats` to the loopback collector. Use the resulting HTTPS URL in the module.
 
 Request history lives in memory for up to one hour or 1,024 completed requests. TTFT measures from OpenLumara to the first streamed output. Stream gaps measure network chunks, which may contain multiple tokens. Prefill and cache figures require backend timing or usage data.

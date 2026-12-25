@@ -2,11 +2,7 @@
 """Collect request timings and display inference-host telemetry in WebUI."""
 
 import asyncio
-import importlib
-import json
 import os
-import re
-import tempfile
 import time
 from collections import deque
 from contextlib import aclosing, contextmanager
@@ -15,48 +11,23 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import aiohttp
-from fastapi import Response
-from fastapi.responses import JSONResponse
 
 import channels.webui.api as webui
-import channels.webui.utils as webui_utils
 import core
-from . import hardware as _hardware
-from . import llama_swap as _llama_swap
+from .hardware import number, private_ipv4
+from .llama_swap import LlamaSwap
 
-_hardware = importlib.reload(_hardware)
-_llama_swap = importlib.reload(_llama_swap)
-GPU_FIELDS = getattr(
-    _hardware,
-    "GPU_FIELDS",
-    ("name", "used_mib", "total_mib", "utilization", "temperature", "vram_temperature", "power_w", "power_limit_w", "clock_mhz", "pcie_gen", "pcie_width", "fan_pct"),
-)
-MEMORY_FIELDS = getattr(_hardware, "MEMORY_FIELDS", ("ram_used_mib", "ram_total_mib", "swap_used_mib", "swap_total_mib", "cpu"))
-HOST_FIELDS = getattr(_hardware, "HOST_FIELDS", ("root_used_mib", "root_total_mib", "load_1m", "load_5m", "load_15m", "host_uptime_s"))
-number = _hardware.number
-private_ipv4 = _hardware.private_ipv4
-
-TELEMETRY_ROWS = {
-    "gpus": (16, GPU_FIELDS),
-    "cores": (512, ("name", "threads", "utilization", "temperature", "clock_mhz")),
-    "cpu_sensors": (32, ("name", "temperature")),
-    "ram_sensors": (32, ("name", "temperature")),
-    "disks": (32, ("name", "read_bps", "write_bps", "temperature", "used_mib", "total_mib", "size_mib", "mount", "model")),
-    "mounts": (32, ("name", "disk", "used_mib", "total_mib")),
-    "network": (32, ("name", "receive_bps", "transmit_bps")),
-}
-TEXT_ROW_FIELDS = {"mount", "model", "disk"}
 HARDWARE_CACHE_TTL_SECONDS = 3
 VRAM_HOT_C = 95
-
-# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 12:40 +08:00 harness:Claude
-# the original OpenLumara wraps every answer in JSON: let whole responses, such as files, through as they are
-if not hasattr(webui_utils, "wrap_in_json"):
-    webui_utils.wrap_in_json = webui_utils.api_result
-    webui_utils.api_result = lambda answer=None, success=True: (
-        answer if isinstance(answer, Response) else webui_utils.wrap_in_json(answer, success))
+COLLECTOR_ERRORS = {401: "token_rejected", 403: "peer_rejected", 404: "endpoint_missing"}
+OUTPUT_EVENTS = ("content", "reasoning", "tool_call_delta")
 
 current_sample = ContextVar("monitoring_current_sample", default=None)
+
+
+def total(rows, field):
+    values = [row[field] for row in rows if row.get(field) is not None]
+    return sum(values) if values else None
 
 
 def percentiles(values):
@@ -109,7 +80,7 @@ class RequestSample:
                 self.read_metadata(usage=token["usage"])
             elif "input" not in self.row and (prompt_tokens := number(token.get("content"))) is not None:
                 self.row["input"] = prompt_tokens
-        elif event in ("content", "reasoning", "tool_call_delta"):
+        elif event in OUTPUT_EVENTS:
             now = time.monotonic()
             self.loading = False
             if self.previous is None:
@@ -152,8 +123,9 @@ class Monitoring(core.module.Module):
         "collector_url": {
             "default": "",
             "type": "url",
-            "description": "Inference host /stats URL, for example http://10.0.0.2:8765/stats. Enter the token in the separate Collector token field.",
+            "description": "Inference host /stats URL, for example http://10.0.0.2:8765/stats.",
         },
+        "collector_token": {"default": "", "description": "The token that the collector was started with."},
         "collector_wireguard": {
             "default": False,
             "description": "Allow HTTP to a private IPv4 address already routed through WireGuard. Enable only when that route uses WireGuard.",
@@ -166,7 +138,9 @@ class Monitoring(core.module.Module):
         "gpu_hot": {"default": 85, "description": "GPU temperature alert in °C."},
     }
 
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 19:10 +08:00 harness:Claude
     async def on_ready(self):
+        # runs again after a settings change, which keeps the measurements
         if not hasattr(self, "requests"):
             self.requests = deque(maxlen=1024)
             self.active = set()
@@ -176,15 +150,7 @@ class Monitoring(core.module.Module):
             self.hardware_history = deque(maxlen=36)
             self.sampled = 0
             self.collector_settings = None
-            self.token_file = Path(core.get_data_path("monitoring-collector.token"))
-            try:
-                self.saved_collector_token = self.token_file.read_text(encoding="ascii").strip()
-            except FileNotFoundError:
-                self.saved_collector_token = ""
-        if not hasattr(self, "hardware_history"):
-            self.hardware_history = deque(maxlen=36)
-        if not hasattr(self, "llama_swap"):
-            self.llama_swap = _llama_swap.LlamaSwap()
+            self.llama_swap = LlamaSwap()
         self._attach_observer()
 
     # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 21:20 +08:00 harness:Claude
@@ -196,7 +162,7 @@ class Monitoring(core.module.Module):
             phone_alerts = self.manager.modules.get("phone_alerts")
             if phone_alerts is None or not phone_alerts.wants("heat"):
                 continue
-            hot = number(self.config.get("gpu_hot")) or 85
+            hot = self.config.get("gpu_hot")
             readings = [
                 (f"{gpu['name']}{part}", gpu.get(field), limit)
                 for gpu in (await self._read_hardware())["gpus"]
@@ -227,13 +193,11 @@ class Monitoring(core.module.Module):
         return (find(model)[0] if find else None) or core.config.get("api", default={})
 
     def _attach_observer(self):
-        if getattr(self, "observers", None):
-            return
         api = self.manager.API
         send, stream, request = api.send, api.send_stream, api._request
 
         async def observed_send(*args, **kwargs):
-            with self._measure(None, kwargs.get("model")) as record:
+            with self._measure(kwargs.get("model")) as record:
                 token = current_sample.set(record)
                 try:
                     return await send(*args, **kwargs)
@@ -242,7 +206,7 @@ class Monitoring(core.module.Module):
 
         async def observed_stream(*args, **kwargs):
             async with aclosing(stream(*args, **kwargs)) as events:
-                with self._measure(None, kwargs.get("model")) as record:
+                with self._measure(kwargs.get("model")) as record:
                     llama_swap = self._watch_llama_swap(record.row["model"])
                     server = llama_swap and llama_swap.root
                     async for token in events:
@@ -250,7 +214,7 @@ class Monitoring(core.module.Module):
                         if token.get("type") == "timings" and token.get("content"):
                             record.server_timed = True
                         yield token
-                        if not server or server != llama_swap.root or token.get("type") not in ("content", "reasoning", "tool_call_delta"):
+                        if not server or server != llama_swap.root or token.get("type") not in OUTPUT_EVENTS:
                             continue
                         if timings := record.engine_timings(llama_swap.current()):
                             engine_token = {"type": "timings", "content": timings}
@@ -274,45 +238,18 @@ class Monitoring(core.module.Module):
 
     @webui.route("snapshot", method="GET", admin_only=True)
     async def _route_snapshot(self, body=None, query=None):
-        return JSONResponse(
-            {"success": True, "data": await self._snapshot(query=query)},
-            headers={"Cache-Control": "no-store"},
-        )
-
-    @webui.route("collector-token", method="POST", admin_only=True)
-    async def _route_collector_token(self, body=None, query=None):
-        token = body.get("token") if isinstance(body, dict) else None
-        if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{24,128}", token.strip()):
-            return JSONResponse({"success": False, "message": "Enter a valid collector token."}, status_code=400)
-        try:
-            self._save_collector_token(token.strip())
-        except OSError:
-            return JSONResponse({"success": False, "message": "Could not save the collector token on the server."}, status_code=500)
-        return JSONResponse({"success": True}, headers={"Cache-Control": "no-store"})
-
-    def _save_collector_token(self, token):
-        file = tempfile.NamedTemporaryFile(dir=self.token_file.parent, mode="w", encoding="ascii", delete=False)
-        temporary_path = Path(file.name)
-        try:
-            with file:
-                file.write(token + "\n")
-            os.replace(temporary_path, self.token_file)
-        finally:
-            temporary_path.unlink(missing_ok=True)
-        self.saved_collector_token = token
+        return await self._snapshot(query or {})
 
     async def on_shutdown(self):
-        if hasattr(self, "llama_swap"):
-            self.llama_swap.close()
+        self.llama_swap.close()
         api = self.manager.API
-        for name, (original, observer) in getattr(self, "observers", {}).items():
+        for name, (original, observer) in self.observers.items():
             if getattr(api, name) is observer:
                 setattr(api, name, original)
-        self.observers = {}
 
     @contextmanager
-    def _measure(self, source, model):
-        record = RequestSample(source or getattr(self.channel, "name", "internal"), model or self.manager.API.get_model())
+    def _measure(self, model):
+        record = RequestSample(getattr(self.channel, "name", "internal"), model or self.manager.API.get_model())
         self.active.add(record)
         try:
             yield record
@@ -328,99 +265,60 @@ class Monitoring(core.module.Module):
             self.requests.append(record)
 
     def _record_hardware_history(self, sample):
-        disks = sample.get("disks") or []
-        network = sample.get("network") or []
-        read_bps = sum(disk["read_bps"] for disk in disks if disk.get("read_bps") is not None)
-        write_bps = sum(disk["write_bps"] for disk in disks if disk.get("write_bps") is not None)
-        rx_bps = sum(link["receive_bps"] for link in network if link.get("receive_bps") is not None)
-        tx_bps = sum(link["transmit_bps"] for link in network if link.get("transmit_bps") is not None)
         ram_used, ram_total = sample.get("ram_used_mib"), sample.get("ram_total_mib")
-        ram_pct = round(100 * ram_used / ram_total, 1) if ram_used is not None and ram_total else None
         self.hardware_history.append({
             "cpu": sample.get("cpu"),
-            "ram_pct": ram_pct,
-            "ram_temp_c": sample.get("ram_temp_c"),
-            "disk_read_bps": read_bps if any(disk.get("read_bps") is not None for disk in disks) else None,
-            "disk_write_bps": write_bps if any(disk.get("write_bps") is not None for disk in disks) else None,
-            "net_rx_bps": rx_bps if any(link.get("receive_bps") is not None for link in network) else None,
-            "net_tx_bps": tx_bps if any(link.get("transmit_bps") is not None for link in network) else None,
-            "gpus": [
-                {
-                    "utilization": gpu.get("utilization"),
-                    "power_w": gpu.get("power_w"),
-                    "temperature": gpu.get("temperature"),
-                }
-                for gpu in sample.get("gpus") or []
-            ],
+            "ram_pct": round(100 * ram_used / ram_total, 1) if ram_used is not None and ram_total else None,
+            "disk_read_bps": total(sample.get("disks", []), "read_bps"),
+            "disk_write_bps": total(sample.get("disks", []), "write_bps"),
+            "net_rx_bps": total(sample.get("network", []), "receive_bps"),
+            "net_tx_bps": total(sample.get("network", []), "transmit_bps"),
+            "gpus": [{"utilization": gpu.get("utilization"), "power_w": gpu.get("power_w")} for gpu in sample["gpus"]],
         })
 
+    def _collector_token(self):
+        if token := self.config.get("collector_token").strip():
+            return token
+        # where the token was kept before it became a setting
+        saved = Path(core.get_data_path("monitoring-collector.token"))
+        return saved.read_text(encoding="ascii").strip() if saved.is_file() else os.environ.get("OPENLUMARA_MONITOR_TOKEN", "").strip()
+
     async def _read_hardware(self):
-        url = (self.config.get("collector_url") or "").strip()
-        token = self.saved_collector_token or os.environ.get("OPENLUMARA_MONITOR_TOKEN", "").strip()
-        wireguard = self.config.get("collector_wireguard") is True
+        url = self.config.get("collector_url").strip()
+        token = self._collector_token()
         if not url:
             return {"status": "unconfigured", "gpus": []}
         if not token:
             return {"status": "unauthenticated", "gpus": []}
+        settings = (url, token, self.config.get("collector_wireguard"))
         async with self.hardware_lock:
-            if self.collector_settings == (url, token, wireguard) and time.monotonic() - self.sampled < HARDWARE_CACHE_TTL_SECONDS:
-                return self.hardware
-            self.collector_settings = (url, token, wireguard)
-            result = {"status": "unavailable", "gpus": []}
-            try:
-                target = urlsplit(url)
-                private_http = target.scheme == "http" and (
-                    target.hostname in ("127.0.0.1", "::1", "localhost")
-                    or (wireguard and target.hostname and private_ipv4(target.hostname))
-                )
-                if len(token) < 24 or not target.hostname or target.username is not None or not (target.scheme == "https" or private_http):
-                    result["status"] = "invalid_configuration"
-                    raise ValueError("Invalid collector configuration")
-                timeout = aiohttp.ClientTimeout(total=5)
-                async with aiohttp.ClientSession(timeout=timeout) as session:
-                    async with session.get(url, headers={"Authorization": f"Bearer {token}"}, allow_redirects=False) as response:
-                        if response.status != 200:
-                            result["status"] = {
-                                401: "token_rejected", 403: "peer_rejected", 404: "endpoint_missing",
-                            }.get(response.status, "unavailable")
-                            raise ValueError("Collector is unavailable")
-                        limit = 131_072
-                        try:
-                            await response.content.readexactly(limit)
-                        except asyncio.IncompleteReadError as body:
-                            data = json.loads(body.partial)
-                        else:
-                            raise ValueError("Collector response too large")
-                if not isinstance(data, dict):
-                    raise ValueError("Invalid collector response")
-                result = {field: number(data.get(field)) for field in (*MEMORY_FIELDS, *HOST_FIELDS)}
-                result["cpu_model"] = str(data.get("cpu_model") or "")[:120]
-                result["ram_spec"] = str(data.get("ram_spec") or "")[:60]
-                for key, (row_limit, fields) in TELEMETRY_ROWS.items():
-                    rows = data.get(key)
-                    result[key] = [{
-                        "name": str(row.get("name") or ("GPU" if key == "gpus" else key))[:100],
-                        **{
-                            field: (
-                                str(row.get(field) or "")[:100]
-                                if field in TEXT_ROW_FIELDS
-                                else number(row.get(field))
-                            )
-                            for field in fields[1:]
-                        },
-                    } for row in rows[:row_limit] if isinstance(row, dict)] if isinstance(rows, list) else []
-                if result.get("ram_temp_c") is None and result["ram_sensors"]:
-                    temps = [s["temperature"] for s in result["ram_sensors"] if s.get("temperature") is not None]
-                    result["ram_temp_c"] = max(temps, default=None)
-                result["status"] = "online"
-                self._record_hardware_history(result)
-            except asyncio.TimeoutError:
-                result["status"] = "timed_out"
-            except (aiohttp.ClientError, ValueError, TypeError, AttributeError):
-                pass
-            self.hardware = result
-            self.sampled = time.monotonic()
-            return result
+            if self.collector_settings != settings or time.monotonic() - self.sampled >= HARDWARE_CACHE_TTL_SECONDS:
+                self.collector_settings = settings
+                self.hardware = await self._ask_collector(*settings)
+                self.sampled = time.monotonic()
+                if self.hardware["status"] == "online":
+                    self._record_hardware_history(self.hardware)
+            return self.hardware
+
+    async def _ask_collector(self, url, token, wireguard):
+        def failed(status):
+            return {"status": status, "gpus": []}
+
+        # the token never travels in the clear over a public network
+        target = urlsplit(url)
+        private = target.hostname in ("127.0.0.1", "::1", "localhost") or (wireguard and private_ipv4(target.hostname))
+        if not target.hostname or target.scheme != "https" and not (target.scheme == "http" and private):
+            return failed("invalid_configuration")
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as session:
+                async with session.get(url, headers={"Authorization": f"Bearer {token}"}, allow_redirects=False) as response:
+                    if response.status != 200:
+                        return failed(COLLECTOR_ERRORS.get(response.status, "unavailable"))
+                    return {"gpus": [], **await response.json(), "status": "online"}
+        except asyncio.TimeoutError:
+            return failed("timed_out")
+        except (aiohttp.ClientError, ValueError, TypeError):
+            return failed("unavailable")
 
     # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 09:10 +08:00 harness:Claude
     async def _read_llama_swap(self, model):
@@ -448,25 +346,22 @@ class Monitoring(core.module.Module):
         # OpenLumara connects on the first request, so no connection yet is not a failure.
         return "Connected" if self.manager.API.connected else "Standby"
 
-    async def _snapshot(self, query=None):
-        query = query or {}
-        minutes = {"5": 5, "15": 15, "60": 60}.get(query.get("minutes"), 15)
+    async def _snapshot(self, query):
+        minutes = {"5": 5, "60": 60}.get(query.get("minutes"), 15)
         hardware = await self._read_hardware()
         cutoff = time.time() - 3600
         while self.requests and self.requests[0].finished < cutoff:
             self.requests.popleft()
         last = self.requests[-1].row if self.requests else {}
-        temperatures = [gpu["temperature"] for gpu in hardware["gpus"] if gpu["temperature"] is not None]
+        temperatures = [gpu["temperature"] for gpu in hardware["gpus"] if gpu.get("temperature") is not None]
         temp = max(temperatures, default=None)
-        warm = number(self.config.get("gpu_warm")) or 75
-        hot = max(warm, number(self.config.get("gpu_hot")) or 85)
+        warm, hot = self.config.get("gpu_warm"), self.config.get("gpu_hot")
         thermal = "hot" if temp is not None and temp >= hot else "warm" if temp is not None and temp >= warm else ""
         alerts = []
         if thermal:
             alerts.append(f"GPU temperature {temp:g} °C")
         for index, gpu in enumerate(hardware["gpus"]):
-            used, total = gpu["used_mib"], gpu["total_mib"]
-            if used is not None and total and used / total >= 0.95:
+            if gpu.get("used_mib") is not None and gpu.get("total_mib") and gpu["used_mib"] / gpu["total_mib"] >= 0.95:
                 alerts.append(f"GPU {index} VRAM ≥ 95%")
             vram_temp = gpu.get("vram_temperature")
             if vram_temp is not None and vram_temp >= VRAM_HOT_C:
@@ -506,7 +401,7 @@ class Monitoring(core.module.Module):
             "history": list(self.hardware_history),
             "backend": backend,
             "model": model,
-            "max_context": number(core.config.get("api", "max_context")),
+            "max_context": api.get_max_context(model) if hasattr(api, "get_max_context") else core.config.get("api", "max_context"),
             "window_minutes": minutes,
             "gpu_thresholds": {"warm": warm, "hot": hot},
             "connection": self._connection(engine),

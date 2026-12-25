@@ -1,21 +1,14 @@
-<!doctype html>
-<!-- AI GENERATED CODE (Gemini 4 Neon) :: 2026-11-22 22:26 +08:00 harness:Antigravity -->
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Monitoring · OpenLumara</title>
-    <link rel="stylesheet" href="/ext-assets/monitoring/css/monitoring_v7.css">
-    <script src="/ext-assets/monitoring/js/monitoring_v10.js" defer></script>
-</head>
-<body class="monitor-page" data-monitor-page>
+{# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-11-22 22:26 +08:00 harness:Antigravity #}
+{% macro below_page(ctx) %}
+{% if ctx.config.get("enable_admin_settings", true) %}
+<section class="monitor-page" id="monitor-page" aria-label="Monitoring" hidden>
 <main class="monitor-main" data-view="overview">
     <!-- AI GENERATED CODE (Claude Opus 5.5) :: 2026-12-21 23:10 +08:00 harness:Claude -->
     <a class="monitor-close" href="#" aria-label="Close monitoring" title="Close (Esc)">&times;</a>
     <div class="monitor-topbar">
         <div class="monitor-title-row">
             <div class="monitor-title-left">
-                <span class="monitor-brand">LUMARA</span>
+                <span class="monitor-brand">MONITORING</span>
                 <h1 id="monitor-view-title" tabindex="-1">Overview</h1>
                 <span class="monitor-meta-accent" id="monitor-backend">—</span>
                 <strong class="monitor-model-name" id="monitor-model">—</strong>
@@ -40,8 +33,8 @@
                     <button type="button" data-window="15" aria-pressed="true">[15m]</button>
                     <button type="button" data-window="60" aria-pressed="false">60m</button>
                 </div>
-                <button type="button" id="monitor-pause" aria-pressed="false">Pause</button>
-                <button type="button" id="monitor-refresh">Refresh</button>
+                <button type="button" id="monitor-pause" data-action="pause" aria-pressed="false">Pause</button>
+                <button type="button" data-action="refresh">Refresh</button>
             </div>
         </div>
     </div>
@@ -248,5 +241,6 @@
         </div>
     </footer>
 </main>
-</body>
-</html>
+</section>
+{% endif %}
+{% endmacro %}

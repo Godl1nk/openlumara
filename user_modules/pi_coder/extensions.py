@@ -158,7 +158,7 @@ class ExtensionStore:
         packages = _read_json(os.path.join(self.store_dir, "settings.json")).get("packages", [])
         return bool(folder) and source in packages and os.path.isdir(self._path(folder))
 
-    async def ensure(self, raw: str, pi: tuple[str, list[str]]) -> list[str]:
+    async def ensure(self, raw: str, pi: str) -> list[str]:
         """Install switched-on extensions that are missing; returns every switched-on extension's folder."""
         folders = active_folders(raw)
         async with self._lock:
@@ -167,7 +167,7 @@ class ExtensionStore:
                     await self._pi(pi, "install", source)
         return [self._path(folder) for folder in folders.values()]
 
-    async def install(self, raw: str, source: str, pi: tuple[str, list[str]]):
+    async def install(self, raw: str, source: str, pi: str):
         folder, _ = _parse_source(source)
         if not folder:
             raise PiCoderError("That is not a GitHub or npm link. Example: https://github.com/owner/repo")
@@ -186,21 +186,20 @@ class ExtensionStore:
                 await self._pi(pi, "remove", source)
                 raise PiCoderError(problem)
 
-    async def update(self, source: str, pi: tuple[str, list[str]]):
+    async def update(self, source: str, pi: str):
         async with self._lock:
             await self._pi(pi, "update", source)
 
-    async def remove(self, source: str, pi: tuple[str, list[str]]):
+    async def remove(self, source: str, pi: str):
         async with self._lock:
             if self.installed(source, _parse_source(source)[0]):
                 await self._pi(pi, "remove", source)
 
-    async def _pi(self, pi: tuple[str, list[str]], command: str, source: str):
-        pi_bin, pi_bin_dirs = pi
+    async def _pi(self, pi: str, command: str, source: str):
         os.makedirs(self.store_dir, exist_ok=True)
         env = {
             **os.environ,
-            "PATH": os.pathsep.join([*pi_bin_dirs, os.environ.get("PATH", "")]),
+            "PATH": os.pathsep.join([os.path.dirname(pi), os.environ.get("PATH", "")]),
             "PI_CODING_AGENT_DIR": self.store_dir,
             "PI_TELEMETRY": "0",
             "GIT_TERMINAL_PROMPT": "0",
@@ -210,7 +209,7 @@ class ExtensionStore:
         env.pop("PI_OFFLINE", None)
         spawn_kwargs = {"start_new_session": True} if os.name == "posix" else {}
         proc = await asyncio.create_subprocess_exec(
-            pi_bin, command, source, cwd=self.store_dir, env=env, stdin=asyncio.subprocess.DEVNULL,
+            pi, command, source, cwd=self.store_dir, env=env, stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, **spawn_kwargs,
         )
         try:

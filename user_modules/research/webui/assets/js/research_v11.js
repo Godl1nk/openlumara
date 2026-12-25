@@ -69,17 +69,14 @@
             details: {},
             jobStates: {},
             planDrafts: {},  // job id -> the plan being edited, one question per line
-            _timers: {},
+            _watching: {},
 
             jobs(turn) {
-                const jobs = toolResults(turn, ["research_deep"]).map(({content}) => content);
-                return [...new Map(jobs.filter(job => typeof job.job_id === "string").map(job => [job.job_id, job])).values()];
+                return toolResults(turn, ["research_deep"]).map(({content}) => content);
             },
 
             outputs(turn) {
-                const saved = toolResults(turn, ["research_save"]).map(({content}) => content);
-                return [...new Map(saved.filter(item => typeof item.id === "string" && typeof item.link === "string")
-                    .map(item => [item.id, item])).values()];
+                return toolResults(turn, ["research_save"]).map(({content}) => content);
             },
 
             // pages the answer links to, then the others it opened; with neither, what its searches listed
@@ -102,31 +99,22 @@
                 }];
             },
 
-            watchJob(job) {
-                const jobId = job?.job_id;
-                if (!jobId || this._timers[jobId] || this.jobStates[jobId]?.status === "done") return;
+            watchJob({job_id: jobId}) {
+                if (this._watching[jobId] || this.jobStates[jobId]?.status === "done") return;
                 const poll = async () => {
+                    let wait = 0;
                     try {
-                        const state = await simpleApiFetch(url("job", {id: jobId}));
-                        this.jobStates = {...this.jobStates, [jobId]: state};
-                        if (state.status === "running") {
-                            this._timers[jobId] = setTimeout(poll, state.plan ? 1000 : 2200);
-                        } else {
-                            delete this._timers[jobId];
-                        }
+                        const state = this.jobStates[jobId] = await simpleApiFetch(url("job", {id: jobId}));
+                        if (state.status === "running") wait = state.plan ? 1000 : 2200;
                     } catch (error) {
                         // no connection, such as a phone that was asleep: the research itself goes on
-                        if (error instanceof TypeError) {
-                            this._timers[jobId] = setTimeout(poll, 5000);
-                            return;
-                        }
-                        delete this._timers[jobId];
-                        this.jobStates = {
-                            ...this.jobStates,
-                            [jobId]: {job_id: jobId, status: "error", error: message(error)},
-                        };
+                        if (error instanceof TypeError) wait = 5000;
+                        else this.jobStates[jobId] = {status: "error", error: message(error)};
                     }
+                    if (wait) setTimeout(poll, wait);
+                    else delete this._watching[jobId];
                 };
+                this._watching[jobId] = true;
                 poll();
             },
 
@@ -160,57 +148,44 @@
             async cancelJob(jobId) {
                 try {
                     await simpleApiPost(prefix + "cancel", {id: jobId});
-                    if (this._timers[jobId]) {
-                        clearTimeout(this._timers[jobId]);
-                        delete this._timers[jobId];
-                    }
-                    this.jobStates = {
-                        ...this.jobStates,
-                        [jobId]: {...(this.jobStates[jobId] || {}), status: "cancelled", error: "Cancelled by user."},
-                    };
+                    this.jobStates[jobId] = {...this.jobStates[jobId], status: "cancelled", error: "Cancelled by user."};
                 } catch (error) {
                     Alpine.store("ui").toast(message(error));
                 }
             },
 
+            jobStatus(jobId) {
+                return this.jobStates[jobId]?.status ?? "running";
+            },
+
             jobBadge(jobId) {
-                const status = this.jobStates[jobId]?.status || "running";
                 if (this.planOf(jobId)) return "PLAN";
-                if (status === "running") return "RESEARCHING";
-                if (status === "cancelled") return "CANCELLED";
-                if (status === "error") return "FAILED";
-                return "REPORT";
+                return {running: "RESEARCHING", cancelled: "CANCELLED", error: "FAILED", done: "REPORT"}[this.jobStatus(jobId)];
             },
 
             jobSubtitle(jobId) {
                 const state = this.jobStates[jobId];
                 if (!state) return "Starting deep research…";
-                if (state.status === "error" || state.status === "cancelled") {
-                    return state.error || state.status;
-                }
+                if (state.status !== "running") return state.error;
                 if (state.plan) return state.plan.held ? "Waiting for your plan" : `Starts in ${state.plan.seconds_left}s`;
-                const prog = state.progress || {};
-                const parts = [];
-                if (prog.message) parts.push(prog.message);
-                if (prog.total_sources) parts.push(plural(prog.total_sources, "source"));
-                if (state.elapsed_sec) parts.push(duration(state.elapsed_sec));
-                return parts.join(" · ") || "Planning research…";
+                const {message, total_sources: sources} = state.progress;
+                return [message || "Planning research…", sources && plural(sources, "source"), duration(state.elapsed_sec)]
+                    .filter(Boolean).join(" · ");
             },
 
-            statsLabel(report) {
+            statsLabel({stats = {}, citation_count: sources}) {
                 const parts = [];
-                const stats = report?.stats || {};
                 if (stats.missing) parts.push(stats.missing === "ending" ? "Ending is missing" : "Only the notes");
                 if (stats.out_of_time) parts.push(`Time ran out after round ${stats.rounds} of ${stats.max_rounds}`);
                 else if (stats.rounds) parts.push(plural(stats.rounds, "round"));
-                parts.push(plural(report?.citation_count ?? stats.sources ?? 0, "source"));
+                parts.push(plural(sources, "source"));
                 if (stats.duration_sec) parts.push(duration(stats.duration_sec));
                 if (stats.model) parts.push(stats.model);
                 return parts.join(" · ");
             },
 
             renderMarkdown(source) {
-                return DOMPurify.sanitize(marked.parse(source || ""), {
+                return DOMPurify.sanitize(marked.parse(source), {
                     ALLOWED_TAGS: ["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li",
                         "pre", "code", "strong", "em", "del", "blockquote", "table", "thead", "tbody",
                         "tr", "th", "td", "hr", "br", "a"],
@@ -219,37 +194,33 @@
             },
 
             async toggleRead(reportId) {
-                const next = !this.expanded[reportId];
-                this.expanded = {...this.expanded, [reportId]: next};
-                if (next && !this.details[reportId]) {
-                    try {
-                        const data = await simpleApiFetch(url("open", {id: reportId}));
-                        this.details = {...this.details, [reportId]: data};
-                    } catch (error) {
-                        Alpine.store("ui").toast(message(error));
-                        this.expanded = {...this.expanded, [reportId]: false};
-                    }
+                this.expanded[reportId] = !this.expanded[reportId];
+                if (!this.expanded[reportId] || this.details[reportId]) return;
+                try {
+                    this.details[reportId] = await simpleApiFetch(url("open", {id: reportId}));
+                } catch (error) {
+                    Alpine.store("ui").toast(message(error));
+                    this.expanded[reportId] = false;
                 }
             },
 
             async openInDocs(reportId) {
                 try {
                     const saved = await simpleApiPost(prefix + "save_doc", {id: reportId});
-                    if (!Alpine.store("documents")) throw Error("Turn on the Documents module to open this report.");
                     await Alpine.store("documents").open(saved.id);
                 } catch (error) {
                     Alpine.store("ui").toast(message(error));
                 }
             },
 
-            async download(report) {
+            async download(reportId) {
                 try {
-                    const response = await fetch(url("download", {id: report.id}));
-                    if (!response.ok) throw Error("Report unavailable.");
-                    const blob = await response.blob();
+                    const response = await fetch(url("download", {id: reportId}));
+                    const [, filename] = /filename\*=utf-8''(.+)/.exec(response.headers.get("content-disposition")) ?? [];
+                    if (!filename) throw Error((await response.json()).data);
                     const link = document.createElement("a");
-                    link.href = URL.createObjectURL(blob);
-                    link.download = (report.title || "report").replace(/[^A-Za-z0-9._-]+/g, "_") + ".md";
+                    link.href = URL.createObjectURL(await response.blob());
+                    link.download = decodeURIComponent(filename);
                     link.click();
                     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
                 } catch (error) {
@@ -261,10 +232,12 @@
 
     function openHash() {
         const match = location.hash.match(reportLink);
-        if (!match || window.ADMIN_SETTINGS_DISABLED || !window.Alpine?.store("research")) return;
+        if (!match || window.ADMIN_SETTINGS_DISABLED) return;
         history.replaceState(null, "", location.pathname + location.search);
         Alpine.store("research").openInDocs(match[1]);
     }
-    document.addEventListener("alpine:initialized", openHash);
-    window.addEventListener("hashchange", openHash);
+    document.addEventListener("alpine:initialized", () => {
+        openHash();
+        window.addEventListener("hashchange", openHash);
+    });
 })();

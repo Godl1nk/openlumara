@@ -10,7 +10,7 @@ import threading
 import time
 import unicodedata
 import zipfile
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from contextlib import closing, contextmanager, suppress
 from pathlib import Path
 from uuid import uuid4
@@ -27,6 +27,7 @@ MAX_PREVIEWS = 64
 MAX_PREVIEW_BYTES = 256 * 1024 * 1024
 SCAN_READING_SECONDS = 25
 MAX_TEXT_LINES = 5000
+MAX_BATCH_BYTES = 128 * 1024 * 1024
 # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 12:30 +08:00 harness:Claude
 KINDS = {
     "pdf": ("pdf",),
@@ -80,17 +81,15 @@ def text_value(value, field, limit):
 
 
 def document_info(row):
-    if row is None:
-        raise DocumentError("Document not found.")
     info = {name: row[name] for name in ("id", "name", "extension", "revision", "modified", "size")}
     info["link"] = f"#documents/{info['id']}"
-    if "folder" in row.keys() and row["folder"]:
+    if row["folder"]:
         info["folder"] = row["folder"]
     return info
 
 
 class Library:
-    def __init__(self, directory, max_bytes=formats.MAX_BYTES):
+    def __init__(self, directory, max_bytes):
         path = Path(directory)
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path = path / "library.sqlite3"
@@ -105,16 +104,8 @@ class Library:
                     modified REAL NOT NULL,
                     digest TEXT NOT NULL,
                     content BLOB NOT NULL,
-                    original BLOB
-                )
-            """)
-            connection.execute("""
-                CREATE TABLE IF NOT EXISTS published_documents (
-                    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-                    revision INTEGER NOT NULL,
-                    modified REAL NOT NULL,
-                    content BLOB NOT NULL,
-                    PRIMARY KEY (document_id, revision)
+                    original BLOB,
+                    folder TEXT NOT NULL DEFAULT ''
                 )
             """)
             connection.execute("""
@@ -133,40 +124,10 @@ class Library:
                     pdf BLOB NOT NULL
                 )
             """)
-            if "folder" not in [column["name"] for column in connection.execute("PRAGMA table_info(documents)")]:
-                connection.execute("ALTER TABLE documents ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
             connection.executescript(search.SCHEMA)
-            self._upgrade(connection)
         self.office_lock = threading.Lock()
         self.preview_texts = OrderedDict()
         self.indexer = search.Indexer(self)
-
-    @staticmethod
-    def _upgrade(connection):
-        version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if version >= 2:
-            return
-        if version == 1:
-            with connection:
-                # read Word files again, now with their text boxes
-                connection.execute("DELETE FROM text_index WHERE document_id IN "
-                                   "(SELECT id FROM documents WHERE extension = 'docx')")
-            connection.execute("PRAGMA user_version = 2")
-            return
-        with connection:
-            # read every file again, now with its scanned pages
-            connection.execute("DELETE FROM text_index")
-            # chat cards used to keep their own copy, although the file or its history has the same one
-            connection.execute(
-                "DELETE FROM published_documents AS card WHERE EXISTS ("
-                "SELECT 1 FROM documents WHERE id = card.document_id AND revision = card.revision "
-                "AND content = card.content) OR EXISTS ("
-                "SELECT 1 FROM document_revisions AS kept WHERE kept.document_id = card.document_id "
-                "AND kept.revision = card.revision AND kept.content = card.content)"
-            )
-        connection.execute("PRAGMA user_version = 2")
-        with suppress(sqlite3.Error):
-            connection.execute("VACUUM")
 
     @contextmanager
     def writing(self):
@@ -207,11 +168,10 @@ class Library:
         return known["folder"] if known else name
 
     def move(self, document_ids, folder):
-        ids = self._clean_batch_ids(document_ids)
+        ids, marks = self._batch(document_ids)
         with self.writing() as connection:
             name = self._folder_as_written(connection, folder)
-            moved = connection.execute(
-                f"UPDATE documents SET folder = ? WHERE id IN ({','.join('?' for _ in ids)})", (name, *ids)).rowcount
+            moved = connection.execute(f"UPDATE documents SET folder = ? WHERE id IN ({marks})", (name, *ids)).rowcount
         if not moved:
             raise DocumentError("Document not found.")
         return {"moved": moved, "folder": name}
@@ -272,21 +232,18 @@ class Library:
 
     def _check_size(self, content):
         if len(content) > self.max_bytes:
-            limit_mb = max(1, round(self.max_bytes / (1024 * 1024)))
-            raise DocumentError(f"Documents can be up to {limit_mb} MiB.")
+            raise DocumentError(f"Documents can be up to {self.max_bytes >> 20} MiB.")
 
     def _validate_file(self, extension, content):
         self._check_size(content)
         if extension == "xlsx":
-            office.open_xlsx(content, max_bytes=self.max_bytes, read_only=True).close()
+            office.open_xlsx(content, read_only=True).close()
         elif extension == "pptx":
-            office.open_pptx(content, max_bytes=self.max_bytes)
+            office.open_pptx(content)
         else:
-            formats.validate_content(extension, content, max_bytes=self.max_bytes)
+            formats.validate_content(extension, content)
 
     def _resolve_document(self, document_id, extensions):
-        if not isinstance(document_id, str) or not re.fullmatch(r"[a-f0-9]{32}", document_id):
-            return None, None
         with closing(self.connect()) as connection:
             row = connection.execute(
                 "SELECT extension, content FROM documents WHERE id = ?", (document_id,)
@@ -302,15 +259,12 @@ class Library:
     def _resolve_pdf(self, document_id):
         return self._resolve_document(document_id, {"pdf"})[1]
 
-    def _audit_output(self, extension, content):
-        try:
-            if extension == "xlsx":
-                return office.audit_xlsx(content, max_bytes=self.max_bytes)
-            if extension == "pptx":
-                return office.audit_pptx(content, max_bytes=self.max_bytes)
-        except DocumentError:
-            return []
-        return []
+    @staticmethod
+    def _with_warnings(info, content):
+        audit = {"xlsx": office.audit_xlsx, "pptx": office.audit_pptx}.get(info["extension"])
+        if audit and (warnings := audit(content)):
+            info["warnings"] = warnings
+        return info
 
     def upload(self, raw_name, content, folder=""):
         self._check_size(content)
@@ -320,20 +274,22 @@ class Library:
             info["converted_from"] = str(raw_name).rsplit(".", 1)[-1].lower()
         return info
 
-    def add(self, raw_name, content, publish=False, folder=""):
+    def add(self, raw_name, content, publish=False, folder="", document_id=""):
+        """Other modules pass an ID of their own, so a file they save again is found."""
         name, extension = filename(raw_name)
         self._validate_file(extension, content)
         digest = hashlib.sha256(content).hexdigest()
         with self.writing() as connection:
             folder = self._folder_as_written(connection, folder)
             duplicate = connection.execute(
-                "SELECT id FROM documents WHERE name = ? AND digest = ? LIMIT 1", (name, digest)
+                "SELECT id FROM documents WHERE id = ?1 OR (name = ?2 AND digest = ?3) ORDER BY id = ?1 DESC LIMIT 1",
+                (document_id, name, digest),
             ).fetchone()
             if duplicate:
                 if folder:
                     connection.execute("UPDATE documents SET folder = ? WHERE id = ?", (folder, duplicate["id"]))
                 return self.finish_write(connection, duplicate["id"], publish)
-            document_id = uuid4().hex
+            document_id = document_id or uuid4().hex
             connection.execute(
                 "INSERT INTO documents (id, name, extension, revision, modified, digest, content, folder) "
                 "VALUES (?, ?, ?, 1, ?, ?, ?, ?)", (document_id, name, extension, time.time(), digest, content, folder),
@@ -349,11 +305,7 @@ class Library:
             content = office.create_pptx(text, image_resolver=self._resolve_image)
         else:
             content = formats.create_content(extension, text, image_resolver=self._resolve_image)
-        info = self.add(name, content, publish, folder)
-        warnings = self._audit_output(extension, content)
-        if warnings:
-            info["warnings"] = warnings
-        return info
+        return self._with_warnings(self.add(name, content, publish, folder), content)
 
     def create_chart(self, title, chart_type="bar", data="", x_label="", y_label="", name="", publish=False):
         title = text_value(title, "chart title", 160)
@@ -398,12 +350,11 @@ class Library:
             raise DocumentError("Use a document ID from the library.")
         if published_revision:
             row = connection.execute(
-                "SELECT doc.id, doc.name, doc.extension, saved.revision, saved.modified, "
+                "SELECT doc.id, doc.name, doc.extension, doc.folder, saved.revision, saved.modified, "
                 "length(saved.content) AS size, saved.content AS payload, doc.revision AS latest_revision "
                 "FROM documents AS doc JOIN ("
                 "SELECT id AS document_id, revision, modified, content FROM documents "
-                "UNION ALL SELECT document_id, revision, modified, content FROM document_revisions "
-                "UNION ALL SELECT document_id, revision, modified, content FROM published_documents"
+                "UNION ALL SELECT document_id, revision, modified, content FROM document_revisions"
                 ") AS saved ON saved.document_id = doc.id WHERE doc.id = ? AND saved.revision = ? LIMIT 1",
                 (document_id, published_revision),
             ).fetchone()
@@ -412,7 +363,7 @@ class Library:
         else:
             blob = "coalesce(original, content)" if original else "content"
             row = connection.execute(
-                f"SELECT {FIELDS}, {blob} AS payload FROM documents WHERE id = ?", (document_id,)
+                f"SELECT {FIELDS}, {blob} AS payload, revision AS latest_revision FROM documents WHERE id = ?", (document_id,)
             ).fetchone()
         if row is None:
             raise DocumentError("This version is no longer kept. Open the file for the latest one."
@@ -452,10 +403,9 @@ class Library:
     # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 21:50 +08:00 harness:Claude
     def _page_sections(self, row):
         """The text of each page as (location, text), how many pages there are, and how many scans are unread."""
-        latest = "latest_revision" not in row.keys() or row["latest_revision"] == row["revision"]
-        if row["extension"] == "pdf" and latest:
+        if row["extension"] == "pdf" and row["latest_revision"] == row["revision"]:
             with closing(self.connect()) as connection:
-                sections, scans_waiting = search.read_pages(connection, row["id"], self.max_bytes)
+                sections, scans_waiting = search.read_pages(connection, row["id"])
             with formats.open_pdf(row["payload"]) as pdf:
                 total = len(pdf)
         else:
@@ -501,7 +451,7 @@ class Library:
                     continue
                 document_id, extension = rows[0]["id"], rows[0]["extension"]
                 if document_id not in finders:
-                    sections, _ = search.read_pages(connection, document_id, self.max_bytes)
+                    sections, _ = search.read_pages(connection, document_id)
                     finders[document_id] = sections, search.passage_finder(sections)
                 sections, find_passage = finders[document_id]
                 here = " ".join(text for place, text in sections if place == location)
@@ -518,7 +468,7 @@ class Library:
                         content = self.lookup(connection, document_id)["payload"]
                         read_finders[key] = search.passage_finder(
                             formats.page_as_read(content, location, tables) if extension == "pdf"
-                            else office.calculated_sheets(content, self.max_bytes))
+                            else office.calculated_sheets(content))
                     match = read_finders[key](quote, location)
                 unreadable = extension in formats.IMAGE_TYPES or connection.execute(
                     "SELECT 1 FROM scanned_pages WHERE document_id = ? AND location = ?", (document_id, location)
@@ -591,12 +541,12 @@ class Library:
         if query and (extension == "pdf" or in_pages):
             preview = self._find_in_pages(row, query, start, limit)
         elif extension == "xlsx":
-            preview = office.read_xlsx(row["payload"], start, limit, query, offset, rich, max_bytes=self.max_bytes)
+            preview = office.read_xlsx(row["payload"], start, limit, query, offset, rich)
         elif extension == "pptx":
-            preview = office.read_pptx(row["payload"], start, limit, query, offset, rich, max_bytes=self.max_bytes)
+            preview = office.read_pptx(row["payload"], start, limit, query, offset, rich)
         else:
             preview = formats.read_document(extension, row["payload"], start, limit, query, offset, rich,
-                                            max_bytes=self.max_bytes, tables=bool(tables))
+                                            tables=bool(tables))
             if rich:
                 preview.pop("scans", None)
             else:
@@ -671,9 +621,7 @@ class Library:
     def inspect_pdf(self, document_id):
         with closing(self.connect()) as connection:
             row = self.lookup(connection, document_id)
-        if row["extension"] != "pdf":
-            return None
-        return formats.inspect_pdf_pages(row["payload"])
+        return formats.inspect_pdf_pages(row["payload"]) if row["extension"] == "pdf" else ([], [])
 
     def view_pages(self, document_id, start=1, limit=2, detail="medium"):
         start = integer(start, "page", minimum=1)
@@ -695,39 +643,21 @@ class Library:
         extension = row["extension"]
 
         if extension in formats.IMAGE_TYPES:
-            jpeg_bytes, width, height = formats.render_image_vision(row["payload"], max_side=max_side, quality=quality)
-            data_url = "data:image/jpeg;base64," + base64.b64encode(jpeg_bytes).decode("ascii")
-            return {
-                **info,
-                "total_pages": 1,
-                "viewed_pages": [{"page": 1, "width": width, "height": height, "kb": round(len(jpeg_bytes) / 1024, 1)}],
-                "detail": level,
-                "next": None,
-                "_images": [data_url],
-            }
-
-        pdf_bytes = self._pages_pdf(row)
-        if not pdf_bytes:
-            raise DocumentError(f"Visual rendering of .{extension} requires LibreOffice on the host."
-                                if extension in formats.OFFICE_PDF_FORMATS else
-                                "Visual page viewing supports PDF, DOCX, PPTX, XLSX and pictures.")
-
-        total, rendered, next_page = formats.render_pdf_vision_pages(
-            pdf_bytes, start=start, limit=limit, max_side=max_side, quality=quality
-        )
+            total, next_page = 1, None
+            start, pictures = 1, [formats.render_image_vision(row["payload"], max_side=max_side, quality=quality)]
+        else:
+            pdf_bytes = self._pages_pdf(row)
+            if not pdf_bytes:
+                raise DocumentError(f"Visual rendering of .{extension} requires LibreOffice on the host."
+                                    if extension in formats.OFFICE_PDF_FORMATS else
+                                    "Visual page viewing supports PDF, DOCX, PPTX, XLSX and pictures.")
+            total, pictures, next_page = formats.render_pdf_vision_pages(pdf_bytes, start, limit, max_side, quality)
         return {
             **info,
             "total_pages": total,
-            "viewed_pages": [
-                {"page": item["page"], "width": item["width"], "height": item["height"], "kb": round(len(item["bytes"]) / 1024, 1)}
-                for item in rendered
-            ],
-            "detail": level,
+            "viewed_pages": [{"page": page, "width": width, "height": height} for page, (_, width, height) in enumerate(pictures, start)],
             "next": next_page,
-            "_images": [
-                "data:image/jpeg;base64," + base64.b64encode(item["bytes"]).decode("ascii")
-                for item in rendered
-            ],
+            "_images": ["data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii") for jpeg, _, _ in pictures],
         }
 
     def download(self, document_id, original=False, published_revision=0, revision=None):
@@ -751,19 +681,17 @@ class Library:
             row = self.lookup(connection, document_id)
         self.check_revision(row, revision)
         if row["extension"] == "xlsx":
-            content = office.edit_xlsx(row["payload"], action, location, find, text, max_bytes=self.max_bytes)
+            content = office.edit_xlsx(row["payload"], action, location, find, text)
         elif row["extension"] == "pptx":
             content = office.edit_pptx(row["payload"], action, location, find, text,
-                                       max_bytes=self.max_bytes, image_resolver=self._resolve_image)
+                                       image_resolver=self._resolve_image)
         elif row["extension"] in formats.IMAGE_TYPES:
             raise DocumentError("Pictures cannot be edited. Make a new chart or picture instead.")
         else:
             content = formats.edit_content(row["extension"], row["payload"], action, location, find, text,
-                                           max_bytes=self.max_bytes, image_resolver=self._resolve_image,
+                                           image_resolver=self._resolve_image,
                                            pdf_resolver=self._resolve_pdf)
-        if len(content) > self.max_bytes:
-            limit_mb = max(1, round(self.max_bytes / (1024 * 1024)))
-            raise DocumentError(f"The edited file exceeds the {limit_mb} MiB limit.")
+        self._check_size(content)
         with self.writing() as connection:
             self._snapshot_previous(connection, document_id)
             changed = connection.execute(
@@ -774,10 +702,7 @@ class Library:
             if changed.rowcount != 1:
                 raise DocumentError("The document has changed. Open the latest revision before editing.")
             info = self.finish_write(connection, document_id, publish)
-        warnings = self._audit_output(row["extension"], content)
-        if warnings:
-            info["warnings"] = warnings
-        return info
+        return self._with_warnings(info, content)
 
     def rename(self, document_id, revision, raw_name):
         with self.writing() as connection:
@@ -790,8 +715,7 @@ class Library:
             if new_ext != row["extension"]:
                 raise DocumentError(f"Keep the .{row['extension']} file extension when renaming.")
             connection.execute(
-                "UPDATE documents SET name = ?, modified = ? WHERE id = ? AND revision = ?",
-                (new_name, time.time(), document_id, row["revision"]),
+                "UPDATE documents SET name = ?, modified = ? WHERE id = ?", (new_name, time.time(), document_id),
             )
             return self.finish_write(connection, document_id, publish=False)
 
@@ -800,94 +724,57 @@ class Library:
         with self.writing() as connection:
             row = self.lookup(connection, document_id)
             self.check_revision(row, revision)
-            if target == 0:
-                source_row = connection.execute(
-                    "SELECT original AS payload FROM documents WHERE id = ? AND original IS NOT NULL", (document_id,)
-                ).fetchone()
-                if source_row is None:
-                    raise DocumentError("No original version is available to restore.")
-                restored_blob = source_row["payload"]
+            if target:
+                saved = connection.execute("SELECT content FROM document_revisions WHERE document_id = ? AND revision = ?",
+                                           (document_id, target)).fetchone()
             else:
-                source_row = connection.execute(
-                    "SELECT content AS payload FROM document_revisions WHERE document_id = ? AND revision = ?",
-                    (document_id, target),
-                ).fetchone()
-                if source_row is None:
-                    raise DocumentError(f"Revision {target} is no longer stored.")
-                restored_blob = source_row["payload"]
+                saved = connection.execute("SELECT original AS content FROM documents WHERE id = ? AND original IS NOT NULL",
+                                           (document_id,)).fetchone()
+            if saved is None:
+                raise DocumentError(f"Revision {target} is no longer stored." if target else
+                                    "No original version is available to restore.")
             self._snapshot_previous(connection, document_id)
             connection.execute(
-                "UPDATE documents SET content = ?, digest = ?, revision = revision + 1, modified = ? "
-                "WHERE id = ? AND revision = ?",
-                (restored_blob, hashlib.sha256(restored_blob).hexdigest(), time.time(), document_id, row["revision"]),
+                "UPDATE documents SET content = ?, digest = ?, revision = revision + 1, modified = ? WHERE id = ?",
+                (saved["content"], hashlib.sha256(saved["content"]).hexdigest(), time.time(), document_id),
             )
             return self.finish_write(connection, document_id, publish=False)
 
     def remove(self, document_id, revision):
         with self.writing() as connection:
-            row = self.lookup(connection, document_id)
-            self.check_revision(row, revision)
-            if connection.execute("DELETE FROM documents WHERE id = ? AND revision = ?",
-                                  (document_id, row["revision"])).rowcount != 1:
-                raise DocumentError("The document has changed. Reload before removing it.")
+            self.check_revision(self.lookup(connection, document_id), revision)
+            connection.execute("DELETE FROM documents WHERE id = ?", (document_id,))
         return {"id": document_id}
 
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 20:00 +08:00 harness:Claude
     @staticmethod
-    def _clean_batch_ids(raw_ids):
-        if not isinstance(raw_ids, list) or not raw_ids:
+    def _batch(document_ids):
+        """The ids, and the marks that stand for them in SQL."""
+        if not isinstance(document_ids, list) or not document_ids:
             raise DocumentError("Select at least one document.")
-        cleaned = []
-        seen = set()
-        for item in raw_ids[:100]:
-            doc_id = str(item or "").strip()
-            if re.fullmatch(r"[a-f0-9]{32}", doc_id) and doc_id not in seen:
-                seen.add(doc_id)
-                cleaned.append(doc_id)
-        if not cleaned:
-            raise DocumentError("Select valid documents from the library.")
-        return cleaned
+        return [str(document_id) for document_id in document_ids], ",".join("?" * len(document_ids))
 
     def remove_batch(self, document_ids):
-        ids = self._clean_batch_ids(document_ids)
-        placeholders = ",".join("?" for _ in ids)
+        ids, marks = self._batch(document_ids)
         with self.writing() as connection:
-            rows = connection.execute(f"SELECT id FROM documents WHERE id IN ({placeholders})", ids).fetchall()
-            existing = [row["id"] for row in rows]
-            if not existing:
-                raise DocumentError("Selected documents were not found.")
-            del_placeholders = ",".join("?" for _ in existing)
-            connection.execute(f"DELETE FROM documents WHERE id IN ({del_placeholders})", existing)
-        return {"removed": existing, "count": len(existing)}
+            count = connection.execute(f"DELETE FROM documents WHERE id IN ({marks})", ids).rowcount
+        if not count:
+            raise DocumentError("Selected documents were not found.")
+        return {"count": count}
 
     def download_batch(self, document_ids):
-        ids = self._clean_batch_ids(document_ids)
-        placeholders = ",".join("?" for _ in ids)
-        with closing(self.connect()) as connection:
-            rows = connection.execute(
-                f"SELECT id, name, extension, content FROM documents WHERE id IN ({placeholders}) ORDER BY name ASC",
-                ids,
-            ).fetchall()
-        if not rows:
-            raise DocumentError("Selected documents were not found.")
-        if len(rows) == 1:
-            row = rows[0]
-            return row["name"], formats.MIME_TYPES[row["extension"]], bytes(row["content"])
-        total_bytes = sum(len(row["content"]) for row in rows)
-        if total_bytes > 128 * 1024 * 1024:
-            raise DocumentError("Selected documents exceed the 128 MiB batch download limit.")
+        ids, marks = self._batch(document_ids)
         buffer = io.BytesIO()
-        used_names = {}
-        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for row in rows:
-                safe_name = Path(row["name"]).name
-                key = safe_name.lower()
-                if key in used_names:
-                    used_names[key] += 1
-                    stem = Path(safe_name).stem
-                    suffix = Path(safe_name).suffix
-                    arc_name = f"{stem} ({used_names[key]}){suffix}"
-                else:
-                    used_names[key] = 1
-                    arc_name = safe_name
-                archive.writestr(arc_name, bytes(row["content"]))
+        used_names = Counter()
+        with closing(self.connect()) as connection, zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            size = connection.execute(f"SELECT sum(length(content)) FROM documents WHERE id IN ({marks})", ids).fetchone()[0]
+            if size is None:
+                raise DocumentError("Selected documents were not found.")
+            if size > MAX_BATCH_BYTES:
+                raise DocumentError(f"Select up to {MAX_BATCH_BYTES >> 20} MiB of documents at once.")
+            for row in connection.execute(f"SELECT name, content FROM documents WHERE id IN ({marks}) ORDER BY name", ids):
+                name = Path(row["name"])
+                used_names[row["name"].lower()] += 1
+                copy = used_names[row["name"].lower()]
+                archive.writestr(f"{name.stem} ({copy}){name.suffix}" if copy > 1 else row["name"], row["content"])
         return "documents-bundle.zip", "application/zip", buffer.getvalue()

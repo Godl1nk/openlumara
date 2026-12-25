@@ -1,9 +1,15 @@
 {# -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-11-29 19:36 +08:00 harness:Antigravity #}
+{% macro view_switch(shown, label, buttons) %}
+<div class="docs-view-switch" x-show="{{ shown }}" role="group" aria-label="{{ label }}">
+    {% for text, active, action in buttons %}
+    <button type="button" class="docs-button" :aria-pressed="{{ active }}" @click="{{ action }}">{{ text }}</button>
+    {% endfor %}
+</div>
+{% endmacro %}
 {% if config.get("enable_admin_settings", true) %}
 <template x-if="$store.ui.currentModal === 'documents'">
     <section class="modal docs-modal" x-data="documentsWorkspace" role="dialog" aria-modal="true"
              aria-labelledby="docs-title" tabindex="-1"
-             data-max-mb="{{ module_config.get('max_file_size_mb', 32) }}"
              :class="{ 'docs-drop-active': dragging }"
              @keydown.escape.stop="menu ? menu = null : $store.ui.closeModal()"
              @keydown="handleKeydown($event)"
@@ -32,7 +38,7 @@
                     </label>
                     <button type="button" class="docs-button" :disabled="working" @click="startCreate()">New</button>
                     <button type="button" class="docs-button" :aria-pressed="selectMode" :disabled="working || showingArtifacts || !documents.length"
-                            @click="toggleSelectMode()" x-text="selectMode ? 'Done' : 'Select'"></button>
+                            @click="selectMode ? stopSelecting() : selectMode = true" x-text="selectMode ? 'Done' : 'Select'"></button>
                 </div>
                 <input class="docs-input" type="search" x-model="filter" maxlength="350"
                        :placeholder="showingArtifacts ? 'Search names' : 'Search names and contents'"
@@ -167,7 +173,7 @@
                             <div class="docs-actions">
                                 <button type="button" class="docs-button docs-primary" @click="askAi()">Ask AI</button>
                                 <button type="button" class="docs-button docs-wide" x-show="!archived && isTextFormat"
-                                        :aria-expanded="Boolean(sourceEdit !== null)"
+                                        :aria-expanded="sourceEdit !== null"
                                         @click="sourceEdit === null ? startSourceEdit() : discardEdit() && (sourceEdit = null)">Edit</button>
                                 <button type="button" class="docs-button" x-show="archived"
                                         @click="openDocument(view.id, 1, 0)">Open latest</button>
@@ -233,32 +239,11 @@
                                 <button type="button" class="docs-button docs-wide" title="Zoom in" aria-label="Zoom in"
                                         :disabled="pdfZoom >= 400" @click="stepZoom(1)">+</button>
                             </div>
-                            <div class="docs-view-switch" x-show="view.extension === 'docx'" role="group" aria-label="Word view">
-                                <button type="button" class="docs-button" :aria-pressed="wordLayout"
-                                        @click="setWordLayout(true)">Pages</button>
-                                <button type="button" class="docs-button" :aria-pressed="!wordLayout"
-                                        @click="setWordLayout(false)">Text</button>
-                            </div>
-                            <div class="docs-view-switch" x-show="view.extension === 'pptx' && view.pdf_pages > 0" role="group" aria-label="Slides view">
-                                <button type="button" class="docs-button" :aria-pressed="wordLayout"
-                                        @click="setWordLayout(true)">Slides</button>
-                                <button type="button" class="docs-button" :aria-pressed="!wordLayout"
-                                        @click="setWordLayout(false)">Text</button>
-                            </div>
-                            <div class="docs-view-switch" x-show="view.extension === 'xlsx' && view.pdf_pages > 0" role="group" aria-label="Spreadsheet view">
-                                <button type="button" class="docs-button" :aria-pressed="!xlsxPages"
-                                        @click="setXlsxPages(false)">Table</button>
-                                <button type="button" class="docs-button" :aria-pressed="xlsxPages"
-                                        @click="setXlsxPages(true)">Pages</button>
-                            </div>
-                            <div class="docs-view-switch" x-show="['markdown', 'html'].includes(previewMode) && sourceEdit === null" role="group" aria-label="File view">
-                                <button type="button" class="docs-button" :aria-pressed="!rawView" @click="rawView = false">Preview</button>
-                                <button type="button" class="docs-button" :aria-pressed="rawView" @click="rawView = true">Raw</button>
-                            </div>
-                            <div class="docs-view-switch" x-show="previewMode === 'table' && sourceEdit === null" role="group" aria-label="Table view">
-                                <button type="button" class="docs-button" :aria-pressed="!rawView" @click="rawView = false">Table</button>
-                                <button type="button" class="docs-button" :aria-pressed="rawView" @click="rawView = true">Raw</button>
-                            </div>
+                            {{ view_switch("view.extension === 'docx'", "Word view", [("Pages", "pagesShown", "showPages(true)"), ("Text", "!pagesShown", "showPages(false)")]) }}
+                            {{ view_switch("view.extension === 'pptx' && view.pdf_pages > 0", "Slides view", [("Slides", "pagesShown", "showPages(true)"), ("Text", "!pagesShown", "showPages(false)")]) }}
+                            {{ view_switch("view.extension === 'xlsx' && view.pdf_pages > 0", "Spreadsheet view", [("Table", "!pagesShown", "showPages(false)"), ("Pages", "pagesShown", "showPages(true)")]) }}
+                            {{ view_switch("['markdown', 'html'].includes(previewMode) && sourceEdit === null", "File view", [("Preview", "!rawView", "rawView = false"), ("Raw", "rawView", "rawView = true")]) }}
+                            {{ view_switch("previewMode === 'table' && sourceEdit === null", "Table view", [("Table", "!rawView", "rawView = false"), ("Raw", "rawView", "rawView = true")]) }}
                             <select class="docs-input docs-outline-select" x-show="view.outline?.length && sourceEdit === null"
                                     aria-label="Jump to section" @change="if ($event.target.value !== '') { openOutline(Number($event.target.value)); $event.target.value = ''; }">
                                 <option value="" x-text="view.extension === 'xlsx' ? 'Sheets…' : view.extension === 'pptx' ? 'Slides…' : 'Outline…'"></option>
@@ -365,7 +350,7 @@
                                     <iframe class="docs-word-frame" title="HTML page" sandbox="" :srcdoc="htmlPage"></iframe>
                                 </div>
                             </template>
-                            <template x-if="view.extension === 'xlsx' && !xlsxPages">
+                            <template x-if="view.extension === 'xlsx' && !pagesShown">
                                 <div class="docs-excel-view">
                                     <div class="docs-sheet-bar">
                                         <div class="docs-sheet-tabs" role="tablist" aria-label="Excel sheets">
@@ -414,14 +399,14 @@
                             </template>
                             <template x-for="file in showingWordPages ? [view] : []" :key="file.openRequest">
                                 <div class="docs-page-layout" x-data="wordLayoutPreview"
-                                     @docs-word-failed="wordLayout = false; status($event.detail + ' Showing Text view.', true)">
+                                     @docs-word-failed="pagesShown = false; status($event.detail + ' Showing Text view.', true)">
                                     <p class="docs-page-feedback docs-muted" x-show="layoutState !== 'ready'" role="status">Rendering Word pages…</p>
                                     <iframe class="docs-word-frame" title="Word document pages" sandbox="allow-scripts"
                                             :class="{'docs-hidden-frame': layoutState !== 'ready'}"
                                             x-init="mountPages($el, file)"></iframe>
                                 </div>
                             </template>
-                            <template x-if="(view.extension === 'docx' && !showingWordPages && !showingOfficePdf) || (view.extension === 'pptx' && !showingOfficePdf)">
+                            <template x-if="['docx', 'pptx'].includes(view.extension) && !showingWordPages && !showingOfficePdf">
                                 <article class="docs-word" x-html="view.html || '<p>This section has no text or images.</p>'"></article>
                             </template>
                             <template x-if="previewMode === 'markdown' && !rawView">

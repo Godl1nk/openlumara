@@ -47,7 +47,7 @@ SCHEMA = """
 """
 
 
-def file_sections(extension, content, max_bytes):
+def file_sections(extension, content):
     """Yield (location, text), numbered like the pages, paragraphs, sheets, slides or lines of a read.
     The text is None for a scanned page or picture."""
     if extension == "pdf":
@@ -59,17 +59,17 @@ def file_sections(extension, content, max_bytes):
         yield 1, None
     elif extension == "docx":
         paragraphs = []
-        word = formats.open_word(content, max_bytes=max_bytes)
+        word = formats.open_word(content)
         formats.paragraph_tree(word, paragraphs)
         yield from enumerate(formats.word_texts(word, paragraphs), 1)
     elif extension == "xlsx":
-        with closing(office.open_xlsx(content, max_bytes=max_bytes, data_only=True, read_only=True)) as workbook:
+        with closing(office.open_xlsx(content, data_only=True, read_only=True)) as workbook:
             for number, sheet in enumerate(workbook.worksheets, 1):
                 yield number, sheet.title
                 for row in sheet.iter_rows(max_row=MAX_SHEET_ROWS, values_only=True):
                     yield number, " | ".join(office._format_cell_value(value) for value in row if value is not None)
     elif extension == "pptx":
-        for number, slide in enumerate(office.open_pptx(content, max_bytes=max_bytes).slides, 1):
+        for number, slide in enumerate(office.open_pptx(content).slides, 1):
             yield number, office._slide_extract(slide, number)["text"]
     elif extension in formats.TEXT_FORMATS:
         yield from enumerate(formats.decode_text(content).splitlines(), 1)
@@ -81,7 +81,7 @@ def single_line(text):
     return EASTERN_GAP.sub("", " ".join(text.encode("utf-8", "replace").decode().split()))
 
 
-def index_file(connection, document_id, max_bytes):
+def index_file(connection, document_id):
     row = connection.execute(
         "SELECT extension, revision, content FROM documents WHERE id = ?", (document_id,)
     ).fetchone()
@@ -91,7 +91,7 @@ def index_file(connection, document_id, max_bytes):
     scanned = []
     remaining = MAX_FILE_CHARS
     try:
-        for location, text in file_sections(row["extension"], row["content"], max_bytes):
+        for location, text in file_sections(row["extension"], row["content"]):
             if text is None:
                 scanned.append((document_id, location))
                 continue
@@ -151,13 +151,13 @@ def save_scan(connection, document_id, revision, location, words):
             connection.execute("INSERT INTO text_sections VALUES (?, ?, ?)", (document_id, location, text))
 
 
-def read_pages(connection, document_id, max_bytes):
+def read_pages(connection, document_id):
     """The text of each page of a PDF as (location, text), and how many scanned pages are still unread."""
     if connection.execute(
         "SELECT 1 FROM documents JOIN text_index ON document_id = id "
         "WHERE id = ? AND text_index.revision = documents.revision", (document_id,)
     ).fetchone() is None:
-        index_file(connection, document_id, max_bytes)
+        index_file(connection, document_id)
     sections = [tuple(row) for row in connection.execute(
         "SELECT location, text FROM text_sections WHERE document_id = ? ORDER BY location", (document_id,))]
     unread = connection.execute(
@@ -206,7 +206,7 @@ class Indexer(threading.Thread):
 
     def _read_files(self, connection):
         while not self.stopping and (unread := unread_files(connection)):
-            index_file(connection, unread[0], self.library.max_bytes)
+            index_file(connection, unread[0])
 
     def _read_scans(self, connection):
         while not self.asked.is_set():

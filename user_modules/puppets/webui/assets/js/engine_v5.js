@@ -866,9 +866,17 @@ function bringPuppet(firstName, { settings, findFloor, call, preview = false }) 
         for (const type of types) source.addEventListener(type, listener, { passive: true, signal: gone.signal, ...options });
     }
 
-    // runs it again whenever what it reads from a store changes
+    // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 20:37 +08:00 harness:Claude
+    // runs it again whenever what it reads from a store changes.
+    // an error in there would stop every later update of the page
     function stay(watcher) {
-        const effect = Alpine.effect(watcher);
+        const effect = Alpine.effect(() => {
+            try {
+                watcher();
+            } catch (error) {
+                console.error("puppet:", error);
+            }
+        });
         gone.signal.addEventListener("abort", () => Alpine.release(effect));
     }
 
