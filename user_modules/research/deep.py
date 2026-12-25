@@ -42,8 +42,8 @@ Plan web research that answers this question:
 {question}
 
 Answer with ONLY a JSON object:
-{{"parts": [3 to 5 specific sub-questions that together answer it],
-"kind": "product", "comparison", "howto", "factcheck" or "general",
+{{"parts": [3 to 5 specific sub-questions that together answer it, each under 20 words],
+"kind": "product" (what to buy), "comparison" (of options), "howto" (instructions to follow, not how something works or happened), "factcheck" (is a claim true) or "general",
 "queries": [{count} short web search queries that cover different parts]}}
 Write the queries in the language that has the best sources on this.
 """
@@ -132,7 +132,16 @@ def plan_parts(values):
 
 
 def _texts(values):
-    return [" ".join(value.split())[:200] for value in values if isinstance(value, str) and value.strip()] if isinstance(values, list) else []
+    return [cut(" ".join(value.split()), 300) for value in values if isinstance(value, str) and value.strip()] if isinstance(values, list) else []
+
+
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 13:51 +08:00 harness:Claude
+def cut(text, limit):
+    """shortens between two words; Chinese and the like may have no space near the end"""
+    if len(text) <= limit:
+        return text
+    space = text.rfind(" ", limit // 2, limit)
+    return text[:space if space > 0 else limit - 1] + "…"
 
 
 class DeepResearcher:
@@ -358,5 +367,5 @@ class DeepResearcher:
             line = re.sub(r"\s*\[\d[\d\s,;–-]*\]|\*\*|`", "", line).strip()
             if len(line) > 40 and not re.match(r"[#>|*_-]|\d+\.", line):
                 sentences = re.match(r".{40,300}(?:[.!?](?=\s|$)|[。！？])", line)
-                return sentences[0] if sentences else line if len(line) <= 300 else line[:297].rsplit(" ", 1)[0] + "…"
+                return sentences[0] if sentences else cut(line, 300)
         return f"Research report on {self.question[:200]}"

@@ -157,7 +157,7 @@ class Research(core.module.Module):
 
     @core.module.tool
     async def deep(self, topic: str, depth: str = "standard", category: str = "", continue_report_id: str = ""):
-        """Start multi-round Deep Research in background (depth: quick|standard|deep; category: optional product|comparison|howto|factcheck; continue_report_id: extend saved report)."""
+        """Start multi-round Deep Research in background (depth: quick|standard|deep; category sets report layout, leave empty for most topics: product (what to buy)|comparison (of options)|howto (instructions to follow, not how something works or happened)|factcheck (is claim true); continue_report_id: extend saved report)."""
         clean_topic = str(topic or "").strip()
         if not clean_topic:
             return self.result("Provide a research topic.", success=False)
@@ -176,7 +176,7 @@ class Research(core.module.Module):
         job_id = uuid4().hex[:16]
         entry = {
             "job_id": job_id,
-            "topic": clean_topic[:200],
+            "topic": deep.cut(clean_topic, 200),
             "depth": depth_name,
             "status": "running",
             "progress": {},
