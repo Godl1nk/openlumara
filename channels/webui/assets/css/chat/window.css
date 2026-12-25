@@ -316,6 +316,12 @@
     display: none;
 }
 
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 17:28 +08:00 harness:Claude */
+/* a pinned picture covered the reply, its file name is enough */
+#messages .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user .media-preview {
+    display: none;
+}
+
 #messages.chat-bubbles .turn.prompt-pinned:not(:has(.editing)) > .message-wrapper.user > .message.user {
     background: color-mix(in srgb, var(--bg-message-user, var(--bg-primary, #151515)) 28%, transparent);
 }

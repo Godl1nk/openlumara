@@ -72,6 +72,7 @@ Every removed (`-`) line should be explained by this file. Skipping this check o
 - [ ] Switch quickly between two long chats, then scroll up: older messages still load
 - [ ] PC: spin the mouse wheel up fast in a long chat. No leaps, and the scrollbar doesn't change size wildly
 - [ ] Close the thinking box while the AI is still thinking: no empty space stays below it
+- [ ] Send a picture with a question that needs many tools: once the steps fold, no more than a third of the screen stays empty, the chat doesn't go down and up at every step, and the question pinned at the top shows the file name instead of the picture
 - [ ] Phone: drag the chat up slowly while a long reply comes in. The page never pulls back against your finger. Merge `8250428a` silently broke this: upstream took `x-auto-scroll` off `#messages`, and our touch check lived in that directive
 - [ ] Two devices open: pick a model on one, the other shows it at once
 - [ ] Type a draft, switch chats and refresh: the draft and the open chat are still there, and a new chat gets a short name after its first reply
@@ -284,7 +285,7 @@ Every upstream file we touch. **New** means we added the file.
 | `components/settings.js` | Opens straight to a category. Knows which settings are per model |
 | `components/thinking_toggle.js` | Works on the active model instead of the global setting |
 | `directives/autoscroll.js` | Removes its `load` listener again |
-| `directives/height_ratchet.js` | Closing a box by hand while a reply is written gives its space back (`onToggle()`), upstream leaves a gap until the reply is done. An upstream bug, drop ours once they fix it |
+| `directives/height_ratchet.js` | While a reply is written, closing a box by hand gives its space back (`onToggle()`), and so do steps that fold by themselves once over a third of the screen is empty (`closeEmptySpace()`). Upstream leaves the gap until the reply is done. An upstream bug, drop ours once they fix it |
 | `directives/markdown.js` | Loads generated images and releases them. `replaceHtml()` moves pictures along when a reply grows, so they load once and nothing jumps |
 | `keyboard_viewport.js` | Ignores page zoom, which it took for the keyboard |
 | `libs/alpine-collapse.min.js` | Patched: `out()` calls its done callback. Without it the phone sidebar stays open. Patch again if upstream updates the library |
@@ -328,7 +329,7 @@ Every upstream file we touch. **New** means we added the file.
 | `chat/prompt_processing.css` | Sliding bar when there is no progress figure |
 | `chat/queue.css` | **New.** Message queue |
 | `chat/upload.css` | Upload progress |
-| `chat/window.css` | Room for the floating header |
+| `chat/window.css` | Room for the floating header. A pinned question hides its picture, which covered the reply |
 | `modals/command_palette.css` | No keyboard hints on phones |
 | `modals/image_viewer.css` | **New.** Full-screen images |
 | `modals/model_manager.css` | **New.** Model settings |
