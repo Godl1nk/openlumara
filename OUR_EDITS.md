@@ -7,9 +7,9 @@ Read it before merging upstream, so our edits survive and nothing gets added twi
 
 | | |
 |---|---|
-| Ours | `dev` after `98364d1c`, plus the big cleanup of that day |
+| Ours | `dev` after `a31d6171` |
 | Upstream | `upstream/dev` at `755e74c0`, fully merged. This is the branch we merge. `upstream/main` is older and already inside it |
-| Upstream files we changed or added | 160 (+11,477 / −2,295 lines), without this file |
+| Upstream files we changed or added | 160 (+11,483 / −2,296 lines), without this file |
 | `user_modules/` | All ours. None of it exists upstream, but it [runs there too](#on-the-original-openlumara) |
 
 **Contents**
@@ -213,9 +213,9 @@ Every upstream file we touch. **New** means we added the file.
 |---|---|
 | `api.py` | Largest edit. Providers, per-model options, image models, effort, context detection. Address and key come from the active model's provider. Server-measured speed. Router loading and retry. One request slot handles concurrency |
 | `channel.py` | `on_ask`, `on_form`, `on_wizard`, `on_confirm` exist for type checking only, because modules detect them by presence. `_apply_request_tool_policy()` decides which tools one request may use |
-| `chat.py` | Cancel of the running turn and tool. One-time tool images. Cache and speed records. User's message shows before the server connects. `tools=` passed through streams. Remembers which model the frozen prompt was made for |
+| `chat.py` | Cancel of the running turn and tool. One-time tool images. Cache and speed records. User's message shows before the server connects. `tools=` passed through streams. Remembers which model the frozen prompt was made for A command ends with a `token_usage` event, so the context meter is right after `/compress` |
 | `chats.py` | Checks custom chat IDs. `get_focused()` returns the chat of the running tool |
-| `commands.py` | `/new` stays out of the old chat. `/stop` stops only its own chat. `/prompt` knows its chat. Shell commands pick `shell` over `host_shell` |
+| `commands.py` | `/new` stays out of the old chat. `/stop` stops only its own chat. `/prompt` knows its chat. Shell commands pick `shell` over `host_shell` `/compact` is the same as `/compress`, which no longer queues a "Compressing.." line that only showed up afterwards |
 | `config.py` | Provider settings added, global model settings removed. Safer comment saving |
 | `context.py` | Limits per model. The default of 1000 messages is upstream's, theirs is in `config.py`. Repairs unfinished tool calls. Compression can use its own model. Without one, it sends the chat's own tools and keeps the frozen system prompt until the summary is stored, so the server reuses what it already read. Upstream resets the prompt first. If the model calls a tool instead, `_request_summary()` is asked again without tools |
 | `manager.py` | `update_lock`, `run_update_script()`. Removing a module keeps packages others still need |

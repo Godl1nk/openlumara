@@ -98,6 +98,7 @@ class Commands:
         },
         "search": "searches within your previous chats",
         "compress": "compresses your chat history",
+        "compact": "same as compress",
         "export": "exports the current chat history to a file",
         "__SPACER__1": "",
         # info & content
@@ -403,13 +404,14 @@ class Commands:
                     return "chat loaded"
     
     async def cmd_compress(self, args: list, chat=None):
-        await chat.push("Compressing your chat history..")
         response = await chat.context.compress()
 
         if not response:
             return "ai returned a blank response!"
 
         return "chat compressed"
+
+    cmd_compact = cmd_compress
 
     async def cmd_connect(self, args: list):
         if self.channel.manager.API.connected:

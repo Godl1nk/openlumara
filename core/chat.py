@@ -427,6 +427,9 @@ class Chat:
                 # immediately yield both the user message and the command response, so that they both display
                 yield {"type": "user_message", "content": message, "is_cmd": True}
                 yield {"type": "content", "content": processed["content"], "is_cmd": True}
+                # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 21:15 +08:00 harness:Claude
+                # commands such as /compress change how full the context is
+                yield {"type": "token_usage", "content": await self.context.get_total_tokens(), "source": "estimation"}
                 return
             case "blank":
                 yield {"type": "content", "content": "BLANK"}
