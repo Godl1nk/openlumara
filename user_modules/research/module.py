@@ -1,5 +1,5 @@
 # -- AI GENERATED CODE (Gemini 4 Neon) :: 2026-12-01 14:07 +08:00 harness:Antigravity
-"""Deep research in the background with cited reports, and a reader for web pages, PDFs and videos."""
+"""Deep research in the background with cited reports."""
 
 import asyncio
 import time
@@ -32,7 +32,7 @@ PLAN_EDITING_SECONDS = 900  # a plan left open for editing starts as it was afte
 
 
 class Research(core.module.Module):
-    """Reads web pages, PDFs and videos, and researches a topic in the background into a report with checked sources"""
+    """Researches a topic in the background into a report with checked sources, and shows the web pages behind each answer"""
 
     category = "web"
     dependencies = ["beautifulsoup4", "lxml", "ddgs", "PyMuPDF", "youtube-transcript-api"]
@@ -78,8 +78,8 @@ class Research(core.module.Module):
 
     async def on_system_prompt(self):
         return (
-            "research: URL/PDF/YouTube reader & background multi-source research. "
-            "Use research_fetch to read a URL/PDF/video, research_deep for thorough multi-source reports, "
+            "research: background multi-source research. "
+            "Use research_deep for thorough multi-source reports, "
             "research_status/research_read/research_list for saved reports."
         )
 
@@ -274,15 +274,6 @@ class Research(core.module.Module):
         if not snap:
             return self.result("Research job not found.", success=False)
         return self.result(snap)
-
-    @core.module.tool
-    async def fetch(self, url: str, max_chars: int = 8000, about: str = ""):
-        """Fetch clean Markdown from public web page (preserves tables/code/lists), remote PDF, Stack Overflow question or YouTube captions. about: what to look for, picks matching parts of long page."""
-        try:
-            page = await asyncio.to_thread(reader.read_page, url, max_chars, about)
-            return self.result({**page, "cite": f"end each point from here with link: [site name]({page['url']})"})
-        except reports.ResearchError as error:
-            return self.result(str(error), success=False)
 
     @core.module.tool
     async def save(self, title: str, summary: str, report_markdown: str, citations: str = ""):

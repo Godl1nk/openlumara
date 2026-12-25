@@ -26,12 +26,12 @@
         return found;
     }
 
-    // ours and the author's web tools: pages the AI opened, and pages a search only listed
+    // pages the AI opened, and pages a search only listed
     const openedPages = {
-        research_fetch: ({content}) => [content],
-        web_reader_read: ({content, args}) => [{url: args.path, title: content.web_content?.title}],
+        research_fetch: ({content}) => [content],  // in chats from before the Web Reader took over
+        web_reader_read: ({content, args}) => [{url: content.web_content?.url ?? args.path, title: content.web_content?.title}],
         web_reader_read_multiple: ({content, args}) => [].concat(content).map((page, index) => page?.status === "success"
-            && {url: args.paths?.[index]?.path ?? args.paths?.[index], title: page.content?.web_content?.title}),
+            && {url: page.content?.web_content?.url ?? args.paths?.[index]?.path ?? args.paths?.[index], title: page.content?.web_content?.title}),
     };
     const searched = ({content}) => [].concat(content).flatMap(part => part?.web_content ?? []);
     const listedPages = {web_search_text: searched, web_search_news: searched};

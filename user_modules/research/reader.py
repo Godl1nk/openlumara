@@ -1,5 +1,5 @@
 # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-24 14:30 +08:00 harness:Claude
-"""Searches the web and reads pages, PDFs, Stack Exchange questions and video captions."""
+"""Searches the web and reads pages, PDFs, Stack Exchange questions and video captions, also for the base Web Reader."""
 
 import http.client
 import ipaddress
@@ -118,13 +118,22 @@ class _PublicOnly(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
         return self.do_open(_PublicHTTPS, request)
 
 
-def _download(url):
-    """returns the final address, content type and bytes of a public http(s) link"""
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    def __init__(self, check):
+        self.check = check
+
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return super().redirect_request(request, response, code, message, headers, self.check(new_url))
+
+
+def _download(url, check=lambda url: url, allow_local=False):
+    """returns the final address, content type and bytes of an http(s) link; `check` may change or refuse a redirect"""
     if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
         raise ResearchError("Provide a valid http:// or https:// URL.")
     # built by hand: the default opener would also follow file: and ftp: links
     opener = urllib.request.OpenerDirector()
-    for handler in (_PublicOnly, urllib.request.HTTPRedirectHandler, urllib.request.HTTPErrorProcessor,
+    connect = (urllib.request.HTTPHandler, urllib.request.HTTPSHandler) if allow_local else (_PublicOnly,)
+    for handler in (*connect, partial(_Redirects, check), urllib.request.HTTPErrorProcessor,
                     urllib.request.HTTPDefaultErrorHandler, urllib.request.HTTPCookieProcessor, urllib.request.UnknownHandler):
         opener.add_handler(handler())
     parts = urllib.parse.urlsplit(url)
@@ -156,9 +165,9 @@ def _download(url):
 
 # --- reading
 
-def read_page(url, max_chars=8000, focus=""):
+def read_page(url, max_chars=8000, focus="", check=lambda url: url, allow_local=False):
     """clean text of a link; from a long one, the parts that fit `focus` best"""
-    url = str(url or "").strip()
+    url = check(str(url or "").strip())
     try:
         limit = max(500, min(24000, int(max_chars or 8000)))
     except (TypeError, ValueError):
@@ -169,7 +178,7 @@ def read_page(url, max_chars=8000, focus=""):
     elif question:
         page = _read_question(url, *question.groups())
     else:
-        page = _read_file(*_download(url))
+        page = _read_file(*_download(url, check, allow_local))
     text = page["content"]
     return {**page, "title": " ".join(page["title"].split())[:160] or page["url"],
             "content": shorten(text, limit, focus), "truncated": len(text) > limit}
@@ -181,9 +190,9 @@ def _read_file(url, content_type, data):
         return _read_pdf(url, name, data)
     if "html" in content_type or not content_type or data[:500].lstrip().lower().startswith((b"<!doctype html", b"<html")):
         return _read_html(url, data)
-    if content_type.startswith("text/") or "json" in content_type or "xml" in content_type:
+    if content_type.startswith("text/") or any(kind in content_type for kind in ("json", "xml", "markdown")):
         return {"url": url, "kind": "text", "title": name, "content": data.decode("utf-8-sig", errors="replace").strip()}
-    raise ResearchError(f"Research can't read this kind of file ({content_type.partition(';')[0]}).")
+    raise ResearchError(f"This kind of file can't be read ({content_type.partition(';')[0]}).")
 
 
 def _read_pdf(url, name, data):
@@ -240,7 +249,7 @@ def _read_question(url, site, question_id):
 def _read_html(url, data):
     soup = BeautifulSoup(data, "lxml")
     title = soup.title.get_text(" ", strip=True) if soup.title else url
-    described = _description(soup)
+    described, links = _description(soup), _links(url, soup)
     for noisy in soup.select(", ".join(NOISE)):
         noisy.decompose()
     for header in soup.find_all("header"):
@@ -256,7 +265,21 @@ def _read_html(url, data):
         text = f"{described}\n\n{text}".strip()
     if not text:
         raise ResearchError("The page has no readable text. It may need a real browser.")
-    return {"url": url, "kind": "web", "title": title, "content": text}
+    return {"url": url, "kind": "web", "title": title, "content": text, "links": links}
+
+
+def _links(url, soup):
+    """links to other pages, those in the text before the menus"""
+    found = {}
+    for link in sorted(soup.find_all("a", href=True), key=lambda tag: bool(tag.find_parent(["nav", "header", "footer", "aside"]))):
+        title = " ".join(link.get_text(" ").split())[:100]
+        try:
+            address = urllib.parse.urldefrag(urllib.parse.urljoin(url, link["href"].strip())).url
+        except ValueError:
+            continue
+        if title and address.startswith(("http://", "https://")) and address != urllib.parse.urldefrag(url).url:
+            found.setdefault(address, title)
+    return [{"title": title, "url": address} for address, title in [*found.items()][:100]]
 
 
 def _description(soup):
