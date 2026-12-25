@@ -276,6 +276,7 @@ Every upstream file we touch. **New** means we added the file.
 | `hold_place.js` | **New.** Keeps your place when something above it changes size. Runs on every iPhone and iPad, and where the browser can't do it itself (`overflow-anchor`). Holds the part of a reply you are reading, so a picture above it can load. Needs `#messages`, `.turn`, `.message-wrapper.user`, `.agent-chain`, `.content`, `.older-turns` and `ui.browserHoldsPlace` |
 | `init.js` | Back-swipe guard acts only on the first history entry. Header height. Registers the image viewer. Calls `resumeChatSession()` right after `chat.load()`; `phone_alerts` relies on that order |
 | `multiline_input.js` | Detects extra lines from the text itself |
+| `new_tab_links.js` | **New.** Links that lead out of the app open in a new tab, wherever they are. `#` links, downloads and links with their own `target` are left alone |
 | `components/chat_menu.js` | **New.** Phone chat menu |
 | `components/command_autocomplete.js` | Cleans up its listeners |
 | `components/command_palette.js` | Loads models from `modelManager` |
