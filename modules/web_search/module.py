@@ -3,6 +3,7 @@ import asyncio
 import re
 from ddgs import DDGS
 import modules.http
+from . import engines
 from urllib.parse import urlparse
 
 
@@ -145,8 +146,8 @@ class WebSearch(modules.http.Http):
 
         def _run_search():
             with DDGS(proxy=proxy) as ddgs:
-                # Pass all kwargs to the DDGS method
-                raw_results = list(getattr(ddgs, kind)(query, **kwargs))
+                # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 15:50 +08:00 harness:Claude
+                raw_results = engines.search(ddgs, kind, query, proxy=proxy, **kwargs)
                 sanitized_results = []
                 
                 for res in raw_results:
@@ -189,8 +190,11 @@ class WebSearch(modules.http.Http):
             results = await asyncio.to_thread(_run_search)
             return self.result([
                 self._wrap_untrusted(results, source=f"web_search:{kind}"),
+                "end each point with link to its page: [site name](url)" if kind in ("text", "news") else
                 "For each result, follow template: **Title**: Summary (URL). At the end, provide a conclusive summary of all results."
             ])
+        except engines.SearchError as error:
+            return self.result(str(error), success=False)
         except Exception as e:
             self._log(f"{kind} search failed: {e}")
             return self.result(

@@ -33,11 +33,8 @@
         web_reader_read_multiple: ({content, args}) => [].concat(content).map((page, index) => page?.status === "success"
             && {url: args.paths?.[index]?.path ?? args.paths?.[index], title: page.content?.web_content?.title}),
     };
-    const listedPages = {
-        research_search: ({content}) => content.results ?? [],
-        web_search_text: ({content}) => [].concat(content).flatMap(part => part?.web_content ?? []),
-    };
-    listedPages.web_search_news = listedPages.web_search_text;
+    const searched = ({content}) => [].concat(content).flatMap(part => part?.web_content ?? []);
+    const listedPages = {web_search_text: searched, web_search_news: searched};
 
     const pageKey = address => address.replace(/^https?:\/\/(www\.)?/i, "").replace(/#.*$/, "").replace(/\/$/, "");
     function siteOf(address) {
