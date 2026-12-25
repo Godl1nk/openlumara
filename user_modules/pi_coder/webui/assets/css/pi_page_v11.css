@@ -344,7 +344,10 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
 }
 .pi-orbit span + span::after { background: var(--pi-live); box-shadow: 0 0 10px var(--pi-live); }
 
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-25 22:29 +08:00 harness:Claude */
+/* what is inside asks how wide this is and not the window: an open preview takes half of it */
 .pi-project-body {
+    container-type: inline-size;
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
@@ -473,6 +476,7 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
 }
 .pi-run-text small { font-size: .7rem; }
 .pi-run-view { flex: 1 1 auto; min-width: 0; }
+.pi-run-view .pi-session-actions { flex-wrap: wrap; }
 .pi-tag-direct { background: var(--bg-tertiary); color: var(--text-secondary); }
 .pi-tag-host { background: rgba(250, 204, 21, .14); color: var(--pi-warn); }
 
@@ -566,9 +570,9 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
 }
 .pi-composer-input:focus { outline: none; }
 .pi-composer-input::placeholder { color: var(--text-muted, var(--text-secondary)); }
-.pi-composer-row { display: flex; align-items: center; gap: 6px; }
-.pi-composer-opts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
-.pi-composer-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.pi-composer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pi-composer-opts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1 1 240px; min-width: 0; }
+.pi-composer-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-left: auto; }
 
 .pi-pill {
     display: inline-flex;
@@ -601,11 +605,12 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
 }
 .pi-pill select:focus { outline: none; }
 .pi-pill select option { background: var(--bg-secondary); color: var(--text-primary); }
-/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-22 22:40 +08:00 harness:Claude */
-/* one tidy row: long model and session names give way before a switch drops below */
-@media (min-width: 1180px) {
+/* one tidy row: long model and session names give way before a switch drops below.
+   Where that cannot fit, the menus share two lines. :where lets the phone rules win */
+:where(.pi-composer-opts > .pi-pill:has(select)) { flex: 1 1 130px; min-width: 118px; }
+@container (min-width: 810px) {
     .pi-composer-opts { flex-wrap: nowrap; }
-    .pi-pill:has(select) { flex: 0 1 auto; min-width: 118px; }
+    :where(.pi-composer-opts > .pi-pill:has(select)) { flex: 0 1 auto; }
     :is(.pi-toggle, .pi-pill-key) { flex: none; }
 }
 .pi-pill-static { cursor: default; }
@@ -626,7 +631,7 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
 }
 .pi-toggle[aria-pressed="true"]::before { background: var(--pi-accent); border-color: var(--pi-accent); box-shadow: 0 0 8px var(--pi-accent); }
 .pi-composer-hint { white-space: nowrap; }
-@media (max-width: 1400px) { .pi-composer-hint { display: none; } }
+@container (max-width: 1030px) { .pi-composer-hint { display: none; } }
 .pi-composer-hint kbd {
     padding: 0 4px;
     border: 1px solid var(--border-color);
@@ -988,7 +993,7 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
 .pi-ext-key input { flex: 2 1 180px; }
 
 /* ---- narrow screens */
-@media (max-width: 900px) {
+@container (max-width: 660px) {
     .pi-activity { flex-direction: column; }
     .pi-run-list {
         flex: 0 0 auto;
@@ -1029,6 +1034,7 @@ body.no-frosted :is(.pi-page, .pi-drawer) {
     .pi-live-strip { margin: 8px 10px 0; }
     .pi-live-text .pi-muted { display: none; }
     .pi-composer { padding: 6px 8px max(8px, env(safe-area-inset-bottom, 0px)); }
+    .pi-composer-row { flex-wrap: nowrap; }
     .pi-composer-opts {
         flex-wrap: nowrap;
         overflow-x: auto;
