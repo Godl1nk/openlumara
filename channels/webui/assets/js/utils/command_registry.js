@@ -143,7 +143,7 @@ function coreCommands() {
             id: 'restart_server', label: 'Restart server', group: 'System', icon: 'server', hint: 'Dangerous',
             enabled: () => !window.ADMIN_SETTINGS_DISABLED,
             run: async () => {
-                if (!confirm('Restart the OpenLumara server?')) return;
+                if (!confirm('Restart the Aegis server?')) return;
                 await Alpine.store('system').restart();
             }
         },

@@ -71,7 +71,7 @@ class Webui(core.channel.Channel, ui_extensions.UiExtensionsMixin):
         "network_mode": {
             "type": "select",
             "options": {
-                "local": "Allows only the device OpenLumara is running on to access the WebUI (binds to `127.0.0.1`)",
+                "local": "Allows only the device Aegis is running on to access the WebUI (binds to `127.0.0.1`)",
                 "internet": "Allows any device to access the WebUI (sets hostname to `0.0.0.0`). For safety, this can only be used with logins enabled!",
                 "custom": "Use the custom hostname defined below. For safety, this can only be used with logins enabled!"
             },

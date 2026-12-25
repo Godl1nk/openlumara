@@ -1,7 +1,7 @@
 import core
 
 class Updater(core.module.Module):
-    """lets you update openlumara remotely using a `/update` command"""
+    """lets you update Aegis remotely using a `/update` command"""
 
     category = "core"
 

@@ -94,14 +94,14 @@ SYSTEM_STORE = {
 
     async performUpdate() {
         if (this.update.updating || this.update.entries.some(entry => entry.updating)) return;
-        if (!confirm('Update OpenLumara now? The server will restart automatically when it finishes.')) return;
+        if (!confirm('Update Aegis now? The server will restart automatically when it finishes.')) return;
 
-        await this.runUpdate("/api/system/update", "Updating OpenLumara…");
+        await this.runUpdate("/api/system/update", "Updating Aegis…");
     },
 
     async updateAll() {
         if (!this.update.anyUpdates || this.update.updating || this.update.entries.some(entry => entry.updating)) return;
-        if (!confirm('Update OpenLumara and all outdated modules/channels? The server will restart automatically when it finishes.')) return;
+        if (!confirm('Update Aegis and all outdated modules/channels? The server will restart automatically when it finishes.')) return;
 
         const result = await this.runUpdate("/api/system/update_all", "Applying updates…");
         if (!result || result.restart_required) return;

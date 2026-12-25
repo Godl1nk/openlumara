@@ -92,7 +92,7 @@ class ApiBridge(core.channel.Channel):
             self.log("api bridge", "REFUSING TO START: exposing the bridge to the internet requires an API key to be configured. Set a strong api_key (and keep api_key_required on), or switch network_mode back to local.")
             return
 
-        app = fastapi.FastAPI(title="OpenLumara OpenAI Bridge")
+        app = fastapi.FastAPI(title="Aegis OpenAI Bridge")
 
         # require API key if set up that way
         @app.middleware("http")

@@ -88,7 +88,7 @@ def register(app, channel):
             return utils.api_result("git is not installed on this system", success=False)
 
         if rc != 0:
-            data["note"] = "This OpenLumara install is not a git repository, so it can't update itself."
+            data["note"] = "This Aegis install is not a git repository, so it can't update itself."
             return utils.api_result(data)
 
         data["is_repo"] = True

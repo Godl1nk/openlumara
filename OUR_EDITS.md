@@ -162,7 +162,7 @@ If upstream moves an extension slot, move the matching template in our user modu
 
 Only text people see says Aegis. Folder names, config keys, module names, routes and the `X-OpenLumara` header keep the upstream name, so configs and scripts keep working. On a merge, keep our wording and take everything else.
 
-Where the name appears: `api_bridge`, `cli`, `matrix`, `ntfy` and `webui` channels, `core/manager.py`, `auto_backup`, `docs`, `http` and `stable_diffusion` modules, `services/websockets.js`, `stores/notify.js`, `index.html`, `login.html`, `pwa/manifest.json`, and the icons.
+Where the name appears: `api_bridge`, `cli`, `matrix`, `ntfy` and `webui` channels, `core/manager.py`, `auto_backup`, `docs`, `http`, `stable_diffusion` and `updater` modules, `routes/system.py`, `settings_structure.py`, `services/websockets.js`, `stores/notify.js`, `stores/system.js`, `utils/command_registry.js`, `settings/updates.html`, `html_preview.html`, `index.html`, `login.html`, `pwa/manifest.json`, and the icons.
 
 ## 5. Behaviour we changed on purpose
 
