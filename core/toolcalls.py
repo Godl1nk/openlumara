@@ -5,6 +5,32 @@ import asyncio
 import copy
 import inspect
 
+# -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-26 15:48 +08:00 harness:Claude
+MAX_RESULT_CHARS = 50_000
+
+def _shorten(data, limit):
+    if isinstance(data, dict):
+        return {key: _shorten(value, limit) for key, value in data.items()}
+    if not isinstance(data, str) or len(data) <= limit:
+        return data
+    half = limit // 2
+    return (f"{data[:half]}\n[... {len(data) - 2 * half} characters left out, result too long. "
+            f"Ask for smaller part if needed ...]\n{data[-half:]}")
+
+def encode_result(result, limit):
+    """turns a tool result into text for the model. too long results keep their start and end"""
+    encode = lambda data: data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
+    text = encode(result)
+    if len(text) > limit:
+        shorter = encode(_shorten(result, limit))
+        if len(shorter) > limit * 1.5:
+            # many small parts instead of one long text
+            status = result.get("status", "success") if isinstance(result, dict) else "success"
+            shorter = encode({"status": status, "content": _shorten(text, limit)})
+        text = shorter
+    # half an emoji can't be saved or sent
+    return text.encode("utf-8", "replace").decode("utf-8")
+
 class ToolcallManager:
     def __init__(self, channel):
         self.channel = channel
@@ -282,6 +308,12 @@ class ToolcallManager:
 
             func_response = None
             try:
+                # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-26 15:48 +08:00 harness:Claude
+                if tool_name not in tool_loader.meta_tool_names:
+                    tool_args, problem = tool_loader._preflight_args(func_callable, tool_name, tool_args, chat)
+                    if problem:
+                        raise ValueError(problem)
+
                 accepts_chat = "chat" in inspect.signature(func_callable).parameters
                 if accepts_chat:
                     tool_args.pop("chat", None)
@@ -369,7 +401,8 @@ class ToolcallManager:
 
             # -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-12-08 08:04 +08:00 harness:Codex
             try:
-                func_response_str = func_response if isinstance(func_response, str) else json.dumps(func_response)
+                func_response_str = encode_result(
+                    func_response, min(MAX_RESULT_CHARS, self.channel.manager.API.get_max_context()))
             except (TypeError, ValueError, RecursionError) as error:
                 detail = core.detail_error(error) if core.debug else str(error)
                 message = f"Tool returned an invalid result: {detail}"

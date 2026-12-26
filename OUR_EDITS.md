@@ -226,8 +226,8 @@ Every upstream file we touch. **New** means we added the file.
 | `processors.py` | Checks what a module's `on_upload` returns |
 | `storage.py` | `_storage_open()` writes to `<file>.tmp` and swaps it in when complete, so a crash can't empty a chat or the settings. Every store saves through it, so keep our writing part on a merge. Also saves notes in a category called `notes`, which upstream loses |
 | `sysprompt.py` | The frozen prompt is only reused for the model it was made for |
-| `tool_loader.py` | `limit_tools()` and `tools_for_request` limit what a request may call |
-| `toolcalls.py` | Rechecks tool permission per call. Closes every pending call on cancel. A reply that fails after a tool keeps the text it had. `_images` results shown to the model once |
+| `tool_loader.py` | `limit_tools()` and `tools_for_request` limit what a request may call. `_preflight_args()` only mentions `tools_load` when it exists |
+| `toolcalls.py` | Rechecks tool permission per call. Closes every pending call on cancel. A reply that fails after a tool keeps the text it had. `_images` results shown to the model once. `encode_result()` cuts results over 50,000 characters (less for models with a small context), keeping the start and end, and sends Chinese as plain text instead of `\u4f60` codes. Arguments go through `_preflight_args()` first, so the model gets a clear error and numbers sent as text work |
 
 ### Channels (`channels/`)
 

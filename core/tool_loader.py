@@ -512,8 +512,8 @@ class ToolLoader:
         except TypeError as exc:
             return None, (
                 f"Invalid arguments for '{tool_name}': {exc}. "
-                f"Valid parameters: {self._param_summary(sig)}. "
-                "Call tools_load with this tool's module name to get the full schema."
+                f"Valid parameters: {self._param_summary(sig)}."
+                + (" Call tools_load with this tool's module name to get the full schema." if self._meta_def else "")
             )
 
         coerced = {}
