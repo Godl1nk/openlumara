@@ -10,7 +10,7 @@ Codex. A normal chat AI works too: it tells you what to type, and you tell it wh
 
 ```text
 Set up Aegis on this computer with me. Read this whole guide first and follow it:
-https://github.com/Godl1nk/openlumara/blob/dev/HOW_TO_SETUP.md
+https://github.com/Godl1nk/Aegis-OL/blob/dev/HOW_TO_SETUP.md
 Ask me the questions in step 1, then do one step at a time and check that each one works.
 ```
 
@@ -28,8 +28,8 @@ Ask me the questions in step 1, then do one step at a time and check that each o
    see [step 4](#4-choose-the-modules).
 7. **At the end, say what you set up**, what you left out, and what only the person can do.
 
-The app is called Aegis. Its folder, its files and some names in the code still say `openlumara`, after
-the project it is based on. Leave those names alone.
+The app is called Aegis. Some files and names in the code still say `openlumara`, after the project it
+is based on. Leave those names alone.
 
 ## Contents
 
@@ -91,8 +91,8 @@ shows 3.12 or newer.
 ### Download and start
 
 ```bash
-git clone https://github.com/Godl1nk/openlumara
-cd openlumara
+git clone https://github.com/Godl1nk/Aegis-OL
+cd Aegis-OL
 ./run.sh          # Windows: .\run.bat
 ```
 
@@ -616,8 +616,8 @@ Wants=network-online.target
 
 [Service]
 User=YOUR_USER
-WorkingDirectory=/home/YOUR_USER/openlumara
-ExecStart=/home/YOUR_USER/openlumara/run.sh
+WorkingDirectory=/home/YOUR_USER/Aegis-OL
+ExecStart=/home/YOUR_USER/Aegis-OL/run.sh
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=15
@@ -638,7 +638,7 @@ under `[Service]`.
 **Windows.** Press Win+R, type `shell:startup`, and put a shortcut to `run.bat` in the folder that opens.
 Aegis starts when you sign in.
 
-**macOS.** Make a file `Aegis.command` with the two lines `#!/bin/sh` and `exec "$HOME/openlumara/run.sh"`,
+**macOS.** Make a file `Aegis.command` with the two lines `#!/bin/sh` and `exec "$HOME/Aegis-OL/run.sh"`,
 run `chmod +x` on it, and add it in System Settings → General → Login Items.
 
 **Check:** restart the computer and open Aegis.

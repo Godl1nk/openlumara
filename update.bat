@@ -6,7 +6,7 @@ cd /d "%~dp0"
 
 :: -- AI GENERATED CODE (GPT-6.2-Sol) :: 2026-11-25 07:33 +08:00 harness:Codex
 git remote get-url origin >nul 2>nul
-if errorlevel 1 git remote add origin https://github.com/Godl1nk/openlumara.git >nul 2>nul
+if errorlevel 1 git remote add origin https://github.com/Godl1nk/Aegis-OL.git >nul 2>nul
 
 :: 1. Smart auto-update
 echo checking for updates...

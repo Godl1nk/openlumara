@@ -14,8 +14,7 @@ Aegis works with any OpenAI-compatible server: `llama.cpp`, `llama-swap`, `ollam
 cloud provider. It is made for local models first, so it keeps its instructions and tool list short
 and leaves the context for your work.
 
-> The folder, settings and module names still say `openlumara`, so existing installs and scripts
-> keep working.
+> Settings and module names still say `openlumara`, so existing installs and scripts keep working.
 
 ## What it can do
 
@@ -97,15 +96,15 @@ by step, with every module and its settings. Send this to an AI such as Claude C
 
 ```text
 Set up Aegis on this computer with me. Read this whole guide first and follow it:
-https://github.com/Godl1nk/openlumara/blob/dev/HOW_TO_SETUP.md
+https://github.com/Godl1nk/Aegis-OL/blob/dev/HOW_TO_SETUP.md
 Ask me the questions in step 1, then do one step at a time and check that each one works.
 ```
 
 **Or do it yourself.** You need Git, Python 3.12 or newer, and a model server or an API key.
 
 ```bash
-git clone https://github.com/Godl1nk/openlumara
-cd openlumara
+git clone https://github.com/Godl1nk/Aegis-OL
+cd Aegis-OL
 ./run.sh          # Windows: .\run.bat
 ```
 
