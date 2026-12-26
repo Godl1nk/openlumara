@@ -1,13 +1,20 @@
 import core
 import os
 import json
+import stat
+import shutil
 import asyncio
+import threading
+import contextlib
 import yaml
 import msgpack
 import regex as re
 
 TEMPORARY = False
 
+_write_lock = threading.Lock()
+
+@contextlib.contextmanager
 def _storage_open(path: str = None, mode: str = "r", base: str = None, rel: str = None, file_mode: int = None):
     """open() replacement that fixes TOCTOU using core.sandbox_open"""
     # -- AI GENERATED CODE (Qwen3.8 Flash Next) :: (2026-10-22) harness:openlumara status:reviewed
@@ -16,23 +23,43 @@ def _storage_open(path: str = None, mode: str = "r", base: str = None, rel: str 
         base = os.path.dirname(path)
         rel = os.path.basename(path)
 
-    if "w" in mode or "x" in mode:
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    else:
-        flags = os.O_RDONLY
+    # sandbox_open drops the folder's own name from the front, so a note in "notes/" needs it twice
+    inside = os.path.join(os.path.basename(base), rel)
 
-    fd = core.sandbox_open(base, rel, flags)
-    # os.fchmod does not exist on Windows - skip the chmod there
-    if file_mode is not None and ("w" in mode or "x" in mode) and hasattr(os, "fchmod"):
+    if "w" not in mode and "x" not in mode:
+        with os.fdopen(core.sandbox_open(base, inside, os.O_RDONLY), mode, encoding=None if "b" in mode else "utf-8") as f:
+            yield f
+        return
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-26 09:45 +08:00 harness:Claude Code
+    # a save goes to a second file that is swapped in once complete, so a crash can't leave the real one empty
+    target = core.sandbox_path(base, rel)
+    written = target + ".tmp"
+    if file_mode is None and os.path.exists(target):
+        file_mode = stat.S_IMODE(os.stat(target).st_mode)
+
+    with _write_lock:
+        fd = core.sandbox_open(base, inside + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
         try:
-            # chmod it to the filemode specified
-            os.fchmod(fd, file_mode)
+            with os.fdopen(fd, mode.replace("x", "w"), encoding=None if "b" in mode else "utf-8") as f:
+                # os.fchmod does not exist on Windows - skip the chmod there
+                if file_mode is not None and hasattr(os, "fchmod"):
+                    with contextlib.suppress(OSError):
+                        os.fchmod(fd, file_mode)
+                yield f
+                f.flush()
+                os.fsync(fd)
+        except BaseException:
+            os.remove(written)
+            raise
+
+        try:
+            os.replace(written, target)
         except OSError:
-            pass
-    fdopen_mode = mode.replace("x", "w")
-    if "b" in mode:
-        return os.fdopen(fd, fdopen_mode)
-    return os.fdopen(fd, fdopen_mode, encoding="utf-8")
+            # open in another program on Windows, or mounted on its own in Docker
+            shutil.copyfile(written, target)
+            with contextlib.suppress(OSError):
+                os.remove(written)
 
 class StorageList(list):
     """subclassed list that handles storage of data. supports a variety of storage formats."""

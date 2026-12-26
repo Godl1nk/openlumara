@@ -224,6 +224,7 @@ Every upstream file we touch. **New** means we added the file.
 | `module_manager.py` | `skills_root()`. `update_entry()` installs packages itself |
 | `modules.py` | Uninstall hook runs before packages are removed. `_deps_of_enabled` removed |
 | `processors.py` | Checks what a module's `on_upload` returns |
+| `storage.py` | `_storage_open()` writes to `<file>.tmp` and swaps it in when complete, so a crash can't empty a chat or the settings. Every store saves through it, so keep our writing part on a merge. Also saves notes in a category called `notes`, which upstream loses |
 | `sysprompt.py` | The frozen prompt is only reused for the model it was made for |
 | `tool_loader.py` | `limit_tools()` and `tools_for_request` limit what a request may call |
 | `toolcalls.py` | Rechecks tool permission per call. Closes every pending call on cancel. A reply that fails after a tool keeps the text it had. `_images` results shown to the model once |
@@ -369,7 +370,7 @@ Every upstream file we touch. **New** means we added the file.
 
 | File | What we changed |
 |---|---|
-| `auto_backup/module.py` | Keeps all backups by default |
+| `auto_backup/module.py` | Keeps all backups by default. Skips a file that disappears while the backup runs |
 | `calendar/module.py` | Date ranges respect time zones |
 | `characters/module.py` | Works when no chat is open |
 | `characters/webui/assets/js/characters.js` | Ignores late replies |

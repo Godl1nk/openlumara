@@ -145,7 +145,10 @@ class AutoBackup(core.module.Module):
                             continue
                         # Calculate the archive name (relative to data folder)
                         arcname = os.path.relpath(file_path, data_folder)
-                        zipf.write(file_path, arcname)
+                        try:
+                            zipf.write(file_path, arcname)
+                        except FileNotFoundError:
+                            continue  # saved or removed while the backup runs
 
             # Get file size for notification
             file_size = os.path.getsize(zip_path)
