@@ -159,6 +159,8 @@ The person does this, so the key never passes through a chat:
 1. Open the settings (gear icon) → **Api**.
 2. Pick the service, or **Custom URL** and type the address. Type the API key if there is one.
 3. Press **Test**. It shows how many models it found. Then press **Add**.
+   If a server has no model list, or leaves a model out, type the model's exact name in the box under its
+   models and press **Add model**.
 4. In the list, choose the model as **Default chat**.
 5. Open that model's options and set **Context** to what the server really gives it. This matters:
    Aegis guesses it from the name, or takes 32,768. If the number is too high, long chats fail.
@@ -694,6 +696,7 @@ home folder.
 | The port is already in use | Another Aegis is still running, or another program has it. Stop it or change **Port** |
 | `no python binary found`, or an error about the Python version | Install uv, delete the `.venv` folder and start again |
 | `failed to load module mcp: No module named 'pywintypes'` on Windows | Only at the first start with `mcp`. Press **Restart Server** in the settings |
+| `No model list at this address` when you press **Test** | Either the address is wrong, often a missing `/v1`, or the server doesn't list its model. Then add it anyway and type the model's name |
 | The AI says it can't search, open files or draw charts | The module is off, the model can't use tools, or its server needs an option for that, see [step 3](#3-connect-a-model) |
 | Replies stop, or the AI forgets the start of a chat | **Context** is higher than what the server gives. Set both to the same number |
 | Every first answer is slow | The model reads all tools first. Turn off modules you don't use |

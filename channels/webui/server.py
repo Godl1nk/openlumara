@@ -41,6 +41,8 @@ ADMIN_ONLY_ENDPOINTS = [
     "/api/provider/update",
     "/api/provider/delete",
     "/api/provider/refresh",
+    "/api/provider/model/add",
+    "/api/provider/model/delete",
     "/api/provider/model/update",
     "/api/reconnect",
     "/api/chat/prompt",

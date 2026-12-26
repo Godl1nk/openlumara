@@ -153,8 +153,24 @@ def register(app, channel):
             return utils.api_result("Missing provider ID", success=False)
         models = await channel.manager.API.refresh_provider_models(pid)
         if models is None:
-            return utils.api_result("Could not fetch models from the provider. Check the URL and API key.", success=False)
+            return utils.api_result("The provider sent no model list. Check the URL and API key, or type the model's name.", success=False)
         return utils.api_result(models, success=True)
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-26 08:50 +08:00 harness:Claude Code
+    async def change_typed_models(request, change):
+        data = await request.json()
+        try:
+            return utils.api_result(change(data.get("provider_id"), data.get("model_id")))
+        except ValueError as error:
+            return utils.api_result(str(error), success=False)
+
+    @app.post("/api/provider/model/add")
+    async def provider_model_add(request: fastapi.Request):
+        return await change_typed_models(request, channel.manager.API.add_typed_model)
+
+    @app.post("/api/provider/model/delete")
+    async def provider_model_delete(request: fastapi.Request):
+        return await change_typed_models(request, channel.manager.API.remove_typed_model)
 
     @app.post("/api/provider/model/update")
     async def provider_model_update(request: fastapi.Request):

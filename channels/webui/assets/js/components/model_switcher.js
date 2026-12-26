@@ -498,6 +498,7 @@ function providerManagerComponent() {
         formError: "",
         editingProviderId: null,
         searchTerms: {},
+        typedNames: {},
         collapsedMap: {},
         advancedModels: {},
 
@@ -755,6 +756,27 @@ function providerManagerComponent() {
                 await Alpine.store("modelManager").fetchProviders();
             } catch (e) {
                 alert("Failed to refresh models: " + e);
+            }
+        },
+
+        // -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-26 08:50 +08:00 harness:Claude Code
+        async addTypedModel(prov) {
+            try {
+                await simpleApiPost("/api/provider/model/add", { provider_id: prov.id, model_id: this.typedNames[prov.id] });
+                this.typedNames[prov.id] = "";
+                await Alpine.store("modelManager").fetchProviders();
+            } catch (e) {
+                alert("Could not add the model: " + apiErrorText(e, "unknown error"));
+            }
+        },
+
+        async removeTypedModel(prov, model) {
+            if (!confirm(`Remove "${model.id}" and its settings?`)) return;
+            try {
+                await simpleApiPost("/api/provider/model/delete", { provider_id: prov.id, model_id: model.id });
+                await Alpine.store("modelManager").fetchProviders();
+            } catch (e) {
+                alert("Could not remove the model: " + apiErrorText(e, "unknown error"));
             }
         },
 

@@ -62,7 +62,7 @@ Every removed (`-`) line should be explained by this file. Skipping this check o
 - [ ] Send a second message while the first is still running (queue)
 - [ ] Attach a file and send it
 - [ ] Switch model and thinking effort from the message box
-- [ ] Settings → API lists providers and models, and saving keeps them
+- [ ] Settings → API lists providers and models, and saving keeps them. A model typed in by hand survives **Refresh**
 - [ ] Gallery opens, and an image generates
 - [ ] Phone width: all sidebar tabs fit, back leaves Pi and Monitoring, the sidebar closes after picking a chat
 - [ ] Pi Coder, Documents and Monitoring open and close
@@ -212,7 +212,7 @@ Every upstream file we touch. **New** means we added the file.
 
 | File | What we changed |
 |---|---|
-| `api.py` | Largest edit. Providers, per-model options, image models, effort, context detection. Address and key come from the active model's provider. Server-measured speed. Router loading and retry. One request slot handles concurrency |
+| `api.py` | Largest edit. Providers, models typed in by hand (`typed`, kept by a refresh), per-model options, image models, effort, context detection. Address and key come from the active model's provider. Server-measured speed. Router loading and retry. One request slot handles concurrency |
 | `channel.py` | `on_ask`, `on_form`, `on_wizard`, `on_confirm` exist for type checking only, because modules detect them by presence. `_apply_request_tool_policy()` decides which tools one request may use |
 | `chat.py` | Cancel of the running turn and tool. One-time tool images. Cache and speed records. User's message shows before the server connects. `tools=` passed through streams. Remembers which model the frozen prompt was made for. A command ends with a `token_usage` event, so the context meter is right after `/compress` |
 | `chats.py` | Checks custom chat IDs. `get_focused()` returns the chat of the running tool |

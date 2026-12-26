@@ -559,13 +559,14 @@
 .model-item-row {
     min-height: 44px;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     padding: 6px 10px;
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm, 6px);
-    gap: 12px;
+    gap: 8px 12px;
     transition: all 0.12s ease;
 }
 
@@ -591,7 +592,7 @@
     align-items: center;
     gap: 10px;
     overflow: hidden;
-    flex: 1;
+    flex: 1 1 240px;
 }
 
 /* Circular Checkbox */
@@ -664,7 +665,7 @@
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
-    flex-shrink: 0;
+    margin-left: auto;
     flex-wrap: wrap;
 }
 
@@ -1211,16 +1212,6 @@
     .provider-card-header-right {
         width: 100%;
         justify-content: flex-start;
-        flex-wrap: wrap;
-    }
-    .model-item-row {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 8px;
-    }
-    .model-item-right {
-        width: 100%;
-        justify-content: flex-end;
         flex-wrap: wrap;
     }
     .model-defaults-grid {

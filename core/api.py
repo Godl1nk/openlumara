@@ -825,11 +825,13 @@ class APIClient():
                     body_text = await resp.text()
 
                     if resp.status != 200:
+                        error = "No model list at this address. Check it, or add it and type the model's name." \
+                            if resp.status in (404, 405) else body_text[:200]
                         return {
                             "success": False,
                             "status": resp.status,
                             "latency_ms": latency,
-                            "error": f"HTTP {resp.status}: {body_text[:200]}"
+                            "error": f"HTTP {resp.status}: {error}"
                         }
 
                     data = json.loads(body_text)
@@ -897,13 +899,41 @@ class APIClient():
 
         if res["models"]:
             known = {model["id"]: model for model in target["models"]}
-            image_words = ("image", "flux", "dall-e", "sdxl", "diffusion")
-            target["models"] = [
-                known.get(name) or {"id": name, "enabled": True, "is_image": any(word in name.lower() for word in image_words)}
-                for name in res["models"]
-            ]
+            typed = [name for name, model in known.items() if model.get("typed") and name not in res["models"]]
+            target["models"] = [known.get(name) or self._new_model(name) for name in [*res["models"], *typed]]
             self.save_providers(providers)
         return target["models"]
+
+    # -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-26 08:50 +08:00 harness:Claude Code
+    @staticmethod
+    def _new_model(name):
+        image_words = ("image", "flux", "dall-e", "sdxl", "diffusion")
+        return {"id": name, "enabled": True, "is_image": any(word in name.lower() for word in image_words)}
+
+    def add_typed_model(self, provider_id: str, name: str):
+        """adds a model by name, for servers that don't list it. a refresh keeps it"""
+        name = str(name or "").strip()
+        providers = self.get_providers()
+        provider = next((provider for provider in providers if provider["id"] == provider_id), None)
+        if not name or provider is None:
+            raise ValueError("Type a model name first." if provider else "Unknown provider.")
+        if self._model_matches(name, provider_id):
+            raise ValueError(f"{name} is already in the list.")
+        model = {**self._new_model(name), "typed": True}
+        provider["models"].append(model)
+        self.save_providers(providers)
+        return model
+
+    def remove_typed_model(self, provider_id: str, name: str):
+        providers = self.get_providers()
+        provider, model = next(((provider, model) for provider in providers if provider["id"] == provider_id
+                                for model in provider["models"] if model["id"] == name and model.get("typed")), (None, None))
+        if model is None:
+            raise ValueError("Only models you typed in can be removed.")
+        if any(self.is_selected_model(name, provider_id, image) for image in (False, True)):
+            raise ValueError("Choose a different default model first.")
+        provider["models"].remove(model)
+        self.save_providers(providers)
 
     def update_provider(self, provider_id: str, updates: dict):
         providers = self.get_providers()
