@@ -17,6 +17,10 @@ def _shorten(data, limit):
     return (f"{data[:half]}\n[... {len(data) - 2 * half} characters left out, result too long. "
             f"Ask for smaller part if needed ...]\n{data[-half:]}")
 
+def _without_half_emoji(text):
+    """they can't be saved or sent"""
+    return text.encode("utf-8", "replace").decode("utf-8")
+
 def encode_result(result, limit):
     """turns a tool result into text for the model. too long results keep their start and end"""
     encode = lambda data: data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
@@ -28,8 +32,7 @@ def encode_result(result, limit):
             status = result.get("status", "success") if isinstance(result, dict) else "success"
             shorter = encode({"status": status, "content": _shorten(text, limit)})
         text = shorter
-    # half an emoji can't be saved or sent
-    return text.encode("utf-8", "replace").decode("utf-8")
+    return _without_half_emoji(text)
 
 class ToolcallManager:
     def __init__(self, channel):
@@ -89,7 +92,7 @@ class ToolcallManager:
                 self.channel.log("error", f"Arguments not a dict: {modified_args}")
                 modified_args = {}
 
-            tool_call['function']['arguments'] = json.dumps(modified_args)
+            tool_call['function']['arguments'] = _without_half_emoji(json.dumps(modified_args, ensure_ascii=False))
             repaired_tool_calls.append(tool_call)
         return repaired_tool_calls
 

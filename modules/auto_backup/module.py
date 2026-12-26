@@ -138,6 +138,8 @@ class AutoBackup(core.module.Module):
             # Create the zip backup
             with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
                 for root, dirs, files in os.walk(data_folder):
+                    # downloaded packages of Pi projects: big, and easy to download again
+                    dirs[:] = [name for name in dirs if name != "node_modules"]
                     for file in files:
                         file_path = os.path.join(root, file)
                         # never pull symlinked files (potential escape from the data folder) into backups

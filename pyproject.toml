@@ -11,7 +11,7 @@ dependencies = [
   "json-repair==0.64.2",
   "partial-json-parser==0.2.1.1.post7",
   "regex==2026.9.29",
-  "pypdf==6.21.2",
+  "pypdf==6.21.4",
   "python-ulid==4.0.1",
   "prompt-toolkit==3.0.53",
   "rich==15.0.0",

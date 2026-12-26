@@ -1,0 +1,257 @@
+/* -- AI GENERATED CODE (Claude Opus 5.6) :: 2026-12-26 16:40 +08:00 harness:Claude */
+.humanizer-modal {
+    display: flex;
+    flex-direction: column;
+    width: min(1100px, 94vw);
+    height: min(720px, 88dvh);
+    overflow: hidden;
+
+    .header {
+        padding: 10px 14px;
+    }
+
+    button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+}
+
+/* themes with an animated background have see-through panels */
+html[data-theme-effect] .humanizer-modal {
+    background-image: linear-gradient(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.9));
+}
+
+html[data-theme-effect][data-theme-mode="dark"] .humanizer-modal {
+    background-image: linear-gradient(rgba(9, 9, 11, 0.9), rgba(9, 9, 11, 0.9));
+}
+
+.humanizer-panes {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    min-height: 0;
+    padding: 12px 14px;
+}
+
+.humanizer-pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md, 10px);
+    background: var(--bg-primary);
+
+    &:focus-within {
+        border-color: var(--accent);
+    }
+}
+
+.humanizer-bar,
+.humanizer-info,
+.humanizer-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.humanizer-bar {
+    min-height: 44px;
+    padding: 0 8px 0 14px;
+    border-bottom: 1px solid var(--border-color);
+
+    h3 {
+        flex: 1;
+        margin: 0;
+        font-size: 0.875rem;
+        font-weight: 600;
+    }
+}
+
+.humanizer-btn,
+.humanizer-tones button {
+    padding: 6px 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 0.8125rem;
+    cursor: pointer;
+    transition: color 0.15s ease, background 0.15s ease;
+
+    &:hover:not(:disabled) {
+        color: var(--text-primary);
+        background: var(--bg-tertiary);
+    }
+}
+
+/* the app styles every text field in a pop-up. 16px, iOS zooms into smaller ones */
+.modal.humanizer-modal .humanizer-text {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 14px;
+    overflow: auto;
+    border: 0;
+    border-radius: 0;
+    outline: 0;
+    box-shadow: none;
+    resize: none;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 16px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+
+    &::placeholder {
+        color: var(--text-muted);
+    }
+}
+
+.humanizer-empty,
+.humanizer-waiting {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 24px;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+    text-align: center;
+}
+
+.humanizer-empty-icon svg {
+    width: 28px;
+    height: 28px;
+}
+
+.humanizer-spinner {
+    width: 24px;
+    height: 24px;
+    border: 2px solid var(--border-color);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: humanizer-spin 0.75s linear infinite;
+}
+
+@keyframes humanizer-spin {
+    to { transform: rotate(360deg); }
+}
+
+.humanizer-note {
+    margin: 0 10px 10px;
+    padding: 9px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-tertiary);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+
+    &.failed {
+        margin-top: 10px;
+        color: var(--error);
+    }
+}
+
+.humanizer-info {
+    flex-wrap: wrap;
+    min-height: 34px;
+    margin-top: auto;
+    padding: 0 14px;
+    border-top: 1px solid var(--border-color);
+    color: var(--text-muted);
+    font-size: 0.75rem;
+}
+
+.humanizer-over {
+    color: var(--error);
+}
+
+.humanizer-status {
+    margin-left: auto;
+}
+
+/* the app stretches every part of a pop-up on phones */
+.modal.humanizer-modal > .humanizer-actions {
+    flex: none;
+    justify-content: space-between;
+    padding: 0 14px 14px;
+}
+
+.humanizer-tones {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md, 10px);
+
+    button {
+        text-transform: capitalize;
+
+        &[aria-pressed="true"] {
+            color: var(--text-primary);
+            background: var(--bg-tertiary);
+            font-weight: 600;
+        }
+    }
+}
+
+.humanizer-run {
+    min-width: 128px;
+    padding: 10px 18px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md, 10px);
+    background: var(--button-bg);
+    color: var(--button-text);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+}
+
+@media (max-width: 820px) {
+    .humanizer-modal {
+        width: 96vw;
+        height: 92dvh;
+    }
+
+    .humanizer-panes {
+        grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1fr);
+        gap: 8px;
+        padding: 8px;
+    }
+
+    .modal.humanizer-modal > .humanizer-actions {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 0 8px 8px;
+    }
+
+    .humanizer-tones button {
+        flex: 1;
+        padding: 9px 4px;
+    }
+
+    .humanizer-run {
+        min-height: 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .humanizer-spinner {
+        animation-duration: 3s;
+    }
+}

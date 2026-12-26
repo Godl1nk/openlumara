@@ -127,7 +127,7 @@ it in the Task Manager on Windows. Do that while no reply is being written.
 |---|---|
 | `config.yml` | Every setting, passwords and keys included. Made at the first start |
 | `data/` | Chats, documents, memories and everything else Aegis saves |
-| `data_backups/` | A zip of `data/` every 7 days |
+| `data_backups/` | A zip of `data/` every 7 days, without `node_modules` folders |
 | `skills/`, `sandbox/`, `user_channels/`, `user_webui_themes/` | Your own additions |
 
 Git ignores all of these, so an update never touches them.
@@ -455,21 +455,17 @@ A small puppet that lives on the message box. **Also needs:** nothing.
 
 ### Humanizer
 
-Rewrites text that sounds like AI. Type `/humanize` and your text.
-
-**Also needs:** it works with your chat model, but it is made for the model
-[jialinyyzz/humanizer](https://huggingface.co/jialinyyzz/humanizer). Run that on your model server and add
-it under **Api** first.
+Rewrites text that sounds like AI, with any chat model. Open it with the pen button at the bottom of the
+sidebar, or ask for it in a chat. The page shows which numbers, dates, links and email addresses changed.
 
 | Setting | Default | What it does |
 |---|---|---|
 | Model | empty | The model to use. Empty means the chat model |
-| Api Style | `openai` | How its server takes plain text: `openai` (llama-swap, vLLM), `llama_cpp` or `ollama` |
-| Base Url, Api Key | empty | Only for a server that isn't listed under **Api** |
-| Request Timeout | 900 | Seconds to wait |
-| Max Input Chars, Max Output Tokens | 20000, 2048 | Longest text in and out |
+| Voice Sample | empty | A few paragraphs the person wrote themself. Rewrites then copy that style |
+| Instructions | built in | What the model is told to do with every draft |
+| Max Input Chars | 20000 | Longest draft |
 
-Leave the others (temperature, top p and k, penalties, prompts) as they are. They match the model's own instructions.
+**Check:** paste a paragraph, press **Humanize**. The new text appears word by word.
 
 ### Llama Swap
 
@@ -675,7 +671,8 @@ Then tell the person what is on, what you left out and why, and how to update.
 **Update:** settings → **Updates** → **Update now**. Aegis restarts by itself. Or run `./update.sh`
 (Windows: `.\update.bat`) and start Aegis again. Reload open pages afterwards.
 
-**Back up:** `auto_backup` zips `data/` into `data_backups/`, on the same disk. Copy that folder and
+**Back up:** `auto_backup` zips `data/` into `data_backups/`, on the same disk. It leaves out `node_modules`:
+after restoring, run `npm install` in the Pi projects that need it. Copy that folder and
 `config.yml` to another place now and then.
 
 **Move to another computer:** install Aegis there, stop it on both, then copy `config.yml`, `data/`,

@@ -13,7 +13,6 @@ from urllib.parse import quote
 from fastapi import Response
 from fastapi.responses import FileResponse
 from PIL import Image
-from starlette.background import BackgroundTask
 
 import channels.webui.api as webui
 import channels.webui.utils as webui_utils
@@ -50,10 +49,20 @@ def page_route(name: str, method: str = "GET"):
     return register
 
 
-def file_response(path: str, *, inline: bool = False, **options) -> FileResponse:
-    return FileResponse(path, content_disposition_type="inline" if inline else "attachment",
-                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
-                        **{"filename": os.path.basename(path), **options})
+class TemporaryFileResponse(FileResponse):
+    """Deletes its file afterwards, also when the download was cancelled."""
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            os.remove(self.path)
+
+
+def file_response(path: str, *, inline: bool = False, kind=FileResponse, **options) -> FileResponse:
+    return kind(path, content_disposition_type="inline" if inline else "attachment",
+                headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+                **{"filename": os.path.basename(path), **options})
 
 
 def small_jpeg(path: str) -> str:
@@ -555,7 +564,7 @@ class PiCoder(core.module.Module):
     @page_route("download_zip")
     async def _route_download_zip(self, sent):
         name, path = await asyncio.to_thread(self.runner.projects.zip, sent["workspace"])
-        return file_response(path, filename=f"{name}.zip", background=BackgroundTask(os.remove, path))
+        return file_response(path, filename=f"{name}.zip", kind=TemporaryFileResponse)
 
     @page_route("delete_files", "POST")
     def _route_delete_files(self, sent):
